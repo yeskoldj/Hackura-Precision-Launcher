@@ -70,16 +70,44 @@ final class CockpitLogic {
         return now == SCREEN_LAUNCHER && appOpen ? SCREEN_VIDEO : SCREEN_AUTO;
     }
 
-    /** Split screen: the video keeps its exact 16:9 shape (1280 x 720) and Android Auto shows through the other 640. */
-    static final int SPLIT_VIDEO_W = 1280, SPLIT_MAP_W = 640;
+    /** Android Auto's two cards on the 1920 columns: left and right edge of the first and of the second (car photos, 2026-12-23). */
+    static final int[] AA_CARDS = {116, 1302, 1315, 1908};
 
-    static int splitVideoX(int mapSide) { return mapSide == 1 ? 0 : SPLIT_MAP_W; }
-
-    /** How far the full-width Android Auto picture moves so the chosen part (0 left, 1 center, 2 right) falls in the gap. */
-    static int splitMapShift(int mapSide, int part) {
-        int crop = part == 1 ? 640 : part == 2 ? 1280 : 0;
-        return (mapSide == 1 ? SPLIT_VIDEO_W : 0) - crop;
+    /**
+     * Finds those four edges in a picture of Android Auto (w columns, h rows): black columns separate the cards.
+     * Null when the two cards are not there, for example with one app on the whole screen.
+     */
+    static int[] aaCards(int[] argb, int w, int h) {
+        int left = -1, gapStart = -1, gapEnd = -1, right = -1, run = 0;
+        for (int x = 0; x <= w; x++) {
+            boolean black = x < w;
+            for (int y = h / 5; black && y < h * 4 / 5; y++) {
+                int c = argb[y * w + x];
+                black = (c >> 16 & 255) <= 20 && (c >> 8 & 255) <= 20 && (c & 255) <= 20;
+            }
+            if (black) { run++; continue; }
+            if (run > 0 && x >= 60 && x <= 260) left = x;
+            if (run >= 4 && run <= 40 && x > w / 4 && x < w * 4 / 5) {
+                if (gapEnd >= 0) return null; // two gaps: not the layout we know
+                gapStart = x - run; gapEnd = x;
+            }
+            if (x < w) right = x + 1;
+            run = 0;
+        }
+        if (left < 0 || gapEnd < 0 || right < w * 9 / 10) return null;
+        return new int[]{left, gapStart, gapEnd, right};
     }
+
+    /** Where the video goes: {x, width} over the large or the small card. The width is a multiple of 16, as it is sent to the phone. */
+    static int[] splitVideo(int[] cards, boolean small) {
+        boolean first = (cards[1] - cards[0] >= cards[3] - cards[2]) != small;
+        int x = cards[first ? 0 : 2], w = cards[first ? 1 : 3] - x, wide = Math.round(w / 16f) * 16;
+        if (wide == 1024) wide = 1040; // 1024 would read as the old "1280 wide" message
+        return new int[]{Math.max(0, x + (w - wide) / 2), wide};
+    }
+
+    /** Message byte: bit 0 on, the rest the width / 16. Phone app 4.8 reads only bit 0. */
+    static int splitByte(boolean on, int width) { return on ? (width / 16 << 1 | 1) & 0xFF : 0x80; }
 
     /** Video next to the map is covered from 5 mph and comes back below 2 mph. Between the two nothing changes. */
     static boolean splitCovered(boolean covered, float metersPerSecond) {

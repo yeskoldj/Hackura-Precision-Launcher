@@ -3,8 +3,9 @@ package com.ysk.hackuracast;
 /** What changed in each version, shown once after an update and on demand from the Updates card. Newest first. */
 final class WhatsNew {
     private static final String[][] NOTES = {
-        {"4.8",
-            "Split screen in the car: your video with the Android Auto map beside it (vehicle mirror23). Tap the pad with two fingers during a video, or Map in the video toolbar."},
+        {"4.9",
+            "Split screen in the car (vehicle mirror24): your video takes one of Android Auto's two cards, large or small, and Android Auto stays whole. The pad reaches both sides.",
+            "Turn it on with two fingers on the pad during a video, or with Map in the video toolbar. On full-screen videos, touch the picture and Map shows at the top."},
         {"4.7",
             "Connects by itself when you start the car, also with wireless Android Auto adapters.",
             "Comes back on its own after the car is turned off and on.",

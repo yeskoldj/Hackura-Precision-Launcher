@@ -70,11 +70,23 @@ public class CheckCockpit {
         expect(!CockpitLogic.welcomeDue(1,"b","b",9000,0,299999,false) && !CockpitLogic.welcomeDue(0,"b","a",0,0,900000,false) && !CockpitLogic.welcomeDue(1,"b","a",0,0,900000,true) && !CockpitLogic.welcomeDue(1,"","b",9000,0,1000,false));
         expect(CockpitLogic.nextScreen(0,true)==1 && CockpitLogic.nextScreen(1,true)==2 && CockpitLogic.nextScreen(2,true)==0);
         expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0);
-        // split screen: the video and the map fill 1920 columns and the map gap is always inside the Android Auto picture
-        for(int side=0;side<2;side++) for(int part=0;part<3;part++) {
-            int gap=side==1?1280:0, shift=CockpitLogic.splitMapShift(side,part);
-            expect(CockpitLogic.splitVideoX(side)==(side==1?0:640) && shift<=gap && shift+1920>=gap+640 && gap-shift==part*640);
+        // split screen: the video sits on one Android Auto card and leaves the other one free
+        int[] def=CockpitLogic.AA_CARDS, big=CockpitLogic.splitVideo(def,false), little=CockpitLogic.splitVideo(def,true);
+        expect(Math.abs(big[0]-def[0])<=8 && Math.abs(big[0]+big[1]-def[1])<=8 && Math.abs(little[0]-def[2])<=8 && little[0]+little[1]<=1920);
+        expect(big[1]%16==0 && little[1]%16==0 && big[1]>little[1]);
+        int[] flipped=CockpitLogic.splitVideo(new int[]{116,709,722,1908},false);
+        expect(Math.abs(flipped[0]-722)<=8);
+        for(int w : new int[]{592,1024,1184}) {
+            int b=CockpitLogic.splitByte(true,CockpitLogic.splitVideo(new int[]{100,100+w,1700,1704},false)[1]);
+            expect((b&1)==1 && b!=0x81 && b<256);
         }
+        expect(CockpitLogic.splitByte(false,1184)==0x80);
+        int[] shot=new int[1920*72];
+        for(int y=0;y<72;y++) for(int x=0;x<1920;x++) shot[y*1920+x]= x<30||x>=80&&x<120||x>=1300&&x<1312||x>=1900 ? 0xFF050505 : 0xFF808080;
+        expect(java.util.Arrays.equals(CockpitLogic.aaCards(shot,1920,72),new int[]{120,1300,1312,1900}));
+        for(int y=0;y<72;y++) for(int x=1300;x<1312;x++) shot[y*1920+x]=0xFF808080;
+        expect(CockpitLogic.aaCards(shot,1920,72)==null);
+        expect(CockpitLogic.aaCards(new int[1920*72],1920,72)==null);
         expect(!CockpitLogic.splitCovered(false,2f) && CockpitLogic.splitCovered(false,2.3f) && CockpitLogic.splitCovered(true,1.5f) && !CockpitLogic.splitCovered(true,0.5f));
         expect(CockpitLogic.normalizeClockStyle(-1)==0 && CockpitLogic.normalizeClockStyle(0)==0 && CockpitLogic.normalizeClockStyle(6)==6 && CockpitLogic.normalizeClockStyle(7)==0);
         expect(CockpitLogic.normalizeWidgetMode(-1)==0 && CockpitLogic.normalizeWidgetMode(0)==0 && CockpitLogic.normalizeWidgetMode(3)==3 && CockpitLogic.normalizeWidgetMode(9)==0);

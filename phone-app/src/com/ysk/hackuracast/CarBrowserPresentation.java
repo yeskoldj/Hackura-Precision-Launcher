@@ -96,6 +96,10 @@ public final class CarBrowserPresentation extends Presentation {
     private final Runnable autoHideToolbar = new Runnable() {
         @Override public void run() { hideToolbar(); }
     };
+    private Button mapPill;
+    private final Runnable hideMapPill = new Runnable() {
+        @Override public void run() { if (mapPill != null) mapPill.setVisibility(View.GONE); }
+    };
     private final Runnable framePulseTick = new Runnable() {
         @Override public void run() {
             if (framePulseView != null) {
@@ -186,12 +190,12 @@ public final class CarBrowserPresentation extends Presentation {
         toolbar.addView(makeBarBtn("\u2190", 0xFF1E2636, 0x33FFFFFF, new View.OnClickListener() {
             @Override public void onClick(View v) { showToolbarTemporarily(); handleBack(); }
         }));
-        toolbar.addView(makeBarBtn("\u2192", 0xFF1E2636, 0x33FFFFFF, new View.OnClickListener() {
+        toolbar.addView(wide(makeBarBtn("\u2192", 0xFF1E2636, 0x33FFFFFF, new View.OnClickListener() {
             @Override public void onClick(View v) { showToolbarTemporarily(); if (webView != null && webView.canGoForward()) webView.goForward(); }
-        }));
-        toolbar.addView(makeBarBtn("\u21BB", 0xFF1E2636, 0x33FFFFFF, new View.OnClickListener() {
+        })));
+        toolbar.addView(wide(makeBarBtn("\u21BB", 0xFF1E2636, 0x33FFFFFF, new View.OnClickListener() {
             @Override public void onClick(View v) { showToolbarTemporarily(); if (webView != null) webView.reload(); }
-        }));
+        })));
         toolbar.addView(makeBarBtn("Home", 0xFF0EA5E9, 0x55FFFFFF, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showToolbarTemporarily();
@@ -204,14 +208,14 @@ public final class CarBrowserPresentation extends Presentation {
         toolbar.addView(makeBarBtn("Keys", 0xFFD97706, 0x44FFFFFF, new View.OnClickListener() {
             @Override public void onClick(View v) { hideAppsHome(); toggleKeyboard(); }
         }));
-        toolbar.addView(makeBarBtn("Voice", 0xFF7C3AED, 0x44FFFFFF, new View.OnClickListener() {
+        toolbar.addView(wide(makeBarBtn("Voice", 0xFF7C3AED, 0x44FFFFFF, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 showToolbarTemporarily();
                 if (callbacks != null) callbacks.onVoiceRequest();
             }
-        }));
+        })));
 
-        if (getContext().getSharedPreferences("hackura_cast_prefs", Context.MODE_PRIVATE).getInt("car_version", 0) >= 23) {
+        if (carHasSplit()) {
             toolbar.addView(makeBarBtn("Map", 0xFF166534, 0x44FFFFFF, new View.OnClickListener() {
                 @Override public void onClick(View v) {
                     showToolbarTemporarily();
@@ -229,11 +233,11 @@ public final class CarBrowserPresentation extends Presentation {
         urlTitle.setPadding(18, 8, 18, 8);
         LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(0, 48, 1f);
         tp.setMargins(6, 0, 10, 0);
-        toolbar.addView(urlTitle, tp);
+        toolbar.addView(wide(urlTitle), tp);
 
-        toolbar.addView(makeBarBtn("\u2715", 0xFF1E2636, 0x33FFFFFF, new View.OnClickListener() {
+        toolbar.addView(wide(makeBarBtn("\u2715", 0xFF1E2636, 0x33FFFFFF, new View.OnClickListener() {
             @Override public void onClick(View v) { uiHandler.removeCallbacks(autoHideToolbar); hideToolbar(); }
-        }));
+        })));
         toolbar.addView(makeBarBtn("Launcher", 0xFF7F1D1D, 0x66FCA5A5, new View.OnClickListener() {
             @Override public void onClick(View v) { if (callbacks != null) callbacks.onExitToAa(); }
         }));
@@ -309,6 +313,29 @@ public final class CarBrowserPresentation extends Presentation {
         fullscreenContainer.setVisibility(View.GONE);
         root.addView(fullscreenContainer, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // The toolbar hides behind a full-screen video, so the map gets its own button there.
+        mapPill = new Button(getContext());
+        mapPill.setText("Map");
+        mapPill.setAllCaps(false);
+        mapPill.setTextColor(Color.WHITE);
+        mapPill.setTypeface(null, Typeface.BOLD);
+        mapPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f);
+        mapPill.setBackground(makeRoundedBg(0xEE166534, 26f, 0x66FFFFFF, 2));
+        mapPill.setPadding(36, 0, 36, 0);
+        mapPill.setMinHeight(0);
+        mapPill.setMinimumHeight(0);
+        mapPill.setVisibility(View.GONE);
+        mapPill.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                showMapPill();
+                if (callbacks != null) callbacks.onSplitRequest();
+            }
+        });
+        FrameLayout.LayoutParams mapLp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, 60, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        mapLp.setMargins(0, 16, 0, 0);
+        root.addView(mapPill, mapLp);
 
         setContentView(root);
         // Apply exact full-display bounds AFTER setContentView so Samsung One UI / Android 14+
@@ -424,6 +451,7 @@ public final class CarBrowserPresentation extends Presentation {
                 if (toolbar != null) toolbar.setVisibility(View.GONE);
                 if (menuPill != null) menuPill.setVisibility(View.GONE);
                 uiHandler.removeCallbacks(autoHideToolbar);
+                showMapPill();
             }
 
             @Override
@@ -615,6 +643,8 @@ public final class CarBrowserPresentation extends Presentation {
         }
     }
 
+    private View wide(View v) { wideOnly.add(v); return v; }
+
     private Button makeBarBtn(String label, int bgColor, View.OnClickListener listener) {
         return makeBarBtn(label, bgColor, 0x33FFFFFF, listener);
     }
@@ -772,12 +802,16 @@ public final class CarBrowserPresentation extends Presentation {
     }
 
     private boolean split;
-    /** Beside the vehicle's map only a 16:9 part of the picture is visible: draw everything there. */
-    void setSplit(boolean on) {
-        split = on;
+    /** Toolbar parts that do not fit beside a large Android Auto card. */
+    private final java.util.List<View> wideOnly = new java.util.ArrayList<View>();
+    /** Beside Android Auto the vehicle shows only the first columns (counted on 720 rows; 0 = all): draw everything there. */
+    void setSplit(int columns) {
+        boolean on = split = columns > 0;
         if (root == null) return;
+        int narrow = on && columns < 900 ? View.GONE : View.VISIBLE;
+        for (View v : wideOnly) v.setVisibility(narrow);
         ViewGroup.LayoutParams lp = root.getLayoutParams();
-        int width = on ? Math.min(displayW, displayH * 16 / 9) : ViewGroup.LayoutParams.MATCH_PARENT;
+        int width = on ? Math.min(displayW, columns * displayH / 720) : ViewGroup.LayoutParams.MATCH_PARENT;
         if (lp == null || lp.width == width) return;
         lp.width = width;
         root.setLayoutParams(lp);
@@ -793,6 +827,7 @@ public final class CarBrowserPresentation extends Presentation {
         long now = SystemClock.uptimeMillis();
         int action;
         if (ctrlType == CastService.CTRL_TOUCH_DOWN) {
+            showMapPill();
             touchDownTime = now;
             action = MotionEvent.ACTION_DOWN;
         } else if (ctrlType == CastService.CTRL_TOUCH_MOVE) {
@@ -954,6 +989,18 @@ public final class CarBrowserPresentation extends Presentation {
         if (keyboardPanel == null || keyboardPanel.getVisibility() != View.VISIBLE) {
             uiHandler.postDelayed(autoHideToolbar, TOOLBAR_AUTO_HIDE_MS);
         }
+    }
+
+    private boolean carHasSplit() {
+        return getContext().getSharedPreferences("hackura_cast_prefs", Context.MODE_PRIVATE).getInt("car_version", 0) >= 23;
+    }
+
+    /** Full-screen video only: the button shows for a moment after each touch, like the video's own controls. */
+    private void showMapPill() {
+        if (mapPill == null || customView == null || !carHasSplit()) return;
+        mapPill.setVisibility(View.VISIBLE);
+        uiHandler.removeCallbacks(hideMapPill);
+        uiHandler.postDelayed(hideMapPill, 4000L);
     }
 
     private void hideToolbar() {
@@ -1125,6 +1172,8 @@ public final class CarBrowserPresentation extends Presentation {
         if (customView == null) return;
         fullscreenContainer.removeAllViews();
         fullscreenContainer.setVisibility(View.GONE);
+        uiHandler.removeCallbacks(hideMapPill);
+        if (mapPill != null) mapPill.setVisibility(View.GONE);
         mainColumn.setVisibility(View.VISIBLE);
         customView = null;
         if (customViewCallback != null) {

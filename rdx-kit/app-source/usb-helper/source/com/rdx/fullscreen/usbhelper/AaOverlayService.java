@@ -105,7 +105,14 @@ public final class AaOverlayService extends Service {
     private int mirrorVideoW, mirrorVideoH;
     private int mirrorDstX, mirrorDstY, mirrorDstW = OVERLAY_W, mirrorDstH = OVERLAY_H;
     private boolean mirrorFill;
-    /** Split screen: the video covers 1280 of the 1920 columns and Android Auto, still running below, shows in the rest. */
+    /** Split screen: the video sits on one of Android Auto's two cards. Android Auto keeps running, whole, below it. */
+    private int[] aaCards = CockpitLogic.AA_CARDS;
+    private int splitX = 116, splitW = 1184;
+    /** Which side the pad is on. It never changes during a press. */
+    private boolean padOnAa, padPressed;
+    private final Runnable checkCards = new Runnable() {
+        public void run() { if (mirrorLayer != null && splitOn() && !padPressed && findCards()) applySplit(); }
+    };
     private View splitCover;
     private boolean splitCovered, splitWatching, splitGesture;
     private final LocationListener splitSpeed = new LocationListener() {
@@ -543,7 +550,6 @@ public final class AaOverlayService extends Service {
         Log.i(TAG, "Creating AA overlay " + OVERLAY_W + "x" + OVERLAY_H
             + " video=" + VIDEO_W + "x" + VIDEO_H + " testMode=" + testMode);
 
-        final InputEvents.HoverContact hoverContact = new InputEvents.HoverContact();
         final boolean bZoneEnabled = !testMode && bZoneNextSession;
         if(!testMode)bZoneNextSession=false;
         final InputEvents.BZoneSwipe bZoneSwipe = new InputEvents.BZoneSwipe();
@@ -676,17 +682,7 @@ public final class AaOverlayService extends Service {
                 if (!testMode && isLauncherVisible()) {
                     return handleLauncherHover(event);
                 }
-                int action=InputEvents.hoverAction(event.getActionMasked());
-                if (!testMode && touchListener != null && action>=0) {
-                    action=hoverContact.action(event.getActionMasked());
-                    if(action<0){
-                        Log.i(TAG,"INPUT_HOVER_DUPLICATE_ENTER_DROPPED");
-                        return true;
-                    }
-                    MotionEvent mapped=MotionEvent.obtain(event);
-                    try { mapped.setAction(action); return handleTouch(mapped); }
-                    finally { mapped.recycle(); }
-                }
+                if (!testMode && aaHover(event)) return true;
                 return super.dispatchHoverEvent(event);
             }
         };
@@ -772,33 +768,7 @@ public final class AaOverlayService extends Service {
                 if (mirrorLayer != null) return handleMirrorTouch(event);
                 if (isLauncherVisible()) return handleLauncherTouch(event);
                 if(testMode)return handleTouch(event);
-                int action=event.getActionMasked();
-                Log.i(TAG,"INPUT_PAD_PRESS action="+action+" pointers="+event.getPointerCount()+" buttons="+event.getButtonState());
-                if(absoluteMode()){
-                    // T71: a press in the side-panel strip never taps (the strip only scrolls).
-                    float[] p=toActive(event.getX(),event.getY());
-                    if(sideScroll(event.getX(),event.getY(),false)){
-                        if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)scrollStrip.leave(); // never leave a drag held
-                        return true;
-                    }
-                    if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_MOVE){
-                        absoluteTouch.hover(p[0],p[1],SystemClock.uptimeMillis());
-                        // T140: the ring stays where the tap will land while pressed, until it becomes a drag.
-                        if(!absoluteTouch.isSteady() || !absoluteTouch.isPressed() || absoluteTouch.isDragging())
-                            moveTouchCursor(event.getX()*OVERLAY_W/TOUCHPAD_X_MAX,event.getY()*OVERLAY_H/TOUCHPAD_Y_MAX);
-                    }
-                    int touch=absoluteTouch.press(action,SystemClock.uptimeMillis());
-                    if(touch>=0 && touchListener!=null){
-                        int activeW=videoGeometry!=null?videoGeometry.activeWidth:VIDEO_W;
-                        int activeH=videoGeometry!=null?videoGeometry.activeHeight:VIDEO_H;
-                        touchListener.onAaTouchscreen(touch,
-                            AbsoluteTouch.frameX(absoluteTouch.x(),activeW,AbsoluteTouch.FRAME_W),
-                            touchFrameY(absoluteTouch.y(),activeH),event.getEventTime());
-                    }
-                    return true;
-                }
-                sendSelectTransition(selectPress.action(action),event.getEventTime());
-                return true;
+                return aaPress(event);
             }
         });
 
@@ -852,6 +822,56 @@ public final class AaOverlayService extends Service {
                 }
             }, TEST_DISMISS_MS);
         }
+    }
+
+    private final InputEvents.HoverContact hoverContact = new InputEvents.HoverContact();
+
+    /** Finger resting on the pad, for Android Auto. False when there is nothing to send it to. */
+    private boolean aaHover(MotionEvent event) {
+        if (touchListener == null || InputEvents.hoverAction(event.getActionMasked()) < 0) return false;
+        int action = hoverContact.action(event.getActionMasked());
+        if (action < 0) {
+            Log.i(TAG,"INPUT_HOVER_DUPLICATE_ENTER_DROPPED");
+            return true;
+        }
+        return aaHoverAs(event, action);
+    }
+
+    private boolean aaHoverAs(MotionEvent event, int action) {
+        MotionEvent mapped = MotionEvent.obtain(event);
+        try { mapped.setAction(action); return handleTouch(mapped); }
+        finally { mapped.recycle(); }
+    }
+
+    /** The pad pressed down, for Android Auto. */
+    private boolean aaPress(MotionEvent event) {
+        int action=event.getActionMasked();
+        Log.i(TAG,"INPUT_PAD_PRESS action="+action+" pointers="+event.getPointerCount()+" buttons="+event.getButtonState());
+        if(absoluteMode()){
+            // T71: a press in the side-panel strip never taps (the strip only scrolls).
+            float[] p=toActive(event.getX(),event.getY());
+            if(sideScroll(event.getX(),event.getY(),false)){
+                if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)scrollStrip.leave(); // never leave a drag held
+                return true;
+            }
+            if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_MOVE){
+                absoluteTouch.hover(p[0],p[1],SystemClock.uptimeMillis());
+                // T140: the ring stays where the tap will land while pressed, until it becomes a drag.
+                if(!absoluteTouch.isSteady() || !absoluteTouch.isPressed() || absoluteTouch.isDragging())
+                    moveTouchCursor(event.getX()*OVERLAY_W/TOUCHPAD_X_MAX,event.getY()*OVERLAY_H/TOUCHPAD_Y_MAX);
+            }
+            int touch=absoluteTouch.press(action,SystemClock.uptimeMillis());
+            if(touch>=0 && touchListener!=null){
+                int activeW=videoGeometry!=null?videoGeometry.activeWidth:VIDEO_W;
+                int activeH=videoGeometry!=null?videoGeometry.activeHeight:VIDEO_H;
+                touchListener.onAaTouchscreen(touch,
+                    AbsoluteTouch.frameX(absoluteTouch.x(),activeW,AbsoluteTouch.FRAME_W),
+                    touchFrameY(absoluteTouch.y(),activeH),event.getEventTime());
+            }
+            return true;
+        }
+        sendSelectTransition(selectPress.action(action),event.getEventTime());
+        return true;
     }
 
     private void sendSelectTransition(int transition,long eventTime) {
@@ -1780,22 +1800,86 @@ public final class AaOverlayService extends Service {
         applySplit();
     }
 
-    /** Places the video and Android Auto for the current choice. Nothing is resized or reconnected. */
+    /** Looks for Android Auto's cards in its own picture. True if they are not where we had them. */
+    private boolean findCards() {
+        if (textureView == null || !textureView.isAvailable()) return false;
+        int[] found = null;
+        try {
+            Bitmap shot = textureView.getBitmap(OVERLAY_W, 72);
+            if (shot == null) return false;
+            int[] argb = new int[OVERLAY_W * 72];
+            shot.getPixels(argb, 0, OVERLAY_W, 0, 0, OVERLAY_W, 72);
+            shot.recycle();
+            found = CockpitLogic.aaCards(argb, OVERLAY_W, 72);
+        } catch (RuntimeException | OutOfMemoryError e) { Log.w(TAG, "SPLIT_CARDS_UNREADABLE " + e.getClass().getSimpleName()); }
+        Log.i(TAG, "SPLIT_CARDS " + (found == null ? "not found" : java.util.Arrays.toString(found)));
+        if (found == null) return false;
+        boolean moved = false;
+        for (int i = 0; i < 4; i++) moved |= Math.abs(found[i] - aaCards[i]) > 4;
+        if (moved) aaCards = found;
+        return moved;
+    }
+
+    /** Places the video for the current choice. Android Auto is not moved, resized or reconnected. */
     private void applySplit() {
         boolean on = mirrorLayer != null && splitOn();
-        if (textureView != null) textureView.setTranslationX(on
-            ? CockpitLogic.splitMapShift(launcherView.splitMapSide(), launcherView.splitMapPart()) : 0f);
+        releaseAbsoluteTouch("split");
+        if (mirrorCursorPressed && mirrorReceiver != null) {
+            int[] at = mirrorNormCoords();
+            mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, at[0], at[1]);
+        }
+        mirrorCursorPressed = false;
+        padOnAa = false;
+        if (touchCursor != null) touchCursor.setVisibility(View.INVISIBLE);
+        scrollStrip.anyPane(on);
         watchSplitSpeed(on);
+        handler.removeCallbacks(checkCards);
         if (mirrorLayer == null) return;
+        if (on) {
+            int[] at = CockpitLogic.splitVideo(aaCards, launcherView.splitSmall());
+            splitX = at[0];
+            splitW = at[1];
+            handler.postDelayed(checkCards, 300);
+        }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-            on ? CockpitLogic.SPLIT_VIDEO_W : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT);
-        lp.leftMargin = on ? CockpitLogic.splitVideoX(launcherView.splitMapSide()) : 0;
+            on ? splitW : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT);
+        lp.leftMargin = on ? splitX : 0;
         mirrorLayer.setLayoutParams(lp);
         applyMirrorLayout();
         mirrorCursorVisible = false;
         if (mirrorCursorView != null) mirrorCursorView.invalidate();
-        if (mirrorReceiver != null) mirrorReceiver.sendSplit(on);
-        Log.i(TAG, "SPLIT on=" + on);
+        if (mirrorReceiver != null) mirrorReceiver.sendSplit(on, splitW);
+        Log.i(TAG, "SPLIT on=" + on + " x=" + splitX + " w=" + splitW);
+    }
+
+    /** Split screen: true when the pad is over Android Auto. A press and the scroll strip stay on the side where the finger was. */
+    private boolean onAaSide(MotionEvent event) {
+        if (!splitOn()) return false;
+        int a = event.getActionMasked();
+        boolean down = a == MotionEvent.ACTION_DOWN;
+        if (!padPressed && !ScrollStrip.isStrip(event.getX())
+                && (down || a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE)) {
+            float x = event.getX() * OVERLAY_W / TOUCHPAD_X_MAX;
+            boolean aa = x < splitX || x >= splitX + splitW;
+            // Pressing rolls the finger a little: near the edge the press stays where the pointer was.
+            boolean near = Math.min(Math.abs(x - splitX), Math.abs(x - splitX - splitW)) < 40f;
+            if (aa != padOnAa && !(down && near)) {
+                padOnAa = aa;
+                if (aa) {
+                    mirrorLastScrollY = -1f;
+                    mirrorCursorVisible = false;
+                    if (mirrorCursorView != null) mirrorCursorView.invalidate();
+                    if (a == MotionEvent.ACTION_HOVER_MOVE && hoverContact.action(MotionEvent.ACTION_HOVER_ENTER) >= 0) aaHoverAs(event, MotionEvent.ACTION_DOWN);
+                } else {
+                    hoverContact.action(MotionEvent.ACTION_HOVER_EXIT);
+                    aaHoverAs(event, MotionEvent.ACTION_UP);
+                    releaseAbsoluteTouch("split side");
+                    absoluteTouch.reset(); // coming back, a quick tap must not land where the pointer was before
+                    if (touchCursor != null) touchCursor.setVisibility(View.INVISIBLE);
+                }
+            }
+        }
+        return padOnAa;
     }
 
     /** Without a GPS fix the speed is unknown and the video stays, as it does in full screen. */
@@ -1814,13 +1898,16 @@ public final class AaOverlayService extends Service {
 
     private FrameLayout.LayoutParams computeMirrorLayoutParams(int w, int h, boolean fill) {
         if (splitOn() && w > 0 && h > 0) {
-            // Full height, no stretching. A wider picture shows its first 1280 columns: the phone draws only there.
-            mirrorDstW = Math.max(1, Math.round(w * (float) OVERLAY_H / h));
-            mirrorDstH = OVERLAY_H;
-            mirrorDstX = Math.max(0, (CockpitLogic.SPLIT_VIDEO_W - mirrorDstW) / 2);
-            mirrorDstY = 0;
+            // No stretching. A car app is drawn by the phone in the columns that fit here; a mirrored phone is shown whole.
+            float scale = OVERLAY_H / (float) h;
+            if (!mirrorFill) scale = Math.min(scale, splitW / (float) w);
+            mirrorDstW = Math.max(1, Math.round(w * scale));
+            mirrorDstH = Math.max(1, Math.round(h * scale));
+            mirrorDstX = Math.max(0, (splitW - mirrorDstW) / 2);
+            mirrorDstY = (OVERLAY_H - mirrorDstH) / 2;
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(mirrorDstW, mirrorDstH, Gravity.TOP | Gravity.LEFT);
             lp.leftMargin = mirrorDstX;
+            lp.topMargin = mirrorDstY;
             return lp;
         }
         if (fill || w <= 0 || h <= 0) {
@@ -1839,14 +1926,17 @@ public final class AaOverlayService extends Service {
     }
 
     private boolean isMirrorScrollStrip(float rawX) {
-        return rawX >= 1150f;
+        return splitOn() ? ScrollStrip.isStrip(rawX) : rawX >= 1150f;
     }
 
     private void updateMirrorCursorFromPad(float rawX, float rawY) {
         float mainW = 1150f;
         float nx = Math.max(0f, Math.min(1f, rawX / mainW));
         float ny = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX));
-        mirrorCursorX = mirrorDstX + nx * (splitOn() ? Math.min(mirrorDstW, CockpitLogic.SPLIT_VIDEO_W) : mirrorDstW);
+        if (splitOn()) { // the pad covers the whole screen, with the video on its own part
+            float x = rawX * OVERLAY_W / TOUCHPAD_X_MAX - splitX;
+            mirrorCursorX = Math.max(mirrorDstX, Math.min(mirrorDstX + Math.min(mirrorDstW, splitW) - 1, x));
+        } else mirrorCursorX = mirrorDstX + nx * mirrorDstW;
         mirrorCursorY = mirrorDstY + ny * mirrorDstH;
         mirrorCursorVisible = true;
         if (mirrorCursorView != null) mirrorCursorView.invalidate();
@@ -1863,6 +1953,7 @@ public final class AaOverlayService extends Service {
     }
 
     private boolean handleMirrorHover(MotionEvent event) {
+        if (onAaSide(event)) { aaHover(event); return true; }
         int a = event.getActionMasked();
         float rawX = event.getX();
         float rawY = event.getY();
@@ -1895,18 +1986,20 @@ public final class AaOverlayService extends Service {
 
     private boolean handleMirrorTouch(MotionEvent event) {
         int a = event.getActionMasked();
-        if (a == MotionEvent.ACTION_DOWN) splitGesture = false;
+        boolean lifted = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL;
+        boolean aa = onAaSide(event);
+        if (a == MotionEvent.ACTION_DOWN) { splitGesture = false; padPressed = true; }
+        else if (lifted) padPressed = false;
         if (splitGesture) return true;
         if (a == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2 && launcherView != null && launcherView.twoFinger()) {
             splitGesture = true;
-            if (mirrorCursorPressed && mirrorReceiver != null) {
-                int[] at = mirrorNormCoords();
-                mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, at[0], at[1]);
-            }
-            mirrorCursorPressed = false;
             mirrorLastScrollY = -1f;
             toggleSplit();
             return true;
+        }
+        if (aa) {
+            if (lifted) handler.postDelayed(checkCards, 1200); // the tap may have changed Android Auto's layout
+            return aaPress(event);
         }
         float rawX = event.getX();
         float rawY = event.getY();
@@ -1946,6 +2039,7 @@ public final class AaOverlayService extends Service {
     }
 
     private void hideMirrorLayer() {
+        padPressed = false;
         handler.removeCallbacks(hideMirrorBadge);
         handler.removeCallbacks(hideMirrorCursor);
         mirrorBadge = null;

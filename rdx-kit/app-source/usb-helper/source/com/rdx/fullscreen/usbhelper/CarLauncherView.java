@@ -311,8 +311,8 @@ public final class CarLauncherView extends FrameLayout {
     /** Android Auto beside the phone's video (saved per driver). */
     boolean splitOn() { return setting("split", 0) == 1; }
     void setSplit(boolean on) { prefs.edit().putInt(key("split"), on ? 1 : 0).apply(); }
-    int splitMapSide() { return setting("split_side", 0) == 1 ? 1 : 0; }
-    int splitMapPart() { return setting("split_part", 0); }
+    /** The video takes Android Auto's small card instead of the large one. */
+    boolean splitSmall() { return setting("split_small", 0) == 1; }
 
     /** With a song on, the clock moves to the top and the music card gets the remaining height. */
     private void setMusicExpanded(boolean expanded) {
@@ -1325,7 +1325,7 @@ public final class CarLauncherView extends FrameLayout {
 
     /** Shown once, on the first start after an update. Update it with every vehicle version. */
     private static final String WHATS_NEW =
-        "\u2022  Split screen: a video with your Android Auto map beside it. Two fingers on the pad, or Cockpit Menu, Video & Audio.\n"
+        "\u2022  Split screen: the video takes one of Android Auto's two cards, large or small, and the pad reaches both sides. Two fingers on the pad, or Cockpit Menu, Video & Audio.\n"
         + "\u2022  Side-panel button: goes through Android Auto, the launcher and the video you left open.\n"
         + "\u2022  Message alerts: cleaner sound while a video or music plays.\n"
         + "\u2022  Welcome animation: no longer gives up when the car starts slowly. About shows the last result.\n"
@@ -1673,11 +1673,11 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             note(panel,"Two-finger gestures require a pad that reports both contacts. Side Panel stays available.");
             break;
         case 5:
-            options(panel,"Map beside video","split",setting("split",0),"Off","On");
-            options(panel,"Map side","split_side",splitMapSide(),"Left","Right");
-            options(panel,"Map shows","split_part",splitMapPart(),"Left part","Center","Right part");
+            options(panel,"Beside Android Auto","split",setting("split",0),"Off","On");
+            options(panel,"Video size","split_small",setting("split_small",0),"Large","Small");
+            note(panel,"The video takes one of Android Auto's two cards. If you see one app, tap the layout button below its icons.");
             note(panel,"Also: tap the pad with two fingers during a video, or Map in the video toolbar.");
-            note(panel,"Beside the map, the video is covered while the car moves. The sound goes on.");
+            note(panel,"Beside Android Auto, the video is covered while the car moves. The sound goes on.");
             options(panel,"Stream audio","gain",setting("gain",4),"Mute","25%","50%","75%","100%");
             note(panel,"Applies only to audio streamed from Hackura Launcher on this display.");
             note(panel,"Android Auto, Bluetooth playback and the vehicle volume are unchanged.");

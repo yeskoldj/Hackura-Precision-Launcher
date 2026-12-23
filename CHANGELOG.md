@@ -2,11 +2,11 @@
 
 All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura Launcher** (Android phone) are documented here.
 
-## [Phone 4.8 / Vehicle mirror23] - Unreleased
+## [Phone 4.9 / Vehicle mirror24] - Unreleased
 
 ### Added
-- **Vehicle + Phone:** split screen. The video keeps its 16:9 shape (1280 x 720) and Android Auto shows in the other 640 columns, without black bars and without reconnecting. Turn it on with two fingers on the pad during a video, with *Map* in the video toolbar, or in *Cockpit Menu → Video & Audio*, where you also choose the map's side and which part of Android Auto it shows.
-- **Vehicle:** beside the map, the video is covered while the car moves and the sound goes on. It needs the head unit's GPS; without a fix the video stays.
+- **Vehicle + Phone:** split screen. The video takes the place of one of Android Auto's two cards, *Large* or *Small*, and Android Auto stays whole around it: nothing is cropped, resized or reconnected. The pad moves over the whole screen and touches whichever side is under the pointer. Turn it on with two fingers on the pad during a video, with *Map* in the video toolbar, or in *Cockpit Menu → Video & Audio*. On a full-screen video, *Map* shows at the top for four seconds after each touch. Both apps must be updated.
+- **Vehicle:** beside Android Auto, the video is covered while the car moves and the sound goes on. It needs the head unit's GPS; without a fix the video stays.
 
 ### Fixed
 - **Vehicle:** the welcome animation could play once and never again. It gave up after 2.5 seconds, too short for a head unit that has just started, and still counted as played. It now waits up to 8 seconds with the launcher visible, counts only when its first frame shows, and plays on every new connection after a pause of five minutes or more. *Cockpit Menu → About* shows the last result.

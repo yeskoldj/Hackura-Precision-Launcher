@@ -244,8 +244,8 @@ public final class MirrorReceiver {
         enqueueControl(new byte[] { (byte) CTRL_VOICE });
     }
 
-    public void sendSplit(boolean on) {
-        enqueueControl(new byte[] { (byte) CTRL_SPLIT, (byte) (on ? 0x81 : 0x80) });
+    public void sendSplit(boolean on, int width) {
+        enqueueControl(new byte[] { (byte) CTRL_SPLIT, (byte) CockpitLogic.splitByte(on, width) });
     }
 
     public void sendBack() {

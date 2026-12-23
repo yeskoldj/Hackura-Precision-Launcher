@@ -104,9 +104,9 @@ public final class CastService extends Service {
     public static final int CTRL_CAR_VERSION = 0x1f; // + 1 byte: 0x80 | mirror version
     private static final int TYPE_WELCOME = 10;
     private static final int TYPE_SPLIT = 11;
-    public static final int CTRL_SPLIT = 0x20; // + 1 byte: 0x80 | 1 when the vehicle shows only the first 1280 columns
+    public static final int CTRL_SPLIT = 0x20; // + 1 byte: bit 0 on, the rest the width / 16 on a 720 row screen (0x81: 1280, vehicle mirror24)
     /** The vehicle shows its map beside the video. */
-    private volatile boolean split;
+    private volatile int split; // columns the vehicle shows, 0 = all
 
     private static final String TAG = "HackuraCast";
     private static final String CHANNEL_ID = "hackura_cast_channel";
@@ -907,7 +907,8 @@ public final class CastService extends Service {
                     final int style = in.readUnsignedByte();
                     if (browserCapable && activeMode == MODE_STANDBY) new Thread(new Runnable() { @Override public void run() { sendWelcome(style); } }, "HackuraCast-Welcome").start();
                 } else if (cmd == CTRL_SPLIT) {
-                    split = (in.readUnsignedByte() & 1) != 0;
+                    int b = in.readUnsignedByte();
+                    split = (b & 1) == 0 ? 0 : b == 0x81 ? 1280 : (b >> 1) * 16;
                     mainHandler.post(new Runnable() { @Override public void run() {
                         CarBrowserPresentation p = browserCapable ? browserPresentation : null;
                         if (p != null) p.setSplit(split);
