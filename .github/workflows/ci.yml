@@ -1,0 +1,72 @@
+name: Verify Scripts, API 22 & Host Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Validate Linux shell scripts (bash -n)
+        run: |
+          bash -n install-hackura-launcher.sh
+          bash -n rdx-kit/hackura.sh
+          bash -n phone-app/build-phone-app.sh
+
+      - name: Validate Windows PowerShell installer (ASCII & AST)
+        run: |
+          python3 - <<'PY'
+          import pathlib
+          data = pathlib.Path('install-hackura-launcher.ps1').read_bytes()
+          bad = [(i, b) for i, b in enumerate(data) if b > 127]
+          assert not bad, f"Non-ASCII bytes in install-hackura-launcher.ps1: {bad[:5]}"
+          print(f"ASCII check OK ({len(data)} bytes)")
+          PY
+          pwsh -NoLogo -NoProfile -Command '
+            $t = $null; $e = $null
+            [void][System.Management.Automation.Language.Parser]::ParseFile((Resolve-Path "install-hackura-launcher.ps1").Path, [ref]$t, [ref]$e)
+            if ($e.Count -gt 0) { $e | ForEach-Object { Write-Error $_.ToString() }; exit 1 }
+            Write-Host "PowerShell AST OK: 0 parse errors"
+          '
+
+      - name: Verify Android 5.1 (API 22) compatibility on vehicle Java sources
+        run: |
+          python3 - <<'PY'
+          import pathlib, re
+          src = pathlib.Path('rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper')
+          pats = [
+              r'\bgetColor\s*\([^,]+,[^)]+\)', r'\bgetDrawable\s*\([^,]+,[^)]+\)',
+              r'\bsetTextAppearance\s*\(\s*[^,)]+\s*\)', r'\bsetForeground\s*\(',
+              r'\bcheckSelfPermission\s*\(', r'\bgetSystemService\s*\(\s*[A-Z]\w+\.class\s*\)',
+              r'\bNotificationChannel\b', r'\bstartForegroundService\s*\(',
+              r'\bRECEIVER_NOT_EXPORTED\b', r'\bImageDecoder\b', r'\bAudioDeviceInfo\b',
+              r'\bjava\.time\.', r'\.stream\(\)', r'\bputIfAbsent\s*\(', r'\bgetOrDefault\s*\('
+          ]
+          hits = 0
+          for f in sorted(src.glob('*.java')):
+              for ln, line in enumerate(f.read_text(errors='ignore').splitlines(), 1):
+                  code = line.split('//')[0]
+                  for pat in pats:
+                      if re.search(pat, code):
+                          print(f"API23+ HIT: {f.name}:{ln} | {line.strip()}")
+                          hits += 1
+          assert hits == 0, f"Found {hits} API 23+ calls!"
+          print(f"API 22 check OK: 0 hits across {len(list(src.glob('*.java')))} files")
+          PY
+
+      - name: Run CockpitLogic & Connection host unit tests
+        run: |
+          mkdir -p rdx-kit/prereqs/jdk17
+          ln -sfn "$JAVA_HOME/bin" rdx-kit/prereqs/jdk17/bin
+          for t in tests/test-connection.py tests/test-cockpit.py tests/test-frame-delay.py; do python3 "$t"; done

@@ -1,0 +1,41 @@
+# Private signing keys & passwords (NEVER commit!)
+*.p12
+*.jks
+*.keystore
+*.pass
+*.pk8
+*.pem
+*.idsig
+rdx-kit/owner-key
+phone-app/hackuracast-signing.*
+
+# Proprietary vehicle-extracted binaries & car-specific data (NEVER commit!)
+rdx-kit/work/
+rdx-kit/app-source/libs/
+rdx-kit/app-source/assets/
+rdx-kit/app-source/usb-helper/libs/
+rdx-kit/app-source/usb-helper/assets/
+rdx-kit/app-source/signing/
+*.so
+*.creds
+
+# Auto-downloaded toolchains & build artifacts
+rdx-kit/prereqs
+prereqs
+owner-key
+rdx-kit/build/
+rdx-kit/app/
+rdx-kit/app-source/usb-helper/build/
+rdx-kit/app-source/usb-helper/latest-build.txt
+rdx-kit/installer/app/
+rdx-kit/installer/logs/
+rdx-kit/installer/reports/
+phone-app/build/
+
+# Internal dev notes & local preview scratch files
+HANDOFF.md
+preview-*.html
+*.log
+.DS_Store
+__pycache__/
+*.pyc

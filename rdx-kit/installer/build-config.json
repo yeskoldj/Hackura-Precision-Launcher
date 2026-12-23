@@ -1,0 +1,9 @@
+{
+  "builder": "../builder/Hackura-Builder.ps1",
+  "buildScript": "../builder/Build-RdxUsbHelper.ps1",
+  "appSource": "../app-source",
+  "work": "../work",
+  "javaHome": "../prereqs/jdk17",
+  "sdk": "../prereqs/android-sdk",
+  "label": "T400-mirror22"
+}

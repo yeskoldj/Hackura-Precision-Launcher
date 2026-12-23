@@ -1,0 +1,3171 @@
+package com.rdx.fullscreen.usbhelper;
+
+import android.animation.ObjectAnimator;
+import android.content.Context;
+import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.LinearGradient;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.RadialGradient;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Shader;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.text.TextUtils;
+import android.util.Log;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.animation.DecelerateInterpolator;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.text.SimpleDateFormat;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.List;
+import java.util.Locale;
+
+/**
+ * Luxury 1920x720 Automotive Cockpit Launcher (BMW iDrive / Mercedes MBUX / Acura Precision inspired)
+ * rendered natively inside Hackura's overlay at 60fps with zero video bandwidth while browsing.
+ *
+ * Features:
+ * - Procedural high-craft ambient wallpaper per theme (cached in a single Bitmap for instant GPU blits).
+ * - Asymmetric luxury cockpit split: Left Hero Clock + Live Car IP/Status + Native Cockpit Menu,
+ *   Right Frosted-Glass App Stage with live touchpad hover focus illumination.
+ * - Built-in In-Car Cockpit Menu: switch ambient themes/wallpapers, toggle boot mode, and inspect
+ *   live RDX network IPs right from the car without touching the phone.
+ * - 30+ custom Canvas vector icons for popular streaming, music, and web apps.
+ */
+public final class CarLauncherView extends FrameLayout {
+    private static final String TAG = "RDX.LAUNCHER";
+    private static final String PREFS = "hackura_launcher_prefs";
+    private static final String KEY_CONFIG_JSON = "launcher_config_json";
+    private static final String KEY_LOCAL_THEME = "local_theme_override";
+    private static final String KEY_LOCAL_BOOT_LAUNCHER = "local_boot_launcher";
+    private static final String KEY_SAFETY_ACCEPTED = "safety_disclaimer_v1_accepted";
+
+    public static final String ACTION_ANDROID_AUTO = "action://android-auto";
+
+    public interface Listener {
+        void onSelectAndroidAuto();
+        void onSelectApp(AppItem app);
+        void onOpenSettings();
+        boolean receivePhoto(int driver);
+        String onRetryCast();
+        void onCastGain(float gain);
+        void onMediaKey(int keyCode);
+    }
+
+    public static final class AppItem {
+        public final String id;
+        public final String name;
+        public final String subtitle;
+        public final String url;
+        public final String icon;
+        public final int color;
+        public final boolean desktop;
+
+        public AppItem(String id, String name, String subtitle, String url, String icon, int color, boolean desktop) {
+            this.id = id;
+            this.name = name;
+            this.subtitle = subtitle;
+            this.url = url;
+            this.icon = icon;
+            this.color = color;
+            this.desktop = desktop;
+        }
+    }
+
+    public static final class ThemeSpec {
+        public final String id;
+        public final String label;
+        public final int bgBase;
+        public final int bgMid;
+        public final int glowPrimary;
+        public final int glowSecondary;
+        public final int cardGlass;
+        public final int accent;
+        public final int border;
+        public final int subtitle;
+
+        ThemeSpec(String id, String label, int bgBase, int bgMid, int glowPrimary, int glowSecondary,
+                  int cardGlass, int accent, int border, int subtitle) {
+            this.id = id;
+            this.label = label;
+            this.bgBase = bgBase;
+            this.bgMid = bgMid;
+            this.glowPrimary = glowPrimary;
+            this.glowSecondary = glowSecondary;
+            this.cardGlass = cardGlass;
+            this.accent = accent;
+            this.border = border;
+            this.subtitle = subtitle;
+        }
+    }
+
+    public static final String[] THEME_ORDER = new String[] {
+        "acura_precision", "midnight_blue", "emerald_carbon", "amber_sport", "stealth_mono"
+    };
+
+    private final Listener listener;
+    private final Handler clockHandler = new Handler(Looper.getMainLooper());
+    private final SimpleDateFormat timeFmt = new SimpleDateFormat("h:mm", Locale.US);
+    private final SimpleDateFormat amPmFmt = new SimpleDateFormat("a", Locale.US);
+    private final SimpleDateFormat dateFmt = new SimpleDateFormat("EEEE  \u00B7  MMM d", Locale.US);
+
+    private CockpitWallpaperView wallpaperView;
+    private LinearLayout splitRow;
+    private LinearLayout leftPanel;
+    private LinearLayout clockZone;
+    private LinearLayout rightStage;
+    private View leftDivider;
+    private TextView brandTitle;
+    private TextView phonePill;
+    private View greetingDot;
+    private TextView greetingView;
+    private View sportAccentBar;
+    private TextView clockView;
+    private TextView amPmView;
+    private TextView dateView;
+    private LinearLayout stackedClockRow;
+    private TextView stackedHourView;
+    private TextView stackedMinView;
+    private TextView stackedAmPmView;
+    private TextView stackedDayView;
+    private TextView stackedDateView;
+    private LinearLayout gtClockRow;
+    private TextView gtHourPod;
+    private TextView gtColonView;
+    private TextView gtMinPod;
+    private TextView gtAmPmView;
+    private View horizonBar;
+    private LinearLayout nowPlayingCard;
+    private RoundedArtView npArtView;
+    private TextView npKickerView;
+    private TextView npTitleView;
+    private TextView npArtistView;
+    private final ArtBackdrop npBackdrop = new ArtBackdrop();
+    private MediaControlView npPrevBtn;
+    private MediaControlView npPlayPauseBtn;
+    private MediaControlView npNextBtn;
+    private LinearLayout analogRow;
+    private TextView analogDayView;
+    private TextView analogDateView;
+    private TextView analogMiniTimeView;
+    private LinearLayout quickDriveCard;
+    private TextView qdDotView;
+    private TextView qdStatusView;
+    private TextView qdDriverPill;
+    private TextView qdAaBtn;
+    private LinearLayout tripTimerCard;
+    private TextView tripKickerView;
+    private TextView tripTimeView;
+    private TextView tripDotView;
+    private TextView tripStatusView;
+    private TextView tripResetBtn;
+    private LinearLayout statusCard;
+    private TextView statusDotView;
+    private TextView statusMainView;
+    private TextView ipInfoView;
+    private TextView menuBtn;
+    private TextView quickThemeBtn;
+
+    private TextView stageHeaderLabel;
+    private LinearLayout pageNavRow;
+    private TextView pagePrevBtn;
+    private LinearLayout pageDotsRow;
+    private TextView pageNextBtn;
+    private HorizontalScrollView cardsScroll;
+    private LinearLayout cardsContainer;
+    private int currentStagePage = 0;
+    private int totalStagePages = 1;
+
+    private String npSong = "";
+    private String npArtist = "";
+    private String npAlbum = "";
+    private Bitmap npArt = null;
+    private int npState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+    private boolean menuClosing = false;
+
+    private FrameLayout menuOverlay;
+    private LinearLayout menuSheet;
+    private LinearLayout menuThemeRow;
+    private FrameLayout safetyOverlay;
+    private LinearLayout safetyCard;
+
+    private final List<GlassCardView> renderedCards = new ArrayList<GlassCardView>();
+    private GlassCardView hoveredCard = null;
+    private final int[] tmpLoc = new int[2];
+
+    private ThemeSpec theme = themeForId("acura_precision");
+    private boolean startInLauncher = true;
+    private int syncedEntranceAnim = 2; // 0=Instant, 1=Fade, 2=Glide, 3=Zoom, 4=Cascade, 5=Horizon
+    private final String[] driverNames = new String[] { "", "", "" };
+    private boolean phoneConnected = false;
+    private long tripStartMs = android.os.SystemClock.elapsedRealtime();
+    private final List<AppItem> apps = new ArrayList<AppItem>();
+
+    private final Runnable clockTick = new Runnable() {
+        @Override public void run() {
+            updateClockAndNetwork();
+            long delay = (widgetMode() == 1 && !hasActiveMediaTrack()) ? 1000L : 10000L;
+            clockHandler.postDelayed(this, delay);
+        }
+    };
+
+    public CarLauncherView(Context context, Listener listener) {
+        super(context);
+        this.listener = listener;
+        loadSavedConfig();
+        buildUi();
+        applyThemeAndApps();
+    }
+
+    public boolean shouldStartInLauncher() {
+        return startInLauncher;
+    }
+
+    public boolean isMenuOpen() {
+        return (menuOverlay != null && menuOverlay.getVisibility() == View.VISIBLE && !menuClosing)
+            || newsOverlay != null || (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE);
+    }
+
+    private int syncedWelcome = CockpitLogic.WELCOME_PRECISION;
+    /** Empty: the RDX that ships with the app. Otherwise a pack the phone sends once. */
+    private String syncedWelcomeCar = "";
+    private int syncedWelcomeRev;
+
+    /** Style whose animation has to be asked from the phone, or 0. */
+    int missingWelcome() {
+        return syncedWelcome == CockpitLogic.WELCOME_OFF || syncedWelcomeCar.isEmpty()
+            || WelcomeStore.has(getContext(), syncedWelcome, syncedWelcomeCar, syncedWelcomeRev) ? 0 : syncedWelcome;
+    }
+
+    /** The welcome animation for this car start, or null. Asking marks it as played. */
+    WelcomeLayer welcomeIfDue() {
+        String boot = "";
+        try {
+            java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader("/proc/sys/kernel/random/boot_id"));
+            try { boot = in.readLine(); } finally { in.close(); }
+        } catch (java.io.IOException ignored) { }
+        long now = android.os.SystemClock.elapsedRealtime(), started = CarStart.at();
+        boolean due = CockpitLogic.welcomeDue(syncedWelcome, boot, prefs.getString("welcome_boot", ""), prefs.getLong("welcome_at", 0L), started, now);
+        Log.i(TAG, "WELCOME due=" + due + " mode=" + syncedWelcome + " bootKnown=" + (boot != null && !boot.isEmpty()) + " upSeconds=" + now / 1000 + " startSeconds=" + started / 1000 + " by=" + CarStart.reason());
+        if (!due) return null;
+        prefs.edit().putString("welcome_boot", boot).putLong("welcome_at", now).apply();
+        // A car that has not arrived yet shows the RDX
+        WelcomePack pack = syncedWelcomeCar.isEmpty() || missingWelcome() != 0 ? null : WelcomeStore.load(getContext(), syncedWelcome);
+        return new WelcomeLayer(getContext(), syncedWelcome, pack, ownerName(), theme.accent);
+    }
+
+    public int entranceMode() {
+        return CockpitLogic.normalizeEntrance(setting("entrance", syncedEntranceAnim));
+    }
+
+    public int clockStyle() {
+        if (prefs.contains(key("clock_style"))) {
+            return CockpitLogic.normalizeClockStyle(setting("clock_style", 0));
+        }
+        return setting("analog", 0) == 1 ? 1 : 0;
+    }
+
+    /** 0 = clock and music panel on the left, 1 = on the right (saved per driver). */
+    public int panelSide() {
+        return setting("side", 0) == 1 ? 1 : 0;
+    }
+
+    /** With a song on, the clock moves to the top and the music card gets the remaining height. */
+    private void setMusicExpanded(boolean expanded) {
+        if (clockZone == null || nowPlayingCard == null) return;
+        LinearLayout.LayoutParams clk = (LinearLayout.LayoutParams) clockZone.getLayoutParams();
+        if ((clk.weight == 0f) == expanded) return;
+        clk.weight = expanded ? 0f : 1f;
+        clk.height = expanded ? ViewGroup.LayoutParams.WRAP_CONTENT : 0;
+        clockZone.setLayoutParams(clk);
+        LinearLayout.LayoutParams card = (LinearLayout.LayoutParams) nowPlayingCard.getLayoutParams();
+        card.weight = expanded ? 1f : 0f;
+        card.height = expanded ? 0 : ViewGroup.LayoutParams.WRAP_CONTENT;
+        nowPlayingCard.setLayoutParams(card);
+    }
+
+    private void applyPanelSide() {
+        int want = panelSide() == 1 ? 2 : 0;
+        if (splitRow == null || splitRow.indexOfChild(leftPanel) == want) return;
+        View first = want == 2 ? rightStage : leftPanel;
+        View last = want == 2 ? leftPanel : rightStage;
+        splitRow.removeAllViews();
+        splitRow.addView(first);
+        splitRow.addView(leftDivider);
+        splitRow.addView(last);
+    }
+
+    public int widgetMode() {
+        return CockpitLogic.normalizeWidgetMode(setting("widget", 0));
+    }
+
+    private boolean hasActiveMediaTrack() {
+        return !npSong.isEmpty()
+            && npState != com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+    }
+
+    public boolean smoothTransitions() {
+        return entranceMode() != 0;
+    }
+
+    /** Name of the connected phone's owner; "" until a phone sends one. */
+    public String ownerName() {
+        return CockpitLogic.ownerName(driverNames);
+    }
+
+    /** Plays the selected luxury entrance animation whenever Precision Launcher becomes visible. */
+    public void playEntranceAnimation() {
+        int mode = entranceMode();
+        animate().cancel();
+        if (leftPanel != null) leftPanel.animate().cancel();
+        if (rightStage != null) rightStage.animate().cancel();
+        if (horizonBar != null) { horizonBar.animate().cancel(); horizonBar.setScaleX(1f); }
+        for (int i = 0; i < renderedCards.size(); i++) {
+            GlassCardView c = renderedCards.get(i);
+            c.animate().cancel();
+            c.setAlpha(1f);
+            c.setTranslationY(0f);
+            c.setScaleX(1f);
+            c.setScaleY(1f);
+        }
+        setAlpha(1f);
+        setScaleX(1f);
+        setScaleY(1f);
+        if (leftPanel != null) { leftPanel.setAlpha(1f); leftPanel.setTranslationX(0f); }
+        if (rightStage != null) { rightStage.setAlpha(1f); rightStage.setTranslationY(0f); }
+
+        if (mode == 0) return; // Instant
+        if (mode == 1) { // Fade
+            setAlpha(0f);
+            animate().alpha(1f).setDuration(210L).setInterpolator(new DecelerateInterpolator()).start();
+        } else if (mode == 3) { // Cinema Zoom
+            setAlpha(0f);
+            setScaleX(0.955f);
+            setScaleY(0.955f);
+            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(250L)
+                .setInterpolator(new DecelerateInterpolator()).start();
+        } else if (mode == 4) { // Cascade (staggered card waterfall)
+            if (leftPanel != null) {
+                leftPanel.setAlpha(0f);
+                leftPanel.setTranslationX(panelSide() == 1 ? 22f : -22f);
+                leftPanel.animate().alpha(1f).translationX(0f).setDuration(220L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            }
+            int limit = Math.min(renderedCards.size(), 8);
+            for (int i = 0; i < limit; i++) {
+                GlassCardView c = renderedCards.get(i);
+                c.setAlpha(0f);
+                c.setTranslationY(24f);
+                c.animate().alpha(1f).translationY(0f).setStartDelay(30L + i * 26L).setDuration(220L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            }
+        } else if (mode == 5) { // Horizon (ambient LED horizon sweep + soft settle)
+            if (horizonBar != null) {
+                horizonBar.setPivotX(0f);
+                horizonBar.setScaleX(0f);
+                horizonBar.animate().scaleX(1f).setDuration(360L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            }
+            if (leftPanel != null) {
+                leftPanel.setAlpha(0f);
+                leftPanel.animate().alpha(1f).setDuration(260L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            }
+            if (rightStage != null) {
+                rightStage.setAlpha(0f);
+                rightStage.setTranslationX(panelSide() == 1 ? -26f : 26f);
+                rightStage.animate().alpha(1f).translationX(0f).setStartDelay(55L).setDuration(280L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            }
+        } else { // 2: Precision Glide (staggered MBUX/iDrive left + right glide)
+            if (leftPanel != null) {
+                leftPanel.setAlpha(0f);
+                leftPanel.setTranslationX(panelSide() == 1 ? 28f : -28f);
+                leftPanel.animate().alpha(1f).translationX(0f).setDuration(250L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            }
+            if (rightStage != null) {
+                rightStage.setAlpha(0f);
+                rightStage.setTranslationY(22f);
+                rightStage.animate().alpha(1f).translationY(0f).setStartDelay(35L).setDuration(270L)
+                    .setInterpolator(new DecelerateInterpolator()).start();
+            }
+        }
+    }
+
+    public void closeMenuImmediate() {
+        menuClosing = false;
+        if (menuOverlay != null) {
+            menuOverlay.animate().cancel();
+            menuOverlay.setAlpha(1f);
+            menuOverlay.setVisibility(View.GONE);
+        }
+        if (menuSheet != null) {
+            menuSheet.animate().cancel();
+            menuSheet.setAlpha(1f);
+            menuSheet.setTranslationY(0f);
+            menuSheet.setScaleX(1f);
+            menuSheet.setScaleY(1f);
+        }
+    }
+
+    public void closeMenu() {
+        if (newsOverlay != null) { closeWhatsNew(); return; }
+        if (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE) {
+            // Only dismiss safety notice via Back if already acknowledged once (when opened from About)
+            if (prefs.getBoolean(KEY_SAFETY_ACCEPTED, false)) {
+                safetyOverlay.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (menuOverlay == null || menuOverlay.getVisibility() != View.VISIBLE || menuClosing) return;
+        if (!smoothTransitions()) {
+            closeMenuImmediate();
+            return;
+        }
+        menuClosing = true;
+        menuOverlay.animate().cancel();
+        if (menuSheet != null) {
+            menuSheet.animate().cancel();
+            menuSheet.animate().alpha(0f).translationY(20f).scaleX(0.97f).scaleY(0.97f)
+                .setDuration(150L).setInterpolator(new DecelerateInterpolator()).start();
+        }
+        menuOverlay.animate().alpha(0f).setDuration(160L)
+            .setInterpolator(new DecelerateInterpolator())
+            .withEndAction(new Runnable() {
+                @Override public void run() {
+                    if (menuClosing) closeMenuImmediate();
+                }
+            }).start();
+    }
+
+    public void openMenu() {
+        if (menuOverlay == null) return;
+        menuClosing = false;
+        refreshMenuContent();
+        menuOverlay.animate().cancel();
+        if (menuSheet != null) menuSheet.animate().cancel();
+        menuOverlay.setVisibility(View.VISIBLE);
+        menuOverlay.bringToFront();
+        if (smoothTransitions()) {
+            menuOverlay.setAlpha(0f);
+            menuOverlay.animate().alpha(1f).setDuration(200L)
+                .setInterpolator(new DecelerateInterpolator()).start();
+            if (menuSheet != null) {
+                menuSheet.setAlpha(0f);
+                menuSheet.setTranslationY(28f);
+                menuSheet.setScaleX(0.965f);
+                menuSheet.setScaleY(0.965f);
+                menuSheet.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f)
+                    .setDuration(230L).setInterpolator(new DecelerateInterpolator()).start();
+            }
+        } else {
+            menuOverlay.setAlpha(1f);
+            if (menuSheet != null) {
+                menuSheet.setAlpha(1f);
+                menuSheet.setTranslationY(0f);
+                menuSheet.setScaleX(1f);
+                menuSheet.setScaleY(1f);
+            }
+        }
+    }
+
+    public void setNowPlaying(String song, String artist, String album, Bitmap art, int state) {
+        this.npSong = song == null ? "" : song.trim();
+        this.npArtist = artist == null ? "" : artist.trim();
+        this.npAlbum = album == null ? "" : album.trim();
+        this.npArt = art;
+        this.npState = state;
+        updateNowPlayingAndStatus();
+    }
+
+    public void cycleTheme() {
+        int idx = 0;
+        for (int i = 0; i < THEME_ORDER.length; i++) {
+            if (THEME_ORDER[i].equals(theme.id)) { idx = i; break; }
+        }
+        String nextId = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
+        selectThemeLocally(nextId);
+    }
+
+    public void scrollAppsByPage(int dir) {
+        goToStagePage(currentStagePage + dir);
+    }
+
+    private void goToStagePage(int page) {
+        if (cardsScroll == null) return;
+        currentStagePage = CockpitLogic.clampPage(page, totalStagePages);
+        int targetX = currentStagePage * (4 * (324 + 22));
+        if (smoothTransitions()) {
+            ObjectAnimator anim = ObjectAnimator.ofInt(cardsScroll, "scrollX", targetX);
+            anim.setDuration(280L);
+            anim.setInterpolator(new DecelerateInterpolator());
+            anim.start();
+        } else {
+            cardsScroll.scrollTo(targetX, 0);
+        }
+        rebuildPageIndicators();
+    }
+
+    /** Called continuously from AaOverlayService on touchpad hover for BMW iDrive-style live focus illumination. */
+    public void onCursorMove(float x, float y) {
+        if (isMenuOpen()) {
+            setHoveredCard(null);
+            return;
+        }
+        GlassCardView found = null;
+        for (int i = 0; i < renderedCards.size(); i++) {
+            GlassCardView c = renderedCards.get(i);
+            c.getLocationInWindow(tmpLoc);
+            int l = tmpLoc[0];
+            int t = tmpLoc[1];
+            if (x >= l && x <= l + c.getWidth() && y >= t && y <= t + c.getHeight()) {
+                found = c;
+                break;
+            }
+        }
+        setHoveredCard(found);
+    }
+
+    public void onCursorHide() {
+        setHoveredCard(null);
+    }
+
+    private void setHoveredCard(GlassCardView next) {
+        if (hoveredCard == next) return;
+        boolean smooth = smoothTransitions();
+        if (hoveredCard != null) hoveredCard.setFocusedHover(false, smooth);
+        hoveredCard = next;
+        if (hoveredCard != null) hoveredCard.setFocusedHover(true, smooth);
+    }
+
+    public void setPhoneConnected(boolean connected) {
+        this.phoneConnected = connected;
+        if(connected) connectionNote="";
+        if(isMenuOpen() && (section==3 || section==7)) refreshMenuContent();
+        updateStatusCard();
+    }
+
+    public void applySyncedJson(String json) {
+        if (json == null || json.trim().isEmpty()) return;
+        if (parseConfigJson(json)) {
+            try {
+                SharedPreferences sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+                JSONObject previous = new JSONObject(sp.getString(KEY_CONFIG_JSON, "{}"));
+                JSONObject incoming = new JSONObject(json);
+                SharedPreferences.Editor edit = sp.edit().putString(KEY_CONFIG_JSON, json);
+                if (!previous.optString("theme", "acura_precision").equals(incoming.optString("theme", "acura_precision")))
+                    edit.remove(key(KEY_LOCAL_THEME));
+                if (previous.optBoolean("startInLauncher", true) != startInLauncher)
+                    edit.remove(key(KEY_LOCAL_BOOT_LAUNCHER));
+                if (previous.optInt("entranceAnim", 2) != incoming.optInt("entranceAnim", 2)) {
+                    for (int di = 0; di < 3; di++) edit.remove(CockpitLogic.key(di, "entrance"));
+                }
+                edit.apply();
+                loadSavedConfig();
+            } catch (Exception ignored) { }
+            applyThemeAndApps();
+            if(isMenuOpen()) refreshMenuContent();
+            Log.i(TAG, "LAUNCHER_SYNCED theme=" + theme.id + " apps=" + apps.size() + " startInLauncher=" + startInLauncher);
+        }
+    }
+
+    public void teardown() {
+        disposed=true;
+        clockHandler.removeCallbacksAndMessages(null);
+        if (wallpaperView != null) wallpaperView.release();
+    }
+
+    private void selectThemeLocally(String themeId) {
+        theme = themeForId(themeId);
+        try {
+            getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putString(key(KEY_LOCAL_THEME), theme.id).apply();
+        } catch (Exception ignored) { }
+        applyThemeAndApps();
+        if (isMenuOpen()) refreshMenuContent();
+        Log.i(TAG, "LAUNCHER_LOCAL_THEME=" + theme.id);
+    }
+
+    private void toggleBootInLauncherLocally() {
+        startInLauncher = !startInLauncher;
+        try {
+            getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(key(KEY_LOCAL_BOOT_LAUNCHER), startInLauncher).apply();
+        } catch (Exception ignored) { }
+        refreshMenuContent();
+        Log.i(TAG, "LAUNCHER_LOCAL_BOOT=" + startInLauncher);
+    }
+
+    private void loadSavedConfig() {
+        SharedPreferences sp = null;
+        String saved = null;
+        try {
+            sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            saved = sp.getString(KEY_CONFIG_JSON, null);
+        } catch (Exception ignored) { }
+        if (saved == null || !parseConfigJson(saved)) {
+            loadDefaultApps();
+        }
+        if (sp != null) {
+            String localTheme = sp.getString(key(KEY_LOCAL_THEME), null);
+            if (localTheme != null && !localTheme.isEmpty()) theme = themeForId(localTheme);
+            if (sp.contains(key(KEY_LOCAL_BOOT_LAUNCHER))) {
+                startInLauncher = sp.getBoolean(key(KEY_LOCAL_BOOT_LAUNCHER), startInLauncher);
+            }
+        }
+    }
+
+    private void loadDefaultApps() {
+        theme = themeForId("acura_precision");
+        startInLauncher = true;
+        apps.clear();
+        apps.add(new AppItem("android_auto", "Android Auto", "Maps, Calls & Audio", ACTION_ANDROID_AUTO, "AA", 0xFF0EA5E9, false));
+        apps.add(new AppItem("youtube", "YouTube", "Videos & Live", "https://m.youtube.com", "\u25B6", 0xFFDC2626, false));
+        apps.add(new AppItem("plex", "Plex", "Movies & Shows", "https://app.plex.tv", "P", 0xFFEAB308, true));
+        apps.add(new AppItem("yt_music", "YT Music", "Music & Clips", "https://music.youtube.com", "\u266B", 0xFFEA580C, true));
+        apps.add(new AppItem("spotify", "Spotify", "Web Player", "https://open.spotify.com", "\u25CF", 0xFF16A34A, true));
+        apps.add(new AppItem("netflix", "Netflix", "Streaming", "https://www.netflix.com", "N", 0xFFB91C1C, true));
+        apps.add(new AppItem("crunchyroll", "Crunchyroll", "Anime", "https://www.crunchyroll.com", "CR", 0xFFF97316, true));
+        apps.add(new AppItem("browser", "Browser", "Google & Web", "https://www.google.com", "W", 0xFF2563EB, false));
+    }
+
+    private boolean parseConfigJson(String raw) {
+        try {
+            JSONObject obj = new JSONObject(raw);
+            theme = themeForId(obj.optString("theme", "acura_precision"));
+            startInLauncher = obj.optBoolean("startInLauncher", true);
+            syncedEntranceAnim = CockpitLogic.normalizeEntrance(obj.optInt("entranceAnim", 2));
+            syncedWelcome = CockpitLogic.normalizeWelcome(obj.optInt("welcomeAnim", CockpitLogic.WELCOME_PRECISION));
+            syncedWelcomeCar = obj.optString("welcomeCar", "");
+            syncedWelcomeRev = obj.optInt("welcomeRev", 0);
+            JSONArray names = obj.optJSONArray("driverNames");
+            for (int i = 0; i < 3; i++) {
+                String dn = (names != null && i < names.length()) ? names.optString(i, "") : "";
+                driverNames[i] = dn == null ? "" : dn.trim();
+            }
+            JSONArray arr = obj.optJSONArray("apps");
+            if (arr == null || arr.length() == 0) return false;
+            List<AppItem> parsed = new ArrayList<AppItem>();
+            boolean hasAa = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject it = arr.optJSONObject(i);
+                if (it == null) continue;
+                String id = it.optString("id", "app_" + i);
+                String name = it.optString("name", "App");
+                String sub = it.optString("subtitle", "");
+                String url = it.optString("url", "");
+                String icon = it.optString("icon", name.length() > 0 ? name.substring(0, 1) : "A");
+                int color = it.optInt("color", 0xFF2563EB);
+                boolean desktop = it.optBoolean("desktop", false);
+                if (ACTION_ANDROID_AUTO.equals(url)) hasAa = true;
+                if (!url.isEmpty()) parsed.add(new AppItem(id, name, sub, url, icon, color, desktop));
+            }
+            if (parsed.isEmpty()) return false;
+            if (!hasAa) {
+                parsed.add(0, new AppItem("android_auto", "Android Auto", "Maps, Calls & Audio", ACTION_ANDROID_AUTO, "AA", 0xFF0EA5E9, false));
+            }
+            apps.clear();
+            apps.addAll(parsed);
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "LAUNCHER_PARSE_ERR " + e.getMessage());
+            return false;
+        }
+    }
+
+    private void buildUi() {
+        // Layer 0: Procedural MBUX / BMW iDrive Ambient Wallpaper
+        wallpaperView = new CockpitWallpaperView(getContext());
+        addView(wallpaperView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Layer 1: Asymmetric Cockpit Split Row (Left Hero Panel + Right App Stage)
+        splitRow = new LinearLayout(getContext());
+        splitRow.setOrientation(LinearLayout.HORIZONTAL);
+        addView(splitRow, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // --- LEFT HERO COCKPIT PANEL (468px) ---
+        leftPanel = new LinearLayout(getContext());
+        leftPanel.setOrientation(LinearLayout.VERTICAL);
+        leftPanel.setPadding(38, 32, 34, 28);
+        splitRow.addView(leftPanel, new LinearLayout.LayoutParams(468, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Brand + Active Theme Pill
+        LinearLayout brandRow = new LinearLayout(getContext());
+        brandRow.setOrientation(LinearLayout.HORIZONTAL);
+        brandRow.setGravity(Gravity.CENTER_VERTICAL);
+
+        brandTitle = new TextView(getContext());
+        brandTitle.setText("HACKURA");
+        brandTitle.setTextColor(Color.WHITE);
+        brandTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        brandTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f);
+        brandTitle.setLetterSpacing(0.18f);
+        brandRow.addView(brandTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        phonePill = new TextView(getContext());
+        phonePill.setTypeface(null, Typeface.BOLD);
+        phonePill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        phonePill.setTextColor(0xFFC7CED9);
+        brandRow.addView(phonePill);
+        leftPanel.addView(brandRow);
+
+        // Centered Hero Clock Zone (always balanced vertically in both Digital & Analog modes)
+        clockZone = new LinearLayout(getContext());
+        clockZone.setOrientation(LinearLayout.VERTICAL);
+        clockZone.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        clockZone.setPadding(0, 12, 0, 10);
+
+        // Dynamic Greeting by Time of Day & Active Driver Profile
+        LinearLayout greetRow = new LinearLayout(getContext());
+        greetRow.setOrientation(LinearLayout.HORIZONTAL);
+        greetRow.setGravity(Gravity.CENTER_VERTICAL);
+        greetingDot = new View(getContext());
+        LinearLayout.LayoutParams gdLp = new LinearLayout.LayoutParams(8, 8);
+        gdLp.setMargins(2, 0, 10, 0);
+        greetRow.addView(greetingDot, gdLp);
+        greetingView = new TextView(getContext());
+        greetingView.setTypeface(null, Typeface.BOLD);
+        greetingView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        greetingView.setLetterSpacing(0.14f);
+        greetingView.setSingleLine(true);
+        greetingView.setEllipsize(TextUtils.TruncateAt.END);
+        greetRow.addView(greetingView);
+        LinearLayout.LayoutParams grLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        grLp.setMargins(0, 0, 0, 12);
+        clockZone.addView(greetRow, grLp);
+
+        // Giant Statement Digital Clock (Minimal BMW iDrive + Sport modes)
+        timeRow = new LinearLayout(getContext());
+        timeRow.setOrientation(LinearLayout.HORIZONTAL);
+        timeRow.setGravity(Gravity.BOTTOM | Gravity.START);
+
+        sportAccentBar = new View(getContext());
+        sportAccentBar.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sabLp = new LinearLayout.LayoutParams(5, 76);
+        sabLp.setMargins(0, 0, 14, 10);
+        timeRow.addView(sportAccentBar, sabLp);
+
+        clockView = new TextView(getContext());
+        clockView.setTextColor(Color.WHITE);
+        clockView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 90f);
+        clockView.setIncludeFontPadding(false);
+        clockView.setLetterSpacing(-0.02f);
+        timeRow.addView(clockView);
+
+        amPmView = new TextView(getContext());
+        amPmView.setTextColor(0xCCFFFFFF);
+        amPmView.setTypeface(null, Typeface.BOLD);
+        amPmView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f);
+        amPmView.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams apLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        apLp.setMargins(10, 0, 0, 13);
+        timeRow.addView(amPmView, apLp);
+        clockZone.addView(timeRow);
+
+        // Editorial Stacked Digital Clock (MBUX / Porsche Taycan stacked hours over accent minutes)
+        stackedClockRow = new LinearLayout(getContext());
+        stackedClockRow.setOrientation(LinearLayout.HORIZONTAL);
+        stackedClockRow.setGravity(Gravity.CENTER_VERTICAL);
+        stackedClockRow.setVisibility(View.GONE);
+
+        LinearLayout stackedNums = new LinearLayout(getContext());
+        stackedNums.setOrientation(LinearLayout.VERTICAL);
+
+        stackedHourView = new TextView(getContext());
+        stackedHourView.setTextColor(Color.WHITE);
+        stackedHourView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        stackedHourView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 78f);
+        stackedHourView.setIncludeFontPadding(false);
+        stackedHourView.setLetterSpacing(-0.03f);
+        stackedNums.addView(stackedHourView);
+
+        stackedMinView = new TextView(getContext());
+        stackedMinView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        stackedMinView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 78f);
+        stackedMinView.setIncludeFontPadding(false);
+        stackedMinView.setLetterSpacing(-0.03f);
+        LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        smLp.setMargins(0, -14, 0, 0);
+        stackedNums.addView(stackedMinView, smLp);
+
+        LinearLayout.LayoutParams snLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        snLp.setMargins(0, 0, 26, 0);
+        stackedClockRow.addView(stackedNums, snLp);
+
+        LinearLayout stackedSide = new LinearLayout(getContext());
+        stackedSide.setOrientation(LinearLayout.VERTICAL);
+        stackedSide.setGravity(Gravity.CENTER_VERTICAL);
+
+        stackedAmPmView = new TextView(getContext());
+        stackedAmPmView.setTextColor(Color.WHITE);
+        stackedAmPmView.setTypeface(null, Typeface.BOLD);
+        stackedAmPmView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f);
+        stackedAmPmView.setLetterSpacing(0.10f);
+        stackedSide.addView(stackedAmPmView);
+
+        stackedDayView = new TextView(getContext());
+        stackedDayView.setTextColor(0xFFE2E8F0);
+        stackedDayView.setTypeface(null, Typeface.BOLD);
+        stackedDayView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        stackedDayView.setLetterSpacing(0.12f);
+        LinearLayout.LayoutParams sdLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sdLp.setMargins(0, 12, 0, 2);
+        stackedSide.addView(stackedDayView, sdLp);
+
+        stackedDateView = new TextView(getContext());
+        stackedDateView.setTextColor(0xFF94A3B8);
+        stackedDateView.setTypeface(null, Typeface.BOLD);
+        stackedDateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        stackedDateView.setLetterSpacing(0.12f);
+        stackedSide.addView(stackedDateView);
+
+        stackedClockRow.addView(stackedSide, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        clockZone.addView(stackedClockRow);
+
+        // Motorsport GT Digital Split-Pod Telemetry Clock (GT)
+        gtClockRow = new LinearLayout(getContext());
+        gtClockRow.setOrientation(LinearLayout.HORIZONTAL);
+        gtClockRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+        gtClockRow.setVisibility(View.GONE);
+
+        gtHourPod = new TextView(getContext());
+        gtHourPod.setTextColor(Color.WHITE);
+        gtHourPod.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
+        gtHourPod.setTextSize(TypedValue.COMPLEX_UNIT_PX, 70f);
+        gtHourPod.setGravity(Gravity.CENTER);
+        gtHourPod.setIncludeFontPadding(false);
+        gtClockRow.addView(gtHourPod, new LinearLayout.LayoutParams(124, 108));
+
+        gtColonView = new TextView(getContext());
+        gtColonView.setText(":");
+        gtColonView.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        gtColonView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 56f);
+        gtColonView.setGravity(Gravity.CENTER);
+        gtColonView.setIncludeFontPadding(false);
+        LinearLayout.LayoutParams gcLp = new LinearLayout.LayoutParams(30, 108);
+        gcLp.setMargins(2, 0, 2, 4);
+        gtClockRow.addView(gtColonView, gcLp);
+
+        gtMinPod = new TextView(getContext());
+        gtMinPod.setTextColor(Color.WHITE);
+        gtMinPod.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
+        gtMinPod.setTextSize(TypedValue.COMPLEX_UNIT_PX, 70f);
+        gtMinPod.setGravity(Gravity.CENTER);
+        gtMinPod.setIncludeFontPadding(false);
+        gtClockRow.addView(gtMinPod, new LinearLayout.LayoutParams(124, 108));
+
+        gtAmPmView = new TextView(getContext());
+        gtAmPmView.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
+        gtAmPmView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f);
+        gtAmPmView.setLetterSpacing(0.08f);
+        gtAmPmView.setPadding(12, 6, 12, 6);
+        LinearLayout.LayoutParams gaLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        gaLp.setMargins(14, 0, 0, 0);
+        gtClockRow.addView(gtAmPmView, gaLp);
+
+        clockZone.addView(gtClockRow);
+
+        // Side-by-side Luxury Analog Chronometer + Stacked Date/Mini-Time (Porsche / MBUX layout)
+        analogRow = new LinearLayout(getContext());
+        analogRow.setOrientation(LinearLayout.HORIZONTAL);
+        analogRow.setGravity(Gravity.CENTER_VERTICAL);
+        dial = new CockpitDial(getContext());
+        LinearLayout.LayoutParams dialLp = new LinearLayout.LayoutParams(168, 168);
+        dialLp.setMargins(0, 0, 22, 0);
+        analogRow.addView(dial, dialLp);
+
+        LinearLayout analogSide = new LinearLayout(getContext());
+        analogSide.setOrientation(LinearLayout.VERTICAL);
+        analogSide.setGravity(Gravity.CENTER_VERTICAL);
+
+        analogMiniTimeView = new TextView(getContext());
+        analogMiniTimeView.setTextColor(Color.WHITE);
+        analogMiniTimeView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+        analogMiniTimeView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 36f);
+        analogMiniTimeView.setIncludeFontPadding(false);
+        analogSide.addView(analogMiniTimeView);
+
+        analogDayView = new TextView(getContext());
+        analogDayView.setTextColor(0xFFE2E8F0);
+        analogDayView.setTypeface(null, Typeface.BOLD);
+        analogDayView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        analogDayView.setLetterSpacing(0.12f);
+        LinearLayout.LayoutParams adLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        adLp.setMargins(0, 10, 0, 2);
+        analogSide.addView(analogDayView, adLp);
+
+        analogDateView = new TextView(getContext());
+        analogDateView.setTextColor(0xFF94A3B8);
+        analogDateView.setTypeface(null, Typeface.BOLD);
+        analogDateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        analogDateView.setLetterSpacing(0.12f);
+        analogSide.addView(analogDateView);
+
+        analogRow.addView(analogSide, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        clockZone.addView(analogRow);
+
+        dateView = new TextView(getContext());
+        dateView.setTextColor(0xFFB4C0D3);
+        dateView.setTypeface(null, Typeface.BOLD);
+        dateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        dateView.setLetterSpacing(0.14f);
+        LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dLp.setMargins(2, 10, 0, 0);
+        clockZone.addView(dateView, dLp);
+
+        leftPanel.addView(clockZone, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Ambient Glowing Horizon Hairline
+        horizonBar = new View(getContext());
+        LinearLayout.LayoutParams hLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 3);
+        hLp.setMargins(0, 4, 0, 16);
+        leftPanel.addView(horizonBar, hLp);
+
+        // Large "Now Playing" Glass Card: takes all the height the clock leaves free (fed by live Android Auto TRACK_INFO)
+        nowPlayingCard = new LinearLayout(getContext());
+        nowPlayingCard.setOrientation(LinearLayout.VERTICAL);
+        nowPlayingCard.setPadding(20, 18, 20, 18);
+        nowPlayingCard.setVisibility(View.GONE);
+
+        LinearLayout npTop = new LinearLayout(getContext());
+        npTop.setOrientation(LinearLayout.HORIZONTAL);
+        npTop.setGravity(Gravity.CENTER_VERTICAL);
+        npTop.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (listener != null) listener.onSelectAndroidAuto();
+            }
+        });
+
+        npArtView = new RoundedArtView(getContext());
+        LinearLayout.LayoutParams artLp = new LinearLayout.LayoutParams(152, 152);
+        artLp.setMargins(0, 0, 18, 0);
+        npTop.addView(npArtView, artLp);
+
+        LinearLayout npMeta = new LinearLayout(getContext());
+        npMeta.setOrientation(LinearLayout.VERTICAL);
+
+        npKickerView = new TextView(getContext());
+        npKickerView.setText("NOW PLAYING");
+        npKickerView.setTypeface(null, Typeface.BOLD);
+        npKickerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        npKickerView.setLetterSpacing(0.14f);
+        npMeta.addView(npKickerView);
+
+        npTitleView = new TextView(getContext());
+        npTitleView.setTextColor(Color.WHITE);
+        npTitleView.setTypeface(null, Typeface.BOLD);
+        npTitleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f);
+        npTitleView.setMaxLines(2);
+        npTitleView.setEllipsize(TextUtils.TruncateAt.END);
+        npMeta.addView(npTitleView);
+
+        npArtistView = new TextView(getContext());
+        npArtistView.setTextColor(0xFFCBD5E1);
+        npArtistView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f);
+        npArtistView.setMaxLines(2);
+        npArtistView.setEllipsize(TextUtils.TruncateAt.END);
+        npMeta.addView(npArtistView);
+
+        npTop.addView(npMeta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        nowPlayingCard.addView(npTop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Crisp Canvas vector controls (100% visible on Android 5.1 with zero missing Unicode glyphs!)
+        npPrevBtn = makeMediaBtn(MediaControlView.KIND_PREV, 88);
+        npPlayPauseBtn = makeMediaBtn(MediaControlView.KIND_PAUSE, 85);
+        npNextBtn = makeMediaBtn(MediaControlView.KIND_NEXT, 87);
+        LinearLayout npControls = new LinearLayout(getContext());
+        npControls.setOrientation(LinearLayout.HORIZONTAL);
+        npControls.addView(npPrevBtn, new LinearLayout.LayoutParams(0, 72, 1f));
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(0, 72, 1.3f);
+        ppLp.setMargins(10, 0, 10, 0);
+        npControls.addView(npPlayPauseBtn, ppLp);
+        npControls.addView(npNextBtn, new LinearLayout.LayoutParams(0, 72, 1f));
+        LinearLayout.LayoutParams ctLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctLp.setMargins(0, 14, 0, 0);
+        nowPlayingCard.addView(npControls, ctLp);
+
+        LinearLayout.LayoutParams npCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        npCardLp.setMargins(0, 0, 0, 16);
+        leftPanel.addView(nowPlayingCard, npCardLp);
+
+        // Idle Widget 0: Quick Drive Card (Phone status + active Driver badge + 1-tap Android Auto pill)
+        quickDriveCard = new LinearLayout(getContext());
+        quickDriveCard.setOrientation(LinearLayout.VERTICAL);
+        quickDriveCard.setPadding(18, 14, 18, 14);
+        quickDriveCard.setVisibility(View.GONE);
+
+        LinearLayout qdTop = new LinearLayout(getContext());
+        qdTop.setOrientation(LinearLayout.HORIZONTAL);
+        qdTop.setGravity(Gravity.CENTER_VERTICAL);
+        qdDotView = new TextView(getContext());
+        qdDotView.setText("\u25CF");
+        qdDotView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+        LinearLayout.LayoutParams qdDotLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qdDotLp.setMargins(0, 0, 9, 0);
+        qdTop.addView(qdDotView, qdDotLp);
+
+        qdStatusView = new TextView(getContext());
+        qdStatusView.setTextColor(Color.WHITE);
+        qdStatusView.setTypeface(null, Typeface.BOLD);
+        qdStatusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16f);
+        qdStatusView.setSingleLine(true);
+        qdStatusView.setEllipsize(TextUtils.TruncateAt.END);
+        qdTop.addView(qdStatusView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        qdDriverPill = new TextView(getContext());
+        qdDriverPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        qdDriverPill.setTypeface(null, Typeface.BOLD);
+        qdDriverPill.setLetterSpacing(0.08f);
+        qdDriverPill.setPadding(10, 4, 10, 4);
+        qdTop.addView(qdDriverPill);
+        quickDriveCard.addView(qdTop);
+
+        qdAaBtn = new TextView(getContext());
+        qdAaBtn.setText("Open Android Auto   \u203A");
+        qdAaBtn.setTextColor(Color.WHITE);
+        qdAaBtn.setTypeface(null, Typeface.BOLD);
+        qdAaBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        qdAaBtn.setGravity(Gravity.CENTER);
+        qdAaBtn.setPadding(14, 11, 14, 11);
+        qdAaBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (listener != null) listener.onSelectAndroidAuto();
+            }
+        });
+        LinearLayout.LayoutParams qdBtnLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qdBtnLp.setMargins(0, 11, 0, 0);
+        quickDriveCard.addView(qdAaBtn, qdBtnLp);
+
+        LinearLayout.LayoutParams qdCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qdCardLp.setMargins(0, 0, 0, 16);
+        leftPanel.addView(quickDriveCard, qdCardLp);
+
+        // Idle Widget 1: Live Drive Time Trip Timer Card
+        tripTimerCard = new LinearLayout(getContext());
+        tripTimerCard.setOrientation(LinearLayout.VERTICAL);
+        tripTimerCard.setPadding(18, 14, 18, 14);
+        tripTimerCard.setVisibility(View.GONE);
+
+        LinearLayout ttTop = new LinearLayout(getContext());
+        ttTop.setOrientation(LinearLayout.HORIZONTAL);
+        ttTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        LinearLayout ttLeft = new LinearLayout(getContext());
+        ttLeft.setOrientation(LinearLayout.VERTICAL);
+        tripKickerView = new TextView(getContext());
+        tripKickerView.setText("DRIVE TIME");
+        tripKickerView.setTypeface(null, Typeface.BOLD);
+        tripKickerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f);
+        tripKickerView.setLetterSpacing(0.16f);
+        ttLeft.addView(tripKickerView);
+
+        tripTimeView = new TextView(getContext());
+        tripTimeView.setTextColor(Color.WHITE);
+        tripTimeView.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        tripTimeView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f);
+        tripTimeView.setIncludeFontPadding(false);
+        ttLeft.addView(tripTimeView);
+        ttTop.addView(ttLeft, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        tripResetBtn = new TextView(getContext());
+        tripResetBtn.setText("Reset");
+        tripResetBtn.setTextColor(0xFFE2E8F0);
+        tripResetBtn.setTypeface(null, Typeface.BOLD);
+        tripResetBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f);
+        tripResetBtn.setPadding(14, 8, 14, 8);
+        tripResetBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                tripStartMs = android.os.SystemClock.elapsedRealtime();
+                updateNowPlayingAndStatus();
+            }
+        });
+        ttTop.addView(tripResetBtn);
+        tripTimerCard.addView(ttTop);
+
+        LinearLayout ttFoot = new LinearLayout(getContext());
+        ttFoot.setOrientation(LinearLayout.HORIZONTAL);
+        ttFoot.setGravity(Gravity.CENTER_VERTICAL);
+        tripDotView = new TextView(getContext());
+        tripDotView.setText("\u25CF");
+        tripDotView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f);
+        LinearLayout.LayoutParams ttdLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ttdLp.setMargins(0, 0, 7, 0);
+        ttFoot.addView(tripDotView, ttdLp);
+        tripStatusView = new TextView(getContext());
+        tripStatusView.setTextColor(0xFF94A3B8);
+        tripStatusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f);
+        ttFoot.addView(tripStatusView);
+        LinearLayout.LayoutParams ttfLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ttfLp.setMargins(0, 6, 0, 0);
+        tripTimerCard.addView(ttFoot, ttfLp);
+
+        LinearLayout.LayoutParams ttCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ttCardLp.setMargins(0, 0, 0, 16);
+        leftPanel.addView(tripTimerCard, ttCardLp);
+
+        // Idle Widget 2: Classic Phone Status Glass Card
+        statusCard = new LinearLayout(getContext());
+        statusCard.setOrientation(LinearLayout.VERTICAL);
+        statusCard.setPadding(20, 18, 20, 18);
+
+        LinearLayout stTop = new LinearLayout(getContext());
+        stTop.setOrientation(LinearLayout.HORIZONTAL);
+        stTop.setGravity(Gravity.CENTER_VERTICAL);
+
+        statusDotView = new TextView(getContext());
+        statusDotView.setText("\u25CF");
+        statusDotView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        LinearLayout.LayoutParams dotLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        dotLp.setMargins(0, 0, 10, 0);
+        stTop.addView(statusDotView, dotLp);
+
+        statusMainView = new TextView(getContext());
+        statusMainView.setTextColor(Color.WHITE);
+        statusMainView.setTypeface(null, Typeface.BOLD);
+        statusMainView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f);
+        stTop.addView(statusMainView);
+        statusCard.addView(stTop);
+
+        ipInfoView = new TextView(getContext());
+        ipInfoView.setTextColor(0xFF94A3B8);
+        ipInfoView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        ipInfoView.setTypeface(Typeface.MONOSPACE);
+        ipInfoView.setSingleLine(true);
+        ipInfoView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams ipLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ipLp.setMargins(24, 6, 0, 0);
+        statusCard.addView(ipInfoView, ipLp);
+
+        LinearLayout.LayoutParams stCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        stCardLp.setMargins(0, 0, 0, 16);
+        leftPanel.addView(statusCard, stCardLp);
+
+        // Bottom Native In-Car Quick Dock (Cockpit Menu + Quick Theme Cycle)
+        LinearLayout dockRow = new LinearLayout(getContext());
+        dockRow.setOrientation(LinearLayout.HORIZONTAL);
+
+        menuBtn = new TextView(getContext());
+        menuBtn.setText(DockIcon.label(true, "Cockpit Menu"));
+        menuBtn.setTextColor(Color.WHITE);
+        menuBtn.setTypeface(null, Typeface.BOLD);
+        menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
+        menuBtn.setGravity(Gravity.CENTER);
+        menuBtn.setPadding(18, 16, 18, 16);
+        menuBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { openMenu(); }
+        });
+        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1.35f);
+        mLp.setMargins(0, 0, 12, 0);
+        dockRow.addView(menuBtn, mLp);
+
+        quickThemeBtn = new TextView(getContext());
+        quickThemeBtn.setText(DockIcon.label(false, "Theme"));
+        quickThemeBtn.setTextColor(0xFFE2E8F0);
+        quickThemeBtn.setTypeface(null, Typeface.BOLD);
+        quickThemeBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
+        quickThemeBtn.setGravity(Gravity.CENTER);
+        quickThemeBtn.setPadding(14, 16, 14, 16);
+        quickThemeBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { cycleTheme(); }
+        });
+        dockRow.addView(quickThemeBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        leftPanel.addView(dockRow);
+
+        // Subtle Vertical Glass Hairline Divider between Left Hero & Right App Stage
+        leftDivider = new View(getContext());
+        splitRow.addView(leftDivider, new LinearLayout.LayoutParams(2, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // --- RIGHT APP STAGE (1450px) ---
+        rightStage = new LinearLayout(getContext());
+        rightStage.setOrientation(LinearLayout.VERTICAL);
+        rightStage.setPadding(36, 34, 42, 30);
+        splitRow.addView(rightStage, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+
+        LinearLayout stageHdr = new LinearLayout(getContext());
+        stageHdr.setOrientation(LinearLayout.HORIZONTAL);
+        stageHdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        stageHeaderLabel = new TextView(getContext());
+        stageHeaderLabel.setText("PRECISION COCKPIT");
+        stageHeaderLabel.setTextColor(0x99FFFFFF);
+        stageHeaderLabel.setTypeface(null, Typeface.BOLD);
+        stageHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        stageHeaderLabel.setLetterSpacing(0.22f);
+        stageHdr.addView(stageHeaderLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        pageNavRow = new LinearLayout(getContext());
+        pageNavRow.setOrientation(LinearLayout.HORIZONTAL);
+        pageNavRow.setGravity(Gravity.CENTER_VERTICAL);
+        pageNavRow.setVisibility(View.GONE);
+
+        pagePrevBtn = new TextView(getContext());
+        pagePrevBtn.setText("\u2039");
+        pagePrevBtn.setTextColor(Color.WHITE);
+        pagePrevBtn.setTypeface(null, Typeface.BOLD);
+        pagePrevBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f);
+        pagePrevBtn.setGravity(Gravity.CENTER);
+        pagePrevBtn.setPadding(16, 4, 16, 6);
+        pagePrevBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { goToStagePage(currentStagePage - 1); }
+        });
+        pageNavRow.addView(pagePrevBtn);
+
+        pageDotsRow = new LinearLayout(getContext());
+        pageDotsRow.setOrientation(LinearLayout.HORIZONTAL);
+        pageDotsRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams pdLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        pdLp.setMargins(12, 0, 12, 0);
+        pageNavRow.addView(pageDotsRow, pdLp);
+
+        pageNextBtn = new TextView(getContext());
+        pageNextBtn.setText("\u203A");
+        pageNextBtn.setTextColor(Color.WHITE);
+        pageNextBtn.setTypeface(null, Typeface.BOLD);
+        pageNextBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f);
+        pageNextBtn.setGravity(Gravity.CENTER);
+        pageNextBtn.setPadding(16, 4, 16, 6);
+        pageNextBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { goToStagePage(currentStagePage + 1); }
+        });
+        pageNavRow.addView(pageNextBtn);
+
+        stageHdr.addView(pageNavRow);
+
+        LinearLayout.LayoutParams shLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        shLp.setMargins(8, 0, 8, 22);
+        rightStage.addView(stageHdr, shLp);
+
+        cardsScroll = new HorizontalScrollView(getContext());
+        cardsScroll.setHorizontalScrollBarEnabled(false);
+        cardsScroll.setFillViewport(true);
+        cardsContainer = new LinearLayout(getContext());
+        cardsContainer.setOrientation(LinearLayout.HORIZONTAL);
+        cardsContainer.setGravity(Gravity.CENTER_VERTICAL);
+        cardsScroll.addView(cardsContainer);
+        rightStage.addView(cardsScroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // Layer 2: Native In-Car Cockpit Menu Overlay (Hidden by default)
+        dimmer = new View(getContext());
+        addView(dimmer, new FrameLayout.LayoutParams(-1,-1));
+        buildInCarMenuOverlay();
+        buildSafetyDisclaimerOverlay();
+        showWhatsNewAfterUpdate();
+    }
+
+    /** Shown once, on the first start after an update. Update it with every vehicle version. */
+    private static final String WHATS_NEW =
+        "\u2022  Side-panel button: goes through Android Auto, the launcher and the video you left open.\n"
+        + "\u2022  Message alerts: cleaner sound while a video or music plays.\n"
+        + "\u2022  Welcome animation: plays each time you start the car, also after a short stop.\n"
+        + "\u2022  With phone app 4.7, the phone connects by itself when you start the car.";
+    private FrameLayout newsOverlay;
+
+    private int installedVersion() {
+        try {
+            return CockpitLogic.mirrorVersion(getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName);
+        } catch (Exception e) { return 0; }
+    }
+
+    private void showWhatsNewAfterUpdate() {
+        int now = installedVersion();
+        if (now == 0 || prefs.getInt("news_seen", 0) == now) return;
+        if (prefs.getBoolean(KEY_SAFETY_ACCEPTED, false)) openWhatsNew(); // first install: nothing is "new"
+        else prefs.edit().putInt("news_seen", now).apply();
+    }
+
+    private void closeWhatsNew() {
+        if (newsOverlay == null) return;
+        removeView(newsOverlay);
+        newsOverlay = null;
+        prefs.edit().putInt("news_seen", installedVersion()).apply();
+    }
+
+    private void openWhatsNew() {
+        if (newsOverlay != null) return;
+        newsOverlay = new FrameLayout(getContext());
+        newsOverlay.setBackgroundColor(0xE004060B);
+        newsOverlay.setClickable(true);
+        LinearLayout card = new LinearLayout(getContext());
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(48, 38, 48, 36);
+        card.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
+        card.addView(newsText("What\u2019s new in mirror" + installedVersion(), 32f, Color.WHITE, true));
+        TextView body = newsText(WHATS_NEW, 24f, 0xFFCBD5E1, false);
+        body.setLineSpacing(10f, 1f);
+        body.setPadding(0, 22, 0, 30);
+        card.addView(body);
+        TextView ok = newsText("Got it", 22f, Color.WHITE, true);
+        ok.setGravity(Gravity.CENTER);
+        ok.setPadding(28, 20, 28, 20);
+        ok.setBackground(makeRounded(0xFF1F2937, 18f, withAlpha(theme.accent, 0x88), 2));
+        ok.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { closeWhatsNew(); } });
+        card.addView(ok, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        newsOverlay.addView(card, new FrameLayout.LayoutParams(1240, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        addView(newsOverlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private TextView newsText(String text, float px, int color, boolean strong) {
+        TextView v = new TextView(getContext());
+        v.setText(text);
+        v.setTextColor(color);
+        v.setTextSize(TypedValue.COMPLEX_UNIT_PX, px);
+        if (strong) v.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        return v;
+    }
+
+    private void buildSafetyDisclaimerOverlay() {
+        safetyOverlay = new FrameLayout(getContext());
+        safetyOverlay.setBackgroundColor(0xE004060B);
+        safetyOverlay.setClickable(true);
+
+        safetyCard = new LinearLayout(getContext());
+        safetyCard.setOrientation(LinearLayout.VERTICAL);
+        safetyCard.setPadding(48, 38, 48, 36);
+        safetyCard.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
+
+        TextView kicker = new TextView(getContext());
+        kicker.setText("SAFETY & OPERATOR RESPONSIBILITY NOTICE");
+        kicker.setTextColor(theme.accent);
+        kicker.setTypeface(null, Typeface.BOLD);
+        kicker.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16f);
+        kicker.setLetterSpacing(0.16f);
+        safetyCard.addView(kicker);
+
+        TextView heading = new TextView(getContext());
+        heading.setText("For Parked & Passenger Use Only");
+        heading.setTextColor(Color.WHITE);
+        heading.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        heading.setTextSize(TypedValue.COMPLEX_UNIT_PX, 32f);
+        LinearLayout.LayoutParams hdLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdLp.setMargins(0, 8, 0, 18);
+        safetyCard.addView(heading, hdLp);
+
+        TextView body = new TextView(getContext());
+        body.setText(
+            "Hackura Precision Launcher and its streaming companion are designed for parked use and passenger entertainment only. "
+            + "Never watch video or interact with distracting screens while driving, and always obey all local traffic laws.\n\n"
+            + "By selecting 'I Agree - Remember My Choice', you confirm that you are the vehicle owner or authorized operator and "
+            + "accept 100% sole responsibility for how this software is used in this vehicle — including by any family member, guest, "
+            + "or other driver who operates it.\n\n"
+            + "This open-source software is provided 'AS IS' without warranty of any kind. The developers assume zero liability for "
+            + "any accident, injury, citation, or damage arising from its use.");
+        body.setTextColor(0xFFCBD5E1);
+        body.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f);
+        body.setLineSpacing(6f, 1.0f);
+        LinearLayout.LayoutParams bdLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bdLp.setMargins(0, 0, 0, 28);
+        safetyCard.addView(body, bdLp);
+
+        TextView acceptBtn = new TextView(getContext());
+        acceptBtn.setText("I Agree   \u00B7   Remember My Choice");
+        acceptBtn.setTextColor(Color.WHITE);
+        acceptBtn.setTypeface(null, Typeface.BOLD);
+        acceptBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f);
+        acceptBtn.setGravity(Gravity.CENTER);
+        acceptBtn.setPadding(28, 20, 28, 20);
+        acceptBtn.setBackground(makeRounded(0xFF16A34A, 18f, 0x8886EFAC, 2));
+        acceptBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                prefs.edit()
+                    .putBoolean(KEY_SAFETY_ACCEPTED, true)
+                    .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
+                    .apply();
+                safetyOverlay.setVisibility(View.GONE);
+            }
+        });
+        safetyCard.addView(acceptBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        safetyOverlay.addView(safetyCard, new FrameLayout.LayoutParams(1240, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        safetyOverlay.setVisibility(prefs.getBoolean(KEY_SAFETY_ACCEPTED, false) ? View.GONE : View.VISIBLE);
+        addView(safetyOverlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private final String[] sections = {"Appearance", "Clock", "App Manager", "Connectivity",
+        "Touchpad", "Audio", "Driver", "About"};
+    private final SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+    /** Settings slot. One driver per phone now; whoever had picked slot 1 or 2 keeps those settings. */
+    private final int driver = Math.max(0, Math.min(2, prefs.getInt("driver", 0)));
+    private int section, appPage;
+    private CockpitDial dial;
+    private LinearLayout timeRow;
+    private View dimmer;
+    private String connectionNote = "";
+    private String photoNote="";
+    private final Runnable photoTimeout=new Runnable(){ public void run(){
+        photoNote="";
+        if(isMenuOpen() && section==0) refreshMenuContent();
+    }};
+    void photoSaved(int profile) {
+        prefs.edit().putInt(CockpitLogic.key(profile,"wall"),4).apply();
+        if(driver!=profile) return;
+        clockHandler.removeCallbacks(photoTimeout);
+        photoNote="Photo saved. Close to view the wallpaper.";
+        wallpaperView.style=-1;
+        applyThemeAndApps();
+        if(isMenuOpen() && section==0) refreshMenuContent();
+    }
+    private String updateNote = "";
+
+    private String key(String name) { return CockpitLogic.key(driver, name); }
+    private int setting(String name, int fallback) { return prefs.getInt(key(name), fallback); }
+    float pad(float value) { return CockpitLogic.map(value, setting("response", 1)); }
+    boolean twoFinger() { return setting("gesture", 1) == 1; }
+    int cursorDelay() { return CockpitLogic.cursorDelay(setting("cursor",1)); }
+    float castGain() { return setting("gain",4) / 4f; }
+
+    private java.util.Set<String> ids(String name) {
+        return new java.util.HashSet<String>(prefs.getStringSet(key(name), java.util.Collections.<String>emptySet()));
+    }
+    private List<String> orderedIds() {
+        List<String> all = new ArrayList<String>(), saved = new ArrayList<String>();
+        for (AppItem item : apps) all.add(item.id);
+        try {
+            JSONArray order = new JSONArray(prefs.getString(key("order"), "[]"));
+            for (int i=0; i<order.length(); i++) saved.add(order.getString(i));
+        } catch (org.json.JSONException ignored) { }
+        return CockpitLogic.arrange(all, saved, ids("favorites"));
+    }
+    private List<AppItem> arranged(boolean includeHidden) {
+        List<AppItem> result = new ArrayList<AppItem>();
+        java.util.Set<String> hidden = ids("hidden");
+        java.util.Map<String, AppItem> byId = new java.util.HashMap<String, AppItem>();
+        for (AppItem item : apps) byId.put(item.id,item);
+        for (String id : orderedIds()) {
+            AppItem item=byId.get(id);
+            if (item!=null && (includeHidden || !hidden.contains(id) || ACTION_ANDROID_AUTO.equals(item.url))) {
+                result.add(item);
+            }
+        }
+        return result;
+    }
+
+    private void buildInCarMenuOverlay() {
+        menuOverlay = new FrameLayout(getContext());
+        menuOverlay.setBackgroundColor(0xBC04060B);
+        menuOverlay.setVisibility(View.GONE);
+        menuOverlay.setOnClickListener(new OnClickListener() {
+            public void onClick(View v) { closeMenu(); }
+        });
+        menuSheet = new LinearLayout(getContext());
+        menuSheet.setClickable(true);
+        menuSheet.setPadding(36,26,36,26);
+        menuOverlay.addView(menuSheet, new FrameLayout.LayoutParams(1640,658,Gravity.CENTER));
+        addView(menuOverlay, new FrameLayout.LayoutParams(-1,-1));
+    }
+
+    private LinearLayout row(LinearLayout parent, int height) {
+        LinearLayout line = new LinearLayout(getContext());
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        parent.addView(line,new LinearLayout.LayoutParams(-1,height));
+        return line;
+    }
+    private TextView cell(LinearLayout line, String title, int size, int color, float weight, final String action, boolean selected) {
+        TextView t = new TextView(getContext());
+        t.setText(title);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX,size);
+        t.setTextColor(selected ? theme.accent : color);
+        t.setGravity(Gravity.CENTER_VERTICAL | (action==null ? Gravity.START : Gravity.CENTER_HORIZONTAL));
+        t.setPadding(12,0,12,0);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setMaxLines(2);
+        if (action!=null) {
+            t.setSingleLine(true);
+            boolean rail = action.startsWith("section:");
+            t.setTextColor(selected ? Color.WHITE : 0xFFC7CED9);
+            t.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+            t.setBackground(makeRounded(selected ? withAlpha(theme.accent, 0x3C) : rail ? 0x00000000 : 0x14FFFFFF,
+                12, selected ? withAlpha(theme.accent, 0xCC) : 0, selected ? 1 : 0));
+            if (rail) {
+                t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                t.setPadding(20, 0, 12, 0);
+            }
+            t.setOnClickListener(new OnClickListener(){public void onClick(View view){ performOption(action); }});
+        }
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-1,weight);
+        lp.setMargins(0,5,10,5);
+        line.addView(t,lp);
+        return t;
+    }
+    private void choice(LinearLayout line,String label,String action,boolean active) {
+        cell(line,label,20,Color.WHITE,1f,action,active);
+    }
+    private void note(LinearLayout panel,String text) {
+        cell(row(panel,68),text,19,0xFFB9C7DA,1f,null,false);
+    }
+    private void options(LinearLayout panel,String title,String name,int current,String... labels) {
+        optionsH(panel,66,title,name,current,labels);
+    }
+    private void optionsH(LinearLayout panel,int height,String title,String name,int current,String... labels) {
+        LinearLayout line=row(panel,height);
+        cell(line,title,20,Color.WHITE,labels.length>=5 ? 1.15f : 1.25f,null,false);
+        int textSz = labels.length >= 6 ? 16 : (labels.length >= 5 ? 18 : 20);
+        for(int i=0;i<labels.length;i++) cell(line,labels[i],textSz,Color.WHITE,1f,name+":"+i,current==i);
+    }
+
+    private void refreshMenuContent() {
+        if (menuSheet == null) return;
+        menuSheet.removeAllViews();
+        menuSheet.setBackground(makeRounded(0xFC0C0D11,24,0x24FFFFFF,1));
+        LinearLayout rail = new LinearLayout(getContext());
+        rail.setOrientation(LinearLayout.VERTICAL);
+        menuSheet.addView(rail,new LinearLayout.LayoutParams(310,-1));
+        cell(row(rail,66),"COCKPIT MENU",20,0xFFC7CED9,1,null,false).setLetterSpacing(0.14f);
+        for(int i=0;i<sections.length;i++) choice(row(rail,67),sections[i],"section:"+i,section==i);
+        LinearLayout panel = new LinearLayout(getContext());
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(38,0,0,0);
+        menuSheet.addView(panel,new LinearLayout.LayoutParams(0,-1,1f));
+        LinearLayout title=row(panel,66);
+        cell(title,sections[section]+(ownerName().isEmpty() ? "" : "    /    "+ownerName()),28,Color.WHITE,5,null,false);
+        choice(title,"Close","close",false);
+        switch(section) {
+        case 0:
+            LinearLayout photoRow=row(panel,54);
+            cell(photoRow,"Ambient theme",20,0xFFB9C7DA,3,null,false);
+            choice(photoRow,"Receive photo","receive",false);
+            menuThemeRow=row(panel,102);
+            buildSwatches();
+            optionsH(panel,62,"Wallpaper","wall",setting("wall",0),"Sport","Aurora","Minimal","File","Phone");
+            optionsH(panel,62,"Brightness","dim",setting("dim",2),"60%","80%","100%");
+            optionsH(panel,62,"Entrance","entrance",entranceMode(),"Instant","Fade","Glide","Zoom","Cascade","Horizon");
+            optionsH(panel,62,"Idle widget","widget",widgetMode(),"Quick","Trip","Status","Clean");
+            cell(row(panel,48),photoNote.length()>0 ? photoNote : setting("wall",0)>=3 ? wallpaperView.photoStatus :
+                "Receive photo lets Hackura Launcher send a wallpaper from your phone.",17,0xFFB9C7DA,1f,null,false);
+            LinearLayout lastRow=row(panel,58);
+            cell(lastRow,startInLauncher ? "Start in Precision Launcher" : "Start in Android Auto",20,Color.WHITE,2.4f,"boot",true);
+            cell(lastRow,"Panel side",20,Color.WHITE,1.1f,null,false);
+            choice(lastRow,"Left","side:0",panelSide()==0);
+            choice(lastRow,"Right","side:1",panelSide()==1);
+            break;
+        case 1:
+            LinearLayout clkRow1 = row(panel, 66);
+            cell(clkRow1, "Clock style", 20, Color.WHITE, 1.2f, null, false);
+            cell(clkRow1, "Minimal", 19, Color.WHITE, 1f, "clock_style:0", clockStyle() == 0);
+            cell(clkRow1, "Chrono", 19, Color.WHITE, 1f, "clock_style:1", clockStyle() == 1);
+            cell(clkRow1, "Sport", 19, Color.WHITE, 1f, "clock_style:2", clockStyle() == 2);
+            cell(clkRow1, "Stacked", 19, Color.WHITE, 1f, "clock_style:3", clockStyle() == 3);
+            LinearLayout clkRow2 = row(panel, 66);
+            cell(clkRow2, "More styles", 20, Color.WHITE, 1.2f, null, false);
+            cell(clkRow2, "Classic", 19, Color.WHITE, 1f, "clock_style:4", clockStyle() == 4);
+            cell(clkRow2, "GT Digital", 19, Color.WHITE, 1f, "clock_style:5", clockStyle() == 5);
+            cell(clkRow2, "Tacho", 19, Color.WHITE, 1f, "clock_style:6", clockStyle() == 6);
+            cell(clkRow2, "", 19, Color.WHITE, 1f, null, false);
+            options(panel,"Digital format","hours",setting("hours",0),"12 hours","24 hours");
+            options(panel,"Date","date",setting("date",1),"Hidden","Visible");
+            note(panel,"7 cockpit clock designs: Minimal, Sport, Stacked, GT Digital and Chrono, Classic, Tacho dials.");
+            break;
+        case 2:
+            List<AppItem> items=arranged(true);
+            java.util.Set<String> stars=ids("favorites"),hidden=ids("hidden");
+            appPage=Math.min(appPage,Math.max(0,(items.size()-1)/5));
+            for(int i=appPage*5;i<Math.min(items.size(),appPage*5+5);i++) {
+                AppItem item=items.get(i);
+                LinearLayout line=row(panel,74);
+                cell(line,item.name,21,Color.WHITE,2.1f,null,false);
+                choice(line,"Favorite","star:"+i,stars.contains(item.id));
+                if (ACTION_ANDROID_AUTO.equals(item.url)) cell(line,"Always on",18,theme.accent,1,null,false);
+                else choice(line,hidden.contains(item.id)?"Show":"Hide","hide:"+i,false);
+                for(int dir=-1;dir<=1;dir+=2) {
+                    int to=i+dir;
+                    boolean can=to>=0 && to<items.size() && stars.contains(item.id)==stars.contains(items.get(to).id);
+                    cell(line,dir<0?"Earlier":"Later",18,can?Color.WHITE:0xFF64748B,1,can?(dir<0?"up:":"down:")+i:null,false);
+                }
+            }
+            LinearLayout pages=row(panel,75);
+            cell(pages,"Favorites first   ·   Page "+(appPage+1)+" / "+Math.max(1,(items.size()+4)/5),18,0xFFB9C7DA,2,null,false);
+            if(appPage>0) choice(pages,"Previous","prev",false);
+            if((appPage+1)*5<items.size()) choice(pages,"Next","next",false);
+            choice(pages,"Phone order","order",false);
+                        optionsH(panel,62,"Icon style","icons",setting("icons",0),"Sport","Brand colors");
+cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9C7DA,1f,null,false);
+            break;
+        case 3:
+            note(panel,phoneConnected?"Hackura Launcher connected":"Waiting for Hackura Launcher");
+            String ips=MirrorReceiver.getAllLocalIpsSummary();
+            note(panel,ips.isEmpty()?"No vehicle IPv4 address detected.":ips);
+            note(panel,"Receiver   TCP "+MirrorReceiver.PORT+"     /     Discovery   UDP "+MirrorReceiver.DISCOVERY_PORT);
+            note(panel,"On the phone, open Settings and select Find vehicle on Wi-Fi.");
+            LinearLayout actions=row(panel,80);
+            choice(actions,"Refresh","refresh",false);
+            choice(actions,phoneConnected?"Reconnect phone":"Check receiver","retry",false);
+            note(panel,connectionNote);
+            break;
+        case 4:
+            options(panel,"Pad response","response",setting("response",1),"Precise","Normal","Fast");
+            options(panel,"Hide cursor","cursor",setting("cursor",1),"1.8 s","3.5 s","6 s");
+            options(panel,"Two fingers","gesture",setting("gesture",1),"Off","Toggle menu");
+            note(panel,"The pad uses absolute positions. Response changes movement near the center.");
+            note(panel,"Two-finger gestures require a pad that reports both contacts. Side Panel stays available.");
+            break;
+        case 5:
+            options(panel,"Stream audio","gain",setting("gain",4),"Mute","25%","50%","75%","100%");
+            note(panel,"Applies only to audio streamed from Hackura Launcher on this display.");
+            note(panel,"Android Auto, Bluetooth playback and the vehicle volume are unchanged.");
+            break;
+        case 6:
+            note(panel,ownerName().isEmpty() ? "No name yet. Add yours in Hackura Launcher Settings on your phone." : "Hello, "+ownerName());
+            note(panel,"The name comes from the connected phone. Change it there and it updates here and in the greeting.");
+            choice(row(panel,76),startInLauncher?"Start in Precision Launcher":"Start in Android Auto","boot",true);
+            break;
+        case 7:
+            String version="Unavailable";
+            try {version=getContext().getPackageManager().getPackageInfo(getContext().getPackageName(),0).versionName;}
+            catch(android.content.pm.PackageManager.NameNotFoundException ignored) { }
+            note(panel,"Hackura Precision Launcher    /    "+version);
+            note(panel,"Android "+android.os.Build.VERSION.RELEASE+"    ·    "+getWidth()+" × "+getHeight()+"    ·    "+apps.size()+" catalog apps");
+            note(panel,phoneConnected?"Cast connected":"Cast standby");
+            choice(row(panel,76),"Check local update","update",false);
+            note(panel,updateNote.length()==0?"Offline updates use the vehicle installer. No automatic download.":updateNote);
+            LinearLayout aboutBtns = row(panel, 76);
+            choice(aboutBtns,"Hackura Settings","settings",false);
+            choice(aboutBtns,"What\u2019s New","news",false);
+            choice(aboutBtns,"Safety Notice","safety",false);
+            break;
+        }
+    }
+    private void performOption(String command) {
+        String[] fields=command.split(":");
+        String action=fields[0];
+        int value=fields.length==2 ? Integer.parseInt(fields[1]) : 0;
+        if ("close".equals(action)) { closeMenu(); return; }
+        if ("settings".equals(action)) { closeMenu(); listener.onOpenSettings(); return; }
+        if ("news".equals(action)) { closeMenuImmediate(); openWhatsNew(); return; }
+        if ("safety".equals(action)) {
+            closeMenuImmediate();
+            if (safetyOverlay != null) {
+                if (safetyCard != null) safetyCard.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
+                safetyOverlay.setVisibility(View.VISIBLE);
+                safetyOverlay.bringToFront();
+            }
+            return;
+        }
+        if ("boot".equals(action)) { toggleBootInLauncherLocally(); return; }
+        SharedPreferences.Editor edit=prefs.edit();
+        boolean repaint=false;
+        if ("receive".equals(action)) {
+            clockHandler.removeCallbacks(photoTimeout);
+            photoNote=listener.receivePhoto(driver) ? "Ready for two minutes. On the phone, choose a wallpaper and tap Send photo." :
+                "Connect Hackura Launcher in Standby first.";
+            clockHandler.postDelayed(photoTimeout,120000);
+        } else if ("section".equals(action)) section=value;
+        else if ("refresh".equals(action)) connectionNote="";
+        else if ("retry".equals(action)) {
+            connectionNote=listener.onRetryCast();
+        } else if ("update".equals(action)) {
+            checkPackage();
+        } else if ("next".equals(action)) appPage++;
+        else if ("prev".equals(action)) appPage=Math.max(0,appPage-1);
+        else if ("order".equals(action)) {
+            edit.remove(key("order")).remove(key("favorites")).apply();
+            repaint=true;
+        } else if ("star".equals(action) || "hide".equals(action) || "up".equals(action) || "down".equals(action)) {
+            List<String> order=orderedIds();
+            if (value>=order.size()) return;
+            String id=order.get(value);
+            if ("star".equals(action) || "hide".equals(action)) {
+                String name="star".equals(action)?"favorites":"hidden";
+                java.util.Set<String> set=ids(name);
+                if(!set.remove(id)) set.add(id);
+                edit.putStringSet(key(name),set).apply();
+            } else {
+                int step="up".equals(action)?-1:1;
+                if(CockpitLogic.move(order,value,step,ids("favorites"))) {
+                    edit.putString(key("order"),new JSONArray(order).toString()).apply();
+                    appPage=(value+step)/5;
+                }
+            }
+            repaint=true;
+        } else {
+            if("wall".equals(action)) {
+                photoNote="";
+                if(value==4 && !WallpaperStore.file(getContext(),driver).isFile()) {
+                    photoNote="No saved phone wallpaper yet. Tap Receive photo first.";
+                    refreshMenuContent();
+                    return;
+                }
+                if(value>=3) wallpaperView.style=-1;
+            }
+            edit.putInt(key(action),value).apply();
+            repaint=true;
+        }
+        if (repaint) {
+            applyThemeAndApps();
+            listener.onCastGain(castGain());
+        }
+        refreshMenuContent();
+    }
+
+    private boolean disposed;
+    private void checkPackage() {
+        updateNote="Checking local package…";
+        final Context context=getContext().getApplicationContext();
+        new Thread(new Runnable(){ public void run() {
+            String status="Place update.apk in the Hackura app files folder.";
+            try {
+                java.io.File dir=context.getExternalFilesDir(null);
+                if(dir!=null) {
+                    java.io.File file=new java.io.File(dir,"update.apk");
+                    status="No file at "+file.getAbsolutePath();
+                    if(file.isFile()) {
+                        android.content.pm.PackageManager pm=context.getPackageManager();
+                        android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(file.getPath(),android.content.pm.PackageManager.GET_SIGNATURES);
+                        android.content.pm.PackageInfo current=pm.getPackageInfo(context.getPackageName(),android.content.pm.PackageManager.GET_SIGNATURES);
+                        if(candidate==null || !current.packageName.equals(candidate.packageName)
+                                || candidate.signatures==null || candidate.signatures.length==0
+                                || !java.util.Arrays.equals(current.signatures,candidate.signatures))
+                            status="Package or signer mismatch. Use the vehicle installer.";
+                        else if(current.versionCode==candidate.versionCode && TextUtils.equals(current.versionName,candidate.versionName))
+                            status="Local package matches this version.";
+                        else status="Local package: "+candidate.versionName+" · Use the vehicle installer to check compatibility.";
+                    }
+                }
+            } catch(Exception ignored) { status="Cannot read local update package."; }
+            final String message=status;
+            clockHandler.post(new Runnable(){ public void run(){
+                if(disposed) return;
+                updateNote=message;
+                if(isMenuOpen() && section==7) refreshMenuContent();
+            }});
+        }},"Cockpit-update-info").start();
+    }
+
+    private void buildSwatches() {
+        menuThemeRow.removeAllViews();
+        for (int i = 0; i < THEME_ORDER.length; i++) {
+            final ThemeSpec ts = themeForId(THEME_ORDER[i]);
+            boolean active = ts.id.equals(theme.id);
+
+            LinearLayout swatchCard = new LinearLayout(getContext());
+            swatchCard.setOrientation(LinearLayout.VERTICAL);
+            swatchCard.setGravity(Gravity.CENTER_HORIZONTAL);
+            swatchCard.setPadding(12, 10, 12, 8);
+            swatchCard.setBackground(makeRounded(
+                active ? withAlpha(ts.accent, 0x30) : 0x80131926,
+                20f,
+                active ? ts.accent : 0x33FFFFFF,
+                active ? 3 : 1));
+
+            // Mini ambient preview bar
+            View preview = new View(getContext());
+            GradientDrawable pg = new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                new int[] { ts.bgBase, ts.glowPrimary, ts.accent });
+            pg.setCornerRadius(12f);
+            pg.setStroke(1, 0x44FFFFFF);
+            LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 44);
+            pvLp.setMargins(0, 0, 0, 7);
+            preview.setBackground(pg);
+            swatchCard.addView(preview, pvLp);
+
+            TextView lbl = new TextView(getContext());
+            lbl.setText(ts.label);
+            lbl.setTextColor(active ? Color.WHITE : 0xFFCBD5E1);
+            lbl.setTypeface(null, Typeface.BOLD);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+            lbl.setSingleLine(true);
+            lbl.setEllipsize(TextUtils.TruncateAt.END);
+            swatchCard.addView(lbl);
+
+            swatchCard.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) { selectThemeLocally(ts.id); }
+            });
+
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(i == 0 ? 0 : 12, 0, 0, 0);
+            menuThemeRow.addView(swatchCard, lp);
+        }
+
+    }
+
+    private MediaControlView makeMediaBtn(int kind, final int keyCode) {
+        MediaControlView b = new MediaControlView(getContext(), kind);
+        b.setClickable(true);
+        b.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (listener != null) listener.onMediaKey(keyCode);
+            }
+        });
+        return b;
+    }
+
+    private final SimpleDateFormat dayFmt = new SimpleDateFormat("EEEE", Locale.US);
+    private final SimpleDateFormat monthDayFmt = new SimpleDateFormat("MMM d", Locale.US);
+
+    private void updateClockAndNetwork() {
+        Date now = new Date();
+        java.util.Calendar cal = java.util.Calendar.getInstance();
+        int hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY);
+        int minute = cal.get(java.util.Calendar.MINUTE);
+        int cStyle = clockStyle();
+        boolean fullDay = setting("hours", 0) == 1;
+
+        dial.setStyle(cStyle == 4 ? CockpitDial.STYLE_CLASSIC
+            : (cStyle == 6 ? CockpitDial.STYLE_TACHO : CockpitDial.STYLE_CHRONO));
+        dial.setTime(hour24, minute, theme.accent);
+        if (greetingView != null) greetingView.setText(CockpitLogic.greeting(hour24, ownerName()));
+
+        String formattedTime = timeFmt.format(now);
+        String formattedAmPm = amPmFmt.format(now);
+        String dayUpper = dayFmt.format(now).toUpperCase(Locale.US);
+        String monthDayUpper = monthDayFmt.format(now).toUpperCase(Locale.US);
+
+        if (clockView != null) {
+            if (cStyle == 2) { // Sport: tinted colon
+                int colon = formattedTime.indexOf(':');
+                if (colon > 0) {
+                    android.text.SpannableString ss = new android.text.SpannableString(formattedTime);
+                    ss.setSpan(new android.text.style.ForegroundColorSpan(theme.accent), colon, colon + 1, 0);
+                    clockView.setText(ss);
+                } else {
+                    clockView.setText(formattedTime);
+                }
+            } else {
+                clockView.setText(formattedTime);
+            }
+        }
+        if (amPmView != null) amPmView.setText(formattedAmPm);
+        if (dateView != null) dateView.setText(dateFmt.format(now).toUpperCase(Locale.US));
+
+        int hDisp = fullDay ? hour24 : (hour24 % 12 == 0 ? 12 : hour24 % 12);
+        String hStr = (fullDay || cStyle == 5) && hDisp < 10 ? ("0" + hDisp) : String.valueOf(hDisp);
+        String mStr = minute < 10 ? ("0" + minute) : String.valueOf(minute);
+
+        if (stackedHourView != null && stackedMinView != null) {
+            stackedHourView.setText(fullDay && hDisp < 10 ? ("0" + hDisp) : String.valueOf(hDisp));
+            stackedMinView.setText(mStr);
+            stackedMinView.setTextColor(blendColor(theme.accent, Color.WHITE, 0.32f));
+            if (stackedAmPmView != null) stackedAmPmView.setText(fullDay ? "24H" : formattedAmPm);
+            if (stackedDayView != null) stackedDayView.setText(dayUpper);
+            if (stackedDateView != null) stackedDateView.setText(monthDayUpper);
+        }
+
+        if (gtHourPod != null && gtMinPod != null) {
+            gtHourPod.setText(hStr);
+            gtMinPod.setText(mStr);
+            if (gtColonView != null) gtColonView.setTextColor(theme.accent);
+            if (gtAmPmView != null) {
+                gtAmPmView.setVisibility(fullDay ? GONE : VISIBLE);
+                gtAmPmView.setText(formattedAmPm);
+                gtAmPmView.setTextColor(theme.accent);
+            }
+        }
+
+        if (analogMiniTimeView != null) {
+            analogMiniTimeView.setText(fullDay ? formattedTime : (formattedTime + " " + formattedAmPm));
+        }
+        if (analogDayView != null) analogDayView.setText(dayUpper);
+        if (analogDateView != null) analogDateView.setText(monthDayUpper);
+        updateStatusCard();
+    }
+
+    private void updateStatusCard() {
+        updateNowPlayingAndStatus();
+    }
+
+    private void updateNowPlayingAndStatus() {
+        if (phonePill != null) {
+            android.text.SpannableString state = new android.text.SpannableString(phoneConnected ? "\u25CF  Connected" : "\u25CF  Standby");
+            state.setSpan(new android.text.style.ForegroundColorSpan(phoneConnected ? 0xFF22C55E : 0xFFF59E0B), 0, 1, 0);
+            phonePill.setText(state);
+        }
+        if (statusCard == null) return;
+        boolean hasTrack = hasActiveMediaTrack();
+        boolean isPlaying = npState == com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING;
+
+        if (nowPlayingCard != null && hasTrack) {
+            statusCard.setVisibility(View.GONE);
+            if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
+            if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+            nowPlayingCard.setVisibility(View.VISIBLE);
+            setMusicExpanded(true);
+            npBackdrop.setArt(npArt, theme.cardGlass);
+            if (nowPlayingCard.getBackground() != npBackdrop) nowPlayingCard.setBackground(npBackdrop);
+            npKickerView.setText(isPlaying ? "NOW PLAYING" : "PAUSED");
+            npKickerView.setTextColor(0xFFC7CED9);
+            npTitleView.setText(npSong);
+            String sub = !npArtist.isEmpty() && !npAlbum.isEmpty()
+                ? (npArtist + "  \u00B7  " + npAlbum)
+                : (!npArtist.isEmpty() ? npArtist : (!npAlbum.isEmpty() ? npAlbum : "Android Auto"));
+            npArtistView.setText(sub);
+            npArtView.setArt(npArt, theme.accent, theme.glowPrimary);
+            npPlayPauseBtn.setKind(isPlaying ? MediaControlView.KIND_PAUSE : MediaControlView.KIND_PLAY);
+            npPrevBtn.setBackground(makeRounded(0x1CFFFFFF, 16f, 0, 0));
+            npPlayPauseBtn.setBackground(makeRounded(blendColor(theme.accent, 0xFF000000, 0.14f), 16f, 0, 0));
+            npNextBtn.setBackground(makeRounded(0x1CFFFFFF, 16f, 0, 0));
+            return;
+        }
+
+        if (nowPlayingCard != null) nowPlayingCard.setVisibility(View.GONE);
+        setMusicExpanded(false);
+        int wMode = widgetMode();
+        if (wMode == 3) { // Clean: hide all idle cards for open ambient wallpaper
+            statusCard.setVisibility(View.GONE);
+            if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
+            if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+            return;
+        }
+        if (wMode == 0 && quickDriveCard != null) { // Quick Drive
+            statusCard.setVisibility(View.GONE);
+            if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+            quickDriveCard.setVisibility(View.VISIBLE);
+            quickDriveCard.setBackground(makeRounded(theme.cardGlass, 20f, 0x24FFFFFF, 1));
+            qdDotView.setTextColor(phoneConnected ? 0xFF22C55E : 0xFFF59E0B);
+            qdStatusView.setText(phoneConnected ? "Phone Ready" : "Phone Standby");
+            qdDriverPill.setText(ownerName().toUpperCase(Locale.US));
+            qdDriverPill.setVisibility(ownerName().isEmpty() ? View.GONE : View.VISIBLE);
+            qdDriverPill.setTextColor(0xFFC7CED9);
+            qdDriverPill.setBackground(makeRounded(0x1CFFFFFF, 10f, 0, 0));
+            qdAaBtn.setBackground(makeRounded(blendColor(theme.accent, 0xFF000000, 0.14f), 14f, 0, 0));
+            return;
+        }
+        if (wMode == 1 && tripTimerCard != null) { // Trip Timer
+            statusCard.setVisibility(View.GONE);
+            if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
+            tripTimerCard.setVisibility(View.VISIBLE);
+            tripTimerCard.setBackground(makeRounded(theme.cardGlass, 20f, 0x24FFFFFF, 1));
+            tripKickerView.setTextColor(theme.accent);
+            long elapsed = Math.max(0L, android.os.SystemClock.elapsedRealtime() - tripStartMs);
+            tripTimeView.setText(CockpitLogic.formatDriveTime(elapsed));
+            tripDotView.setTextColor(phoneConnected ? 0xFF22C55E : 0xFFF59E0B);
+            tripStatusView.setText(phoneConnected ? "Phone Connected  \u00B7  Hands-Free" : "Phone Standby");
+            tripResetBtn.setBackground(makeRounded(0x20FFFFFF, 11f, 0x36FFFFFF, 1));
+            return;
+        }
+
+        // wMode == 2: Classic Status Card
+        if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
+        if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+        statusCard.setVisibility(View.VISIBLE);
+        statusCard.setBackground(makeRounded(theme.cardGlass, 20f, 0x24FFFFFF, 1));
+        if (phoneConnected) {
+            statusDotView.setTextColor(0xFF22C55E);
+            statusMainView.setText("Phone Connected");
+        } else {
+            statusDotView.setTextColor(0xFFF59E0B);
+            statusMainView.setText("Phone Standby");
+        }
+        ipInfoView.setText(phoneConnected ? "Hackura Launcher" : "Connection details in Cockpit Menu");
+        ipInfoView.setTextColor(0xFF94A3B8);
+    }
+
+    private void rebuildPageIndicators() {
+        if (pageNavRow == null || pageDotsRow == null) return;
+        if (totalStagePages <= 1) {
+            pageNavRow.setVisibility(View.GONE);
+            return;
+        }
+        pageNavRow.setVisibility(View.VISIBLE);
+        pagePrevBtn.setBackground(makeRounded(0x88131926, 12f, currentStagePage > 0 ? 0x44FFFFFF : 0x1AFFFFFF, 1));
+        pagePrevBtn.setAlpha(currentStagePage > 0 ? 1f : 0.4f);
+        pageNextBtn.setBackground(makeRounded(0x88131926, 12f, currentStagePage < totalStagePages - 1 ? 0x44FFFFFF : 0x1AFFFFFF, 1));
+        pageNextBtn.setAlpha(currentStagePage < totalStagePages - 1 ? 1f : 0.4f);
+
+        pageDotsRow.removeAllViews();
+        for (int i = 0; i < totalStagePages; i++) {
+            final int pIdx = i;
+            boolean active = (i == currentStagePage);
+            View dot = new View(getContext());
+            dot.setBackground(makeRounded(active ? theme.accent : 0x44FFFFFF, 6f, 0, 0));
+            dot.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) { goToStagePage(pIdx); }
+            });
+            LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(active ? 28 : 9, 9);
+            dlp.setMargins(i == 0 ? 0 : 8, 0, 0, 0);
+            pageDotsRow.addView(dot, dlp);
+        }
+    }
+
+    /** Accent of the theme in use (per driver); the touchpad cursor uses it while pressed. */
+    int accentColor() { return theme.accent; }
+
+    private void applyThemeAndApps() {
+        applyPanelSide();
+        int cStyle = clockStyle();
+        boolean isAnalog = (cStyle == 1 || cStyle == 4 || cStyle == 6);
+        boolean isStacked = (cStyle == 3);
+        boolean isGt = (cStyle == 5);
+        boolean isSport = (cStyle == 2);
+        boolean fullDay = setting("hours", 0) == 1;
+        boolean showDate = setting("date", 1) == 1;
+
+        timeRow.setVisibility(!isAnalog && !isStacked && !isGt ? VISIBLE : GONE);
+        if (analogRow != null) analogRow.setVisibility(isAnalog ? VISIBLE : GONE);
+        if (stackedClockRow != null) stackedClockRow.setVisibility(isStacked ? VISIBLE : GONE);
+        if (gtClockRow != null) {
+            gtClockRow.setVisibility(isGt ? VISIBLE : GONE);
+            if (gtHourPod != null) gtHourPod.setBackground(makeRounded(0xC80D1320, 18f, withAlpha(theme.accent, 0x58), 2));
+            if (gtMinPod != null) gtMinPod.setBackground(makeRounded(0xC80D1320, 18f, withAlpha(theme.accent, 0x58), 2));
+            if (gtAmPmView != null) gtAmPmView.setBackground(makeRounded(withAlpha(theme.accent, 0x20), 12f, withAlpha(theme.accent, 0x55), 1));
+        }
+
+        if (sportAccentBar != null) {
+            sportAccentBar.setVisibility(isSport ? VISIBLE : GONE);
+            sportAccentBar.setBackground(makeRounded(theme.accent, 3f, 0, 0));
+        }
+        if (clockView != null) {
+            if (isSport) {
+                clockView.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
+                clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 96f);
+                clockView.setLetterSpacing(-0.03f);
+                clockView.setShadowLayer(12f, 0f, 2f, withAlpha(theme.accent, 0x55));
+                amPmView.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
+                amPmView.setTextColor(blendColor(theme.accent, Color.WHITE, 0.35f));
+            } else {
+                clockView.setTypeface(Typeface.create("sans-serif-light", Typeface.NORMAL));
+                clockView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 90f);
+                clockView.setLetterSpacing(-0.02f);
+                clockView.setShadowLayer(0f, 0f, 0f, 0);
+                amPmView.setTypeface(null, Typeface.BOLD);
+                amPmView.setTextColor(0xCCFFFFFF);
+            }
+        }
+
+        amPmView.setVisibility(fullDay ? GONE : VISIBLE);
+        timeFmt.applyPattern(fullDay ? "HH:mm" : "h:mm");
+        dateView.setVisibility(!isAnalog && !isStacked && showDate ? VISIBLE : GONE);
+        if (analogDayView != null) analogDayView.setVisibility(showDate ? VISIBLE : GONE);
+        if (analogDateView != null) analogDateView.setVisibility(showDate ? VISIBLE : GONE);
+        if (stackedDayView != null) stackedDayView.setVisibility(showDate ? VISIBLE : GONE);
+        if (stackedDateView != null) stackedDateView.setVisibility(showDate ? VISIBLE : GONE);
+
+        dimmer.setBackgroundColor((2-setting("dim",2))*51 << 24);
+        wallpaperView.setTheme(theme,setting("wall",0),driver);
+        clockHandler.removeCallbacks(clockTick);
+        clockHandler.post(clockTick);
+
+        // Frosted left cockpit sidebar tint
+        GradientDrawable leftBg = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0xB8080B12, 0xD406080E });
+        leftPanel.setBackground(leftBg);
+
+        // Vertical hairline divider glowing subtly with theme accent
+        GradientDrawable div = new GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            new int[] { 0x00FFFFFF, withAlpha(theme.accent, 0x66), 0x26FFFFFF, 0x00FFFFFF });
+        leftDivider.setBackground(div);
+
+        // Glowing horizon accent bar under clock
+        GradientDrawable hbar = new GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            new int[] { theme.accent, withAlpha(theme.glowPrimary, 0xBB), 0x00000000 });
+        hbar.setCornerRadius(4f);
+        horizonBar.setBackground(hbar);
+
+
+        if (greetingDot != null) greetingDot.setBackground(makeRounded(theme.accent, 4f, 0, 0));
+        if (greetingView != null) greetingView.setTextColor(0xFFC7CED9);
+
+        menuBtn.setBackground(makeRounded(0x1CFFFFFF, 16f, 0x24FFFFFF, 1));
+        quickThemeBtn.setBackground(makeRounded(0x0EFFFFFF, 16f, 0x1CFFFFFF, 1));
+
+        updateClockAndNetwork();
+
+        // Build 2-row frosted glass app columns (4 columns = 8 large cards fill 1450px right stage cleanly)
+        cardsContainer.removeAllViews();
+        renderedCards.clear();
+        hoveredCard = null;
+
+        List<AppItem> visibleApps=arranged(false);
+        int count = visibleApps.size();
+        int cols = (count + 1) / 2;
+        totalStagePages = CockpitLogic.pageCount(count);
+        currentStagePage = CockpitLogic.clampPage(currentStagePage, totalStagePages);
+        rebuildPageIndicators();
+
+        for (int c = 0; c < cols; c++) {
+            LinearLayout col = new LinearLayout(getContext());
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setGravity(Gravity.CENTER_VERTICAL);
+            int idxTop = c * 2;
+            int idxBot = idxTop + 1;
+            if (idxTop < count) {
+                GlassCardView card = buildAppCard(visibleApps.get(idxTop));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(324, 268);
+                lp.setMargins(0, 0, 0, 22);
+                col.addView(card, lp);
+                renderedCards.add(card);
+            }
+            if (idxBot < count) {
+                GlassCardView card = buildAppCard(visibleApps.get(idxBot));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(324, 268);
+                col.addView(card, lp);
+                renderedCards.add(card);
+            } else {
+                col.addView(new View(getContext()), new LinearLayout.LayoutParams(324, 268));
+            }
+            LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            colLp.setMargins(c == 0 ? 0 : 22, 0, 0, 0);
+            cardsContainer.addView(col, colLp);
+        }
+    }
+
+    private GlassCardView buildAppCard(final AppItem app) {
+        GlassCardView card = new GlassCardView(getContext(), app, theme, setting("icons", 0) == 0);
+        card.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                if (listener == null) return;
+                if (ACTION_ANDROID_AUTO.equals(app.url)) listener.onSelectAndroidAuto();
+                else listener.onSelectApp(app);
+            }
+        });
+        return card;
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private static int blendColor(int base, int overlay, float ratio) {
+        int r = (int) (Color.red(base) * (1f - ratio) + Color.red(overlay) * ratio);
+        int g = (int) (Color.green(base) * (1f - ratio) + Color.green(overlay) * ratio);
+        int b = (int) (Color.blue(base) * (1f - ratio) + Color.blue(overlay) * ratio);
+        return Color.rgb(r, g, b);
+    }
+
+    private static GradientDrawable makeRounded(int fill, float radius, int stroke, int strokeW) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(radius);
+        if (strokeW > 0) d.setStroke(strokeW, stroke);
+        return d;
+    }
+
+    public static ThemeSpec themeForId(String id) {
+        if ("midnight_blue".equals(id)) {
+            return new ThemeSpec(id, "Midnight Blue",
+                0xFF030712, 0xFF08142B, 0xFF0EA5E9, 0xFF6366F1,
+                0xB40C1830, 0xFF38BDF8, 0x3838BDF8, 0xFF94A3B8);
+        }
+        if ("emerald_carbon".equals(id)) {
+            return new ThemeSpec(id, "Emerald Carbon",
+                0xFF030B08, 0xFF081C15, 0xFF10B981, 0xFF0D9488,
+                0xB40A1B16, 0xFF34D399, 0x3834D399, 0xFF94A3B8);
+        }
+        if ("amber_sport".equals(id)) {
+            return new ThemeSpec(id, "Amber GT",
+                0xFF0B0704, 0xFF1C1208, 0xFFF59E0B, 0xFFEA580C,
+                0xB41A130D, 0xFFFBBF24, 0x38FBBF24, 0xFFA8A29E);
+        }
+        if ("stealth_mono".equals(id)) {
+            return new ThemeSpec(id, "Stealth Mono",
+                0xFF050608, 0xFF11141B, 0xFFCBD5E1, 0xFF64748B,
+                0xB811151E, 0xFFF1F5F9, 0x38E2E8F0, 0xFF94A3B8);
+        }
+        // Default: obsidian black + Hackura racing red (#FF0033)
+        return new ThemeSpec("acura_precision", "Racing Red",
+            0xFF060608, 0xFF111217, 0xFFE0002D, 0xFF5C0014,
+            0xE615171C, 0xFFFF0033, 0x38FF0033, 0xFF9AA3B0);
+    }
+
+    /**
+     * Procedural BMW iDrive / Mercedes MBUX ambient cockpit wallpaper rendered once per theme
+     * into an offscreen RGB_565 Bitmap for crisp, zero-lag 60fps composition on Android 5.1.
+     */
+    private static final class CockpitWallpaperView extends View {
+        private ThemeSpec spec = themeForId("acura_precision");
+        private Bitmap cached;
+        private int cachedW = 0;
+        private int cachedH = 0;
+        private String cachedThemeId = "";
+        private final Paint blitPaint = new Paint(Paint.FILTER_BITMAP_FLAG);
+
+        CockpitWallpaperView(Context ctx) {
+            super(ctx);
+        }
+
+        private int style=-1, driverId=-1, generation;
+        private Bitmap photo;
+        private String photoStatus="Custom image: wallpaper-1.jpg";
+        void setTheme(ThemeSpec next,int mode,int driver) {
+            if(style!=mode || driverId!=driver) {
+                style=mode;
+                driverId=driver;
+                cachedThemeId="";
+                photo=null;
+                generation++;
+                if(mode>=3) loadPhoto(generation,driver);
+            }
+            if (next == null) return;
+            this.spec = next;
+            invalidate();
+        }
+
+        private void loadPhoto(final int token,int driver) {
+            final String name="wallpaper-"+(driver+1)+".jpg";
+            final java.io.File dir=style==4 ? getContext().getFilesDir() : getContext().getExternalFilesDir(null);
+            if(dir==null) { photoStatus="App storage unavailable"; return; }
+            final java.io.File file=style==4 ? WallpaperStore.file(getContext(),driver) : new java.io.File(dir,name);
+            photoStatus=style==4 ? "Photo from Hackura Launcher" : file.isFile()?"Custom photo: "+name:"Add "+file.getAbsolutePath()+" and select File again.";
+            new Thread(new Runnable(){public void run(){
+                try {
+                    android.graphics.BitmapFactory.Options opt=new android.graphics.BitmapFactory.Options();
+                    opt.inJustDecodeBounds=true;
+                    android.graphics.BitmapFactory.decodeFile(file.getPath(),opt);
+                    if(opt.outWidth<=0 || opt.outHeight<=0) return;
+                    opt.inSampleSize=1;
+                    while(opt.outWidth/opt.inSampleSize>2560 || opt.outHeight/opt.inSampleSize>1440) opt.inSampleSize*=2;
+                    opt.inJustDecodeBounds=false;
+                    opt.inPreferredConfig=Bitmap.Config.RGB_565;
+                    final Bitmap loaded=android.graphics.BitmapFactory.decodeFile(file.getPath(),opt);
+                    // Not View.post(): before the view is attached, Android 5.1 drops what a worker thread posts,
+                    // so after a car restart the saved photo decoded fine but never showed up.
+                    if(loaded!=null) new Handler(android.os.Looper.getMainLooper()).post(new Runnable(){public void run(){
+                        if(generation==token) { photo=loaded; invalidate(); }
+                    }});
+                }catch(RuntimeException ignored){Log.w(TAG,"Custom wallpaper unavailable");}
+            }},"Cockpit-wallpaper").start();
+        }
+
+        void release() {
+            // Android may still reference this bitmap in a hardware display list.
+            cached = null;
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            int w = getWidth();
+            int h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            if(style>=3 && photo!=null) {
+                float scale=Math.max(w/(float)photo.getWidth(),h/(float)photo.getHeight());
+                float dx=(w-photo.getWidth()*scale)/2f,dy=(h-photo.getHeight()*scale)/2f;
+                canvas.drawBitmap(photo,null,new RectF(dx,dy,w-dx,h-dy),blitPaint);
+                canvas.drawColor(0x66000000);
+                return;
+            }
+            if(style==2) {canvas.drawColor(spec.bgBase); return;}
+            if (cached == null || cachedW != w || cachedH != h || !spec.id.equals(cachedThemeId)) {
+                rebuildBitmap(w, h);
+            }
+            if (cached != null && !cached.isRecycled()) {
+                canvas.drawBitmap(cached, 0, 0, blitPaint);
+            }
+        }
+
+        private void rebuildBitmap(int w, int h) {
+            release();
+            try {
+                // Half-res render (960x360) upscaled smoothly with bilinear filter: ultra-fast & low RAM!
+                int bw = Math.max(480, w / 2);
+                int bh = Math.max(180, h / 2);
+                Bitmap bmp = Bitmap.createBitmap(bw, bh, Bitmap.Config.ARGB_8888); // 565 shows rings in dark gradients
+                Canvas c = new Canvas(bmp);
+                Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+                // 1. Deep diagonal luxury cockpit base gradient
+                p.setShader(new LinearGradient(0, 0, bw, bh,
+                    new int[] { spec.bgBase, spec.bgMid, spec.bgBase },
+                    new float[] { 0f, 0.52f, 1f }, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, bw, bh, p);
+
+                // 2. Sculpted upper-right MBUX primary ambient dome glow
+                p.setShader(new RadialGradient(bw * 0.78f, bh * 0.14f, bw * 0.56f,
+                    new int[] { withAlpha(spec.glowPrimary, 0x1C), withAlpha(spec.glowPrimary, 0x08), 0x00000000 },
+                    new float[] { 0f, 0.48f, 1f }, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, bw, bh, p);
+
+                // 3. Secondary lower-left ambient mood wash behind the clock
+                p.setShader(new RadialGradient(bw * 0.16f, bh * 0.88f, bw * 0.44f,
+                    new int[] { withAlpha(spec.glowSecondary, 0x34), withAlpha(spec.glowPrimary, 0x0C), 0x00000000 },
+                    new float[] { 0f, 0.5f, 1f }, Shader.TileMode.CLAMP));
+                c.drawRect(0, 0, bw, bh, p);
+
+                p.setShader(null);
+                if(style!=1) {
+                    // 4. Two slanted body-line facets, barely lighter than the base
+                    Path facet = new Path();
+                    float slant = bh * 0.42f;
+                    float[][] bands = { { 0.36f, 0.30f }, { 0.74f, 0.16f } };
+                    for (int i = 0; i < bands.length; i++) {
+                        float x0 = bw * bands[i][0], x1 = x0 + bw * bands[i][1];
+                        facet.reset();
+                        facet.moveTo(x0 + slant, 0); facet.lineTo(x1 + slant, 0);
+                        facet.lineTo(x1, bh); facet.lineTo(x0, bh); facet.close();
+                        p.setShader(new LinearGradient(x0, 0, x1 + slant, 0, 0x0BFFFFFF, 0x00FFFFFF, Shader.TileMode.CLAMP));
+                        c.drawPath(facet, p);
+                    }
+                }
+                // 5. LED strip along the bottom edge
+                p.setShader(new LinearGradient(0, bh, 0, bh * 0.80f,
+                    withAlpha(spec.accent, 0x26), 0x00000000, Shader.TileMode.CLAMP));
+                c.drawRect(0, bh * 0.80f, bw, bh, p);
+                p.setShader(new LinearGradient(0, 0, bw, 0,
+                    new int[] { 0x00000000, spec.accent, withAlpha(spec.accent, 0x66), 0x00000000 },
+                    new float[] { 0.10f, 0.45f, 0.75f, 1f }, Shader.TileMode.CLAMP));
+                c.drawRect(0, bh - 1.5f, bw, bh, p);
+
+                // Scale cleanly into cached target rect on draw using Canvas matrix
+                cached = Bitmap.createScaledBitmap(bmp, w, h, true);
+                if(cached!=bmp) bmp.recycle();
+                cachedW = w;
+                cachedH = h;
+                cachedThemeId = spec.id;
+            } catch (Throwable t) {
+                Log.w(TAG, "WALLPAPER_ERR " + t.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Frosted-glass MBUX / BMW iDrive app tile with specular top bevel, subtle per-app ambient aura,
+     * crisp vector icon, and live touchpad hover focus illumination.
+     */
+    private static final class GlassCardView extends FrameLayout {
+        private final AppItem app;
+        private final ThemeSpec theme;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF cardRect = new RectF();
+        private final boolean tinted; // Brand colors: the card takes the color of its app
+        private boolean focusedHover = false;
+        private float cachedW = -1f, cachedH = -1f;
+        private boolean cachedFocus = false;
+        private Shader bgShader, specShader;
+
+        GlassCardView(Context ctx, AppItem app, ThemeSpec theme, boolean monoIcons) {
+            super(ctx);
+            this.app = app;
+            this.theme = theme;
+            this.tinted = !monoIcons;
+            setWillNotDraw(false);
+            setClickable(true);
+
+            LinearLayout content = new LinearLayout(ctx);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+            content.setPadding(28, 28, 24, 24);
+
+            AppIconView iconView = new AppIconView(ctx, app, monoIcons);
+            content.addView(iconView, new LinearLayout.LayoutParams(92, 92));
+            content.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+
+            TextView title = new TextView(ctx);
+            title.setText(app.name);
+            title.setTextColor(Color.WHITE);
+            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f);
+            title.setSingleLine(true);
+            title.setEllipsize(TextUtils.TruncateAt.END);
+            content.addView(title);
+
+            TextView sub = new TextView(ctx);
+            sub.setText(app.subtitle != null && !app.subtitle.isEmpty() ? app.subtitle : "Web App");
+            sub.setTextColor(theme.subtitle);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
+            sub.setSingleLine(true);
+            sub.setEllipsize(TextUtils.TruncateAt.END);
+            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sLp.setMargins(0, 5, 0, 0);
+            content.addView(sub, sLp);
+
+            addView(content, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        void setFocusedHover(boolean focused, boolean smooth) {
+            if (this.focusedHover == focused) return;
+            this.focusedHover = focused;
+            invalidate();
+            animate().cancel();
+            float scale = 1f; // the rim and tint show focus; growing the card got clipped by the scroll view
+            float ty = 0f;
+            if (smooth) {
+                animate().alpha(1f).scaleX(scale).scaleY(scale).translationY(ty)
+                    .setDuration(120L).setInterpolator(new DecelerateInterpolator()).start();
+            } else {
+                setAlpha(1f);
+                setScaleX(scale);
+                setScaleY(scale);
+                setTranslationY(ty);
+            }
+        }
+
+        private void ensureShaders(float w, float h) {
+            if (bgShader != null && cachedW == w && cachedH == h && cachedFocus == focusedHover) return;
+            cachedW = w;
+            cachedH = h;
+            cachedFocus = focusedHover;
+            int glow = tinted ? app.color : focusedHover ? theme.accent : Color.WHITE;
+            int baseTop = blendColor(theme.cardGlass, glow, tinted ? (focusedHover ? 0.52f : 0.38f) : focusedHover ? 0.14f : 0.05f);
+            int baseBot = blendColor(blendColor(theme.cardGlass, glow, tinted ? 0.08f : 0f), 0xFF000000, 0.38f);
+            bgShader = new LinearGradient(0, 0, tinted ? w * 0.6f : 0, h, withAlpha(baseTop, 0xEE), withAlpha(baseBot, 0xEE), Shader.TileMode.CLAMP);
+            specShader = new LinearGradient(0, 2f, w, 2f,
+                new int[] { 0x08FFFFFF, focusedHover ? 0x55FFFFFF : 0x2EFFFFFF, 0x08FFFFFF },
+                new float[] { 0.05f, 0.5f, 0.95f }, Shader.TileMode.CLAMP);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float rad = 20f;
+            cardRect.set(2f, 2f, w - 2f, h - 2f);
+            ensureShaders(w, h);
+
+            // 1. Frosted dark glass base gradient (cached shader)
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(bgShader);
+            c.drawRoundRect(cardRect, rad, rad, p);
+
+            // 2. Top-edge curved glass specular highlight (cached shader)
+            p.setShader(specShader);
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(2f);
+            c.drawLine(rad, 3f, w - rad, 3f, p);
+
+            // 3. Outer rim: accent on touchpad hover, otherwise a hairline
+            p.setShader(null);
+            p.setColor(focusedHover ? theme.accent : 0x1CFFFFFF);
+            p.setStrokeWidth(focusedHover ? 3f : 1.2f);
+            c.drawRoundRect(cardRect, rad, rad, p);
+            super.onDraw(c);
+        }
+    }
+
+    /**
+     * Crisp Canvas-drawn vector icons for 30+ popular streaming, music, navigation & web apps.
+     * Matches phone-app AppIconView 1:1 with zero missing glyphs on Android 5.1.
+     */
+    private static final class AppIconView extends View {
+        private final String key;
+        private final String fallback;
+        private final int color;
+        private final boolean mono; // one graphite family with white glyphs, or each brand's colors
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF rect = new RectF();
+
+        AppIconView(Context ctx, AppItem item, boolean mono) {
+            super(ctx);
+            this.mono = mono;
+            this.key = resolveKey(item);
+            this.fallback = item.icon != null ? item.icon : "A";
+            this.color = item.color;
+            stroke.setStyle(Paint.Style.STROKE);
+            stroke.setStrokeCap(Paint.Cap.ROUND);
+            stroke.setStrokeJoin(Paint.Join.ROUND);
+        }
+
+        private static String resolveKey(AppItem item) {
+            String id = item.id != null ? item.id.toLowerCase(Locale.US) : "";
+            String url = item.url != null ? item.url.toLowerCase(Locale.US) : "";
+            String name = item.name != null ? item.name.toLowerCase(Locale.US) : "";
+            if (ACTION_ANDROID_AUTO.equals(url) || id.contains("android_auto")) return "aa";
+            if (id.equals("yt_music") || url.contains("music.youtube")) return "yt_music";
+            if (id.equals("youtube") || url.contains("youtube.com") || url.contains("youtu.be")) return "youtube";
+            if (id.equals("plex") || url.contains("plex.tv")) return "plex";
+            if (id.equals("spotify") || url.contains("spotify.com")) return "spotify";
+            if (id.equals("netflix") || url.contains("netflix.com")) return "netflix";
+            if (id.equals("crunchyroll") || url.contains("crunchyroll.com")) return "crunchyroll";
+            if (id.equals("apple_music") || url.contains("music.apple.com")) return "apple_music";
+            if (id.equals("apple_tv") || url.contains("tv.apple.com")) return "apple_tv";
+            if (id.equals("twitch") || url.contains("twitch.tv")) return "twitch";
+            if (id.equals("max") || url.contains("max.com") || url.contains("hbomax")) return "max";
+            if (id.equals("hulu") || url.contains("hulu.com")) return "hulu";
+            if (id.equals("paramount") || url.contains("paramountplus")) return "paramount";
+            if (id.equals("peacock") || url.contains("peacocktv")) return "peacock";
+            if (id.equals("tidal") || url.contains("tidal.com")) return "tidal";
+            if (id.equals("deezer") || url.contains("deezer.com")) return "deezer";
+            if (id.equals("tunein") || url.contains("tunein.com")) return "tunein";
+            if (id.equals("audible") || url.contains("audible.com")) return "audible";
+            if (id.equals("jellyfin") || url.contains("jellyfin") || name.contains("jellyfin")) return "jellyfin";
+            if (id.equals("emby") || url.contains("emby") || name.contains("emby")) return "emby";
+            if (id.equals("pluto") || url.contains("pluto.tv")) return "pluto";
+            if (id.equals("tubi") || url.contains("tubitv.com")) return "tubi";
+            if (id.equals("prime") || url.contains("primevideo")) return "prime";
+            if (id.equals("disney") || url.contains("disneyplus")) return "disney";
+            if (id.equals("soundcloud") || url.contains("soundcloud")) return "soundcloud";
+            if (id.equals("radio_garden") || url.contains("radio.garden")) return "radio";
+            if (id.equals("windy") || url.contains("windy.com") || name.contains("weather")) return "windy";
+            if (id.equals("maps") || url.contains("maps.google")) return "maps";
+            if (id.equals("waze") || url.contains("waze.com")) return "waze";
+            if (id.equals("tiktok") || url.contains("tiktok.com")) return "tiktok";
+            if (id.equals("instagram") || url.contains("instagram.com")) return "instagram";
+            if (id.equals("reddit") || url.contains("reddit.com")) return "reddit";
+            if (id.equals("x_twitter") || url.contains("x.com") || url.contains("twitter.com")) return "x_twitter";
+            if (id.equals("chatgpt") || url.contains("chatgpt.com") || url.contains("openai.com")) return "chatgpt";
+            if (id.equals("kick") || url.contains("kick.com")) return "kick";
+            if (id.equals("browser") || url.contains("google.com")) return "browser";
+            return "generic";
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float r = Math.min(w, h) * 0.28f;
+
+            int topBg = color;
+            int botBg = blendColor(color, 0xFF000000, 0.26f);
+            if ("netflix".equals(key) || "tidal".equals(key) || "apple_tv".equals(key) || "tiktok".equals(key) || "x_twitter".equals(key)) {
+                topBg = 0xFF171A21;
+                botBg = 0xFF090A0E;
+            } else if ("plex".equals(key)) {
+                topBg = 0xFF23252E;
+                botBg = 0xFF13151B;
+            } else if ("spotify".equals(key)) {
+                topBg = 0xFF1ED760;
+                botBg = 0xFF159A43;
+            } else if ("crunchyroll".equals(key)) {
+                topBg = 0xFFFF6D1F;
+                botBg = 0xFFD94A00;
+            } else if ("hulu".equals(key)) {
+                topBg = 0xFF1CE783;
+                botBg = 0xFF0EA65B;
+            } else if ("max".equals(key)) {
+                topBg = 0xFF002BE7;
+                botBg = 0xFF001489;
+            } else if ("twitch".equals(key)) {
+                topBg = 0xFF9146FF;
+                botBg = 0xFF6424CC;
+            } else if ("apple_music".equals(key)) {
+                topBg = 0xFFFA2D48;
+                botBg = 0xFFD81B60;
+            } else if ("kick".equals(key)) {
+                topBg = 0xFF14181F;
+                botBg = 0xFF0A0D12;
+            }
+
+            if (mono) { topBg = 0xFF2A2D35; botBg = 0xFF17191E; }
+
+            rect.set(0, 0, w, h);
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(new LinearGradient(0, 0, 0, h, topBg, botBg, Shader.TileMode.CLAMP));
+            c.drawRoundRect(rect, r, r, p);
+            p.setShader(null);
+
+            // Subtle upper gloss & inner rim for premium app-icon depth
+            stroke.setColor(0x36FFFFFF);
+            stroke.setStrokeWidth(Math.max(1.5f, w * 0.022f));
+            rect.set(1.5f, 1.5f, w - 1.5f, h - 1.5f);
+            c.drawRoundRect(rect, r - 1f, r - 1f, stroke);
+
+            if ("aa".equals(key)) {
+                p.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(cx, h * 0.18f);
+                path.lineTo(w * 0.78f, h * 0.77f);
+                path.lineTo(cx, h * 0.62f);
+                path.lineTo(w * 0.22f, h * 0.77f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("youtube".equals(key)) {
+                p.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(w * 0.37f, h * 0.28f);
+                path.lineTo(w * 0.72f, cy);
+                path.lineTo(w * 0.37f, h * 0.72f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("yt_music".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.075f);
+                c.drawCircle(cx, cy, w * 0.31f, stroke);
+                p.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(w * 0.42f, h * 0.36f);
+                path.lineTo(w * 0.66f, cy);
+                path.lineTo(w * 0.42f, h * 0.64f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("spotify".equals(key)) {
+                stroke.setColor(ink(0xFF0A140D));
+                stroke.setStrokeWidth(w * 0.088f);
+                rect.set(w * 0.20f, h * 0.27f, w * 0.80f, h * 0.56f);
+                c.drawArc(rect, 212f, 116f, false, stroke);
+                stroke.setStrokeWidth(w * 0.074f);
+                rect.set(w * 0.25f, h * 0.43f, w * 0.75f, h * 0.68f);
+                c.drawArc(rect, 214f, 112f, false, stroke);
+                stroke.setStrokeWidth(w * 0.062f);
+                rect.set(w * 0.31f, h * 0.57f, w * 0.69f, h * 0.79f);
+                c.drawArc(rect, 216f, 108f, false, stroke);
+            } else if ("plex".equals(key)) {
+                p.setColor(ink(0xFFE5A00D));
+                path.reset();
+                path.moveTo(w * 0.34f, h * 0.20f);
+                path.lineTo(w * 0.52f, h * 0.20f);
+                path.lineTo(w * 0.72f, cy);
+                path.lineTo(w * 0.52f, h * 0.80f);
+                path.lineTo(w * 0.34f, h * 0.80f);
+                path.lineTo(w * 0.54f, cy);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("netflix".equals(key)) {
+                float bw = w * 0.145f;
+                float left = w * 0.28f;
+                float right = w * 0.72f;
+                float top = h * 0.18f;
+                float bot = h * 0.82f;
+                p.setColor(mono ? 0xFFAAB1BC : 0xFFB20710);
+                c.drawRect(left, top, left + bw, bot, p);
+                c.drawRect(right - bw, top, right, bot, p);
+                p.setColor(ink(0xFFE50914));
+                path.reset();
+                path.moveTo(left, top);
+                path.lineTo(left + bw, top);
+                path.lineTo(right, bot);
+                path.lineTo(right - bw, bot);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("crunchyroll".equals(key)) {
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx, cy, w * 0.31f, p);
+                p.setColor(cut(0xFFF47521));
+                c.drawCircle(cx + w * 0.07f, cy + h * 0.02f, w * 0.21f, p);
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx + w * 0.14f, cy - h * 0.05f, w * 0.075f, p);
+            } else if ("apple_music".equals(key)) {
+                p.setColor(Color.WHITE);
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.07f);
+                c.drawLine(w * 0.38f, h * 0.68f, w * 0.38f, h * 0.30f, stroke);
+                c.drawLine(w * 0.68f, h * 0.62f, w * 0.68f, h * 0.24f, stroke);
+                path.reset();
+                path.moveTo(w * 0.35f, h * 0.30f);
+                path.lineTo(w * 0.71f, h * 0.22f);
+                path.lineTo(w * 0.71f, h * 0.34f);
+                path.lineTo(w * 0.35f, h * 0.42f);
+                path.close();
+                c.drawPath(path, p);
+                c.drawCircle(w * 0.32f, h * 0.70f, w * 0.095f, p);
+                c.drawCircle(w * 0.62f, h * 0.64f, w * 0.095f, p);
+            } else if ("twitch".equals(key)) {
+                p.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(w * 0.24f, h * 0.22f);
+                path.lineTo(w * 0.78f, h * 0.22f);
+                path.lineTo(w * 0.78f, h * 0.58f);
+                path.lineTo(w * 0.64f, h * 0.72f);
+                path.lineTo(w * 0.48f, h * 0.72f);
+                path.lineTo(w * 0.36f, h * 0.82f);
+                path.lineTo(w * 0.36f, h * 0.72f);
+                path.lineTo(w * 0.24f, h * 0.72f);
+                path.close();
+                c.drawPath(path, p);
+                p.setColor(cut(0xFF7C3AED));
+                c.drawRect(w * 0.44f, h * 0.35f, w * 0.51f, h * 0.52f, p);
+                c.drawRect(w * 0.60f, h * 0.35f, w * 0.67f, h * 0.52f, p);
+            } else if ("max".equals(key)) {
+                drawWordmark(c, "max", w, h, 0.35f, Color.WHITE);
+            } else if ("hulu".equals(key)) {
+                drawWordmark(c, "hulu", w, h, 0.32f, ink(0xFF04140B));
+            } else if ("apple_tv".equals(key)) {
+                drawWordmark(c, "tv+", w, h, 0.34f, Color.WHITE);
+            } else if ("kick".equals(key)) {
+                drawWordmark(c, "K", w, h, 0.56f, ink(0xFF53FC18));
+            } else if ("paramount".equals(key)) {
+                p.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(w * 0.20f, h * 0.76f);
+                path.lineTo(cx, h * 0.36f);
+                path.lineTo(w * 0.80f, h * 0.76f);
+                path.close();
+                c.drawPath(path, p);
+                // Arc of stars
+                float[] sx = { 0.24f, 0.34f, 0.50f, 0.66f, 0.76f };
+                float[] sy = { 0.46f, 0.30f, 0.22f, 0.30f, 0.46f };
+                for (int i = 0; i < sx.length; i++) {
+                    c.drawCircle(w * sx[i], h * sy[i], w * 0.036f, p);
+                }
+            } else if ("peacock".equals(key)) {
+                int[] cols = { 0xFFFACC15, 0xFFF97316, 0xFFEF4444, 0xFFA855F7, 0xFF3B82F6, 0xFF22C55E };
+                for (int i = 0; i < 6; i++) {
+                    p.setColor(cols[i]);
+                    float px = (i < 3) ? w * 0.34f : w * 0.66f;
+                    float py = h * (0.28f + (i % 3) * 0.22f);
+                    c.drawCircle(px, py, w * 0.11f, p);
+                }
+            } else if ("tidal".equals(key)) {
+                p.setColor(Color.WHITE);
+                float d = w * 0.125f;
+                drawDiamond(c, cx - d * 2f, h * 0.40f, d);
+                drawDiamond(c, cx, h * 0.40f, d);
+                drawDiamond(c, cx + d * 2f, h * 0.40f, d);
+                drawDiamond(c, cx, h * 0.40f + d * 2f, d);
+            } else if ("deezer".equals(key)) {
+                p.setColor(Color.WHITE);
+                float bw = w * 0.11f;
+                float gap = w * 0.05f;
+                float startX = w * 0.21f;
+                float[] heights = { 0.22f, 0.38f, 0.54f, 0.32f };
+                for (int i = 0; i < 4; i++) {
+                    float x0 = startX + i * (bw + gap);
+                    rect.set(x0, h * (0.76f - heights[i]), x0 + bw, h * 0.76f);
+                    c.drawRoundRect(rect, bw * 0.4f, bw * 0.4f, p);
+                }
+            } else if ("tunein".equals(key) || "radio".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.068f);
+                c.drawCircle(cx, cy, w * 0.08f, p);
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx, cy, w * 0.09f, p);
+                rect.set(cx - w * 0.21f, cy - h * 0.21f, cx + w * 0.21f, cy + h * 0.21f);
+                c.drawArc(rect, -45f, 90f, false, stroke);
+                c.drawArc(rect, 135f, 90f, false, stroke);
+                rect.set(cx - w * 0.33f, cy - h * 0.33f, cx + w * 0.33f, cy + h * 0.33f);
+                c.drawArc(rect, -45f, 90f, false, stroke);
+                c.drawArc(rect, 135f, 90f, false, stroke);
+            } else if ("audible".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.075f);
+                path.reset();
+                path.moveTo(w * 0.22f, h * 0.62f);
+                path.lineTo(cx, h * 0.78f);
+                path.lineTo(w * 0.78f, h * 0.62f);
+                c.drawPath(path, stroke);
+                rect.set(w * 0.30f, h * 0.32f, w * 0.70f, h * 0.68f);
+                c.drawArc(rect, 210f, 120f, false, stroke);
+                rect.set(w * 0.20f, h * 0.20f, w * 0.80f, h * 0.74f);
+                c.drawArc(rect, 212f, 116f, false, stroke);
+            } else if ("jellyfin".equals(key)) {
+                p.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(cx, h * 0.18f);
+                path.lineTo(w * 0.80f, h * 0.76f);
+                path.lineTo(w * 0.20f, h * 0.76f);
+                path.close();
+                c.drawPath(path, p);
+                p.setColor(cut(color));
+                path.reset();
+                path.moveTo(cx, h * 0.38f);
+                path.lineTo(w * 0.64f, h * 0.68f);
+                path.lineTo(w * 0.36f, h * 0.68f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("emby".equals(key)) {
+                p.setColor(Color.WHITE);
+                drawDiamond(c, cx, cy, w * 0.32f);
+                p.setColor(cut(color));
+                path.reset();
+                path.moveTo(w * 0.43f, h * 0.36f);
+                path.lineTo(w * 0.64f, cy);
+                path.lineTo(w * 0.43f, h * 0.64f);
+                path.close();
+                c.drawPath(path, p);
+            } else if ("browser".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.065f);
+                float gr = w * 0.30f;
+                c.drawCircle(cx, cy, gr, stroke);
+                c.drawLine(cx - gr, cy, cx + gr, cy, stroke);
+                rect.set(cx - gr * 0.50f, cy - gr, cx + gr * 0.50f, cy + gr);
+                c.drawOval(rect, stroke);
+            } else if ("pluto".equals(key)) {
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx, cy, w * 0.24f, p);
+                p.setColor(0xFFFACC15);
+                c.drawCircle(w * 0.72f, h * 0.28f, w * 0.09f, p);
+            } else if ("prime".equals(key)) {
+                p.setColor(Color.WHITE);
+                path.reset();
+                path.moveTo(w * 0.39f, h * 0.25f);
+                path.lineTo(w * 0.67f, h * 0.44f);
+                path.lineTo(w * 0.39f, h * 0.63f);
+                path.close();
+                c.drawPath(path, p);
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.072f);
+                rect.set(w * 0.22f, h * 0.46f, w * 0.78f, h * 0.80f);
+                c.drawArc(rect, 22f, 136f, false, stroke);
+            } else if ("disney".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.062f);
+                rect.set(w * 0.16f, h * 0.22f, w * 0.84f, h * 0.68f);
+                c.drawArc(rect, 195f, 150f, false, stroke);
+                drawWordmark(c, "D+", w, h * 1.12f, 0.36f, Color.WHITE);
+            } else if ("soundcloud".equals(key)) {
+                p.setColor(Color.WHITE);
+                c.drawCircle(w * 0.58f, h * 0.50f, w * 0.19f, p);
+                c.drawCircle(w * 0.38f, h * 0.58f, w * 0.14f, p);
+                rect.set(w * 0.24f, h * 0.54f, w * 0.77f, h * 0.70f);
+                c.drawRoundRect(rect, w * 0.08f, w * 0.08f, p);
+            } else if ("windy".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.072f);
+                c.drawLine(w * 0.22f, h * 0.38f, w * 0.64f, h * 0.38f, stroke);
+                c.drawLine(w * 0.18f, h * 0.54f, w * 0.78f, h * 0.54f, stroke);
+                c.drawLine(w * 0.28f, h * 0.70f, w * 0.62f, h * 0.70f, stroke);
+            } else if ("maps".equals(key)) {
+                p.setColor(Color.WHITE);
+                c.drawCircle(cx, h * 0.40f, w * 0.21f, p);
+                path.reset();
+                path.moveTo(cx - w * 0.17f, h * 0.48f);
+                path.lineTo(cx, h * 0.80f);
+                path.lineTo(cx + w * 0.17f, h * 0.48f);
+                path.close();
+                c.drawPath(path, p);
+                p.setColor(cut(color));
+                c.drawCircle(cx, h * 0.40f, w * 0.09f, p);
+            } else if ("waze".equals(key)) {
+                p.setColor(Color.WHITE);
+                rect.set(w * 0.22f, h * 0.26f, w * 0.78f, h * 0.70f);
+                c.drawOval(rect, p);
+                c.drawCircle(w * 0.36f, h * 0.72f, w * 0.075f, p);
+                c.drawCircle(w * 0.64f, h * 0.72f, w * 0.075f, p);
+                p.setColor(cut(0xFF0F172A));
+                c.drawCircle(w * 0.44f, h * 0.44f, w * 0.045f, p);
+                c.drawCircle(w * 0.60f, h * 0.44f, w * 0.045f, p);
+            } else if ("tiktok".equals(key)) {
+                stroke.setStrokeWidth(w * 0.095f);
+                stroke.setColor(0xFF25F4EE);
+                c.drawLine(cx - 2f, h * 0.24f, cx - 2f, h * 0.66f, stroke);
+                stroke.setColor(0xFFFE2C55);
+                c.drawLine(cx + 3f, h * 0.24f, cx + 3f, h * 0.66f, stroke);
+                stroke.setColor(Color.WHITE);
+                c.drawLine(cx, h * 0.24f, cx, h * 0.66f, stroke);
+                rect.set(cx, h * 0.20f, w * 0.74f, h * 0.44f);
+                c.drawArc(rect, 90f, 90f, false, stroke);
+                c.drawCircle(w * 0.38f, h * 0.66f, w * 0.11f, stroke);
+            } else if ("instagram".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.07f);
+                rect.set(w * 0.22f, h * 0.22f, w * 0.78f, h * 0.78f);
+                c.drawRoundRect(rect, w * 0.16f, w * 0.16f, stroke);
+                c.drawCircle(cx, cy, w * 0.14f, stroke);
+                p.setColor(Color.WHITE);
+                c.drawCircle(w * 0.67f, h * 0.33f, w * 0.045f, p);
+            } else if ("reddit".equals(key)) {
+                p.setColor(Color.WHITE);
+                rect.set(w * 0.22f, h * 0.38f, w * 0.78f, h * 0.76f);
+                c.drawOval(rect, p);
+                c.drawCircle(w * 0.24f, h * 0.50f, w * 0.075f, p);
+                c.drawCircle(w * 0.76f, h * 0.50f, w * 0.075f, p);
+                p.setColor(cut(color));
+                c.drawCircle(w * 0.40f, h * 0.55f, w * 0.055f, p);
+                c.drawCircle(w * 0.60f, h * 0.55f, w * 0.055f, p);
+            } else if ("x_twitter".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.095f);
+                c.drawLine(w * 0.26f, h * 0.24f, w * 0.74f, h * 0.76f, stroke);
+                c.drawLine(w * 0.74f, h * 0.24f, w * 0.26f, h * 0.76f, stroke);
+            } else if ("chatgpt".equals(key)) {
+                stroke.setColor(Color.WHITE);
+                stroke.setStrokeWidth(w * 0.068f);
+                for (int i = 0; i < 6; i++) {
+                    double ang = Math.toRadians(i * 60);
+                    float px = cx + (float) Math.cos(ang) * w * 0.14f;
+                    float py = cy + (float) Math.sin(ang) * h * 0.14f;
+                    c.drawCircle(px, py, w * 0.15f, stroke);
+                }
+            } else {
+                String txt = fallback.length() > 3 ? fallback.substring(0, 3) : fallback;
+                drawWordmark(c, txt, w, h, txt.length() > 2 ? 0.32f : 0.42f, Color.WHITE);
+            }
+        }
+
+        private int ink(int brand) { return mono ? Color.WHITE : brand; }
+        private int cut(int brand) { return mono ? 0xFF1F2127 : brand; }
+
+        private void drawDiamond(Canvas c, float cx, float cy, float r) {
+            path.reset();
+            path.moveTo(cx, cy - r);
+            path.lineTo(cx + r, cy);
+            path.lineTo(cx, cy + r);
+            path.lineTo(cx - r, cy);
+            path.close();
+            c.drawPath(path, p);
+        }
+
+        private void drawWordmark(Canvas c, String txt, float w, float h, float scale, int textColor) {
+            p.setColor(textColor);
+            p.setTextAlign(Paint.Align.CENTER);
+            p.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+            p.setTextSize(w * scale);
+            Paint.FontMetrics fm = p.getFontMetrics();
+            float ty = h * 0.5f - (fm.ascent + fm.descent) * 0.5f;
+            c.drawText(txt, w * 0.5f, ty, p);
+        }
+    }
+
+    /** Music card background: the album art, blurred and darkened (plain graphite when there is no art). */
+    private static final class ArtBackdrop extends android.graphics.drawable.Drawable {
+        private static final int N = 32;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final RectF r = new RectF();
+        private final android.graphics.Matrix m = new android.graphics.Matrix();
+        private Bitmap source, small;
+        private int base = 0xFF15171C;
+
+        void setArt(Bitmap art, int glass) {
+            if (art != null && art.isRecycled()) art = null;
+            if (art == source && base == (glass | 0xFF000000)) return;
+            base = glass | 0xFF000000;
+            source = art;
+            small = art == null ? null : blur(art);
+            invalidateSelf();
+        }
+
+        private static Bitmap blur(Bitmap art) {
+            int[] a = new int[N * N], b = new int[N * N];
+            Bitmap s = Bitmap.createScaledBitmap(art, N, N, true);
+            s.getPixels(a, 0, N, 0, 0, N, N);
+            for (int pass = 0; pass < 6; pass++) { // three horizontal + three vertical box passes
+                int step = pass % 2 == 0 ? 1 : N, other = pass % 2 == 0 ? N : 1;
+                for (int line = 0; line < N; line++) for (int i = 0; i < N; i++) {
+                    int red = 0, green = 0, blue = 0;
+                    for (int k = -3; k <= 3; k++) {
+                        int c = a[line * other + Math.max(0, Math.min(N - 1, i + k)) * step];
+                        red += Color.red(c); green += Color.green(c); blue += Color.blue(c);
+                    }
+                    b[line * other + i * step] = Color.rgb(red / 7, green / 7, blue / 7);
+                }
+                int[] t = a; a = b; b = t;
+            }
+            return Bitmap.createBitmap(a, N, N, Bitmap.Config.ARGB_8888);
+        }
+
+        @Override public void draw(Canvas c) {
+            r.set(getBounds());
+            p.setStyle(Paint.Style.FILL);
+            p.setShader(null);
+            p.setColor(base);
+            c.drawRoundRect(r, 20f, 20f, p);
+            if (small != null) {
+                android.graphics.BitmapShader s = new android.graphics.BitmapShader(small, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP);
+                m.setScale(r.width() / N, r.height() / N);
+                m.postTranslate(r.left, r.top);
+                s.setLocalMatrix(m);
+                p.setShader(s);
+                p.setAlpha(0xFF);
+                c.drawRoundRect(r, 20f, 20f, p);
+                p.setShader(new LinearGradient(0, r.top, 0, r.bottom, 0x9908090C, 0xE608090C, Shader.TileMode.CLAMP));
+                c.drawRoundRect(r, 20f, 20f, p);
+                p.setShader(null);
+            }
+            p.setStyle(Paint.Style.STROKE);
+            p.setStrokeWidth(1.2f);
+            p.setColor(0x24FFFFFF);
+            r.inset(1f, 1f);
+            c.drawRoundRect(r, 20f, 20f, p);
+        }
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Dock icons drawn by hand: no font glyphs, so nothing can come out as an empty box. */
+    private static final class DockIcon extends android.graphics.drawable.Drawable {
+        private final boolean menu;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        DockIcon(boolean menu) { this.menu = menu; setBounds(0, 0, 34, 20); }
+        static CharSequence label(boolean menu, String text) {
+            android.text.SpannableString s = new android.text.SpannableString("i" + text);
+            s.setSpan(new android.text.style.ImageSpan(new DockIcon(menu), android.text.style.ImageSpan.ALIGN_BASELINE), 0, 1, 0);
+            return s;
+        }
+        @Override public void draw(Canvas c) {
+            p.setColor(Color.WHITE);
+            p.setStrokeWidth(2.4f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            if (menu) {
+                p.setStyle(Paint.Style.FILL);
+                for (int i = 0; i < 3; i++) c.drawLine(2f, 7f + i * 6f, i == 1 ? 15f : 20f, 7f + i * 6f, p);
+            } else {
+                p.setStyle(Paint.Style.STROKE);
+                c.drawCircle(11f, 13f, 8f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawArc(new RectF(3f, 5f, 19f, 21f), 90f, 180f, true, p);
+            }
+        }
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Compact rounded-square album art tile for Now Playing (or themed music emblem when no art). */
+    private static final class RoundedArtView extends View {
+        private Bitmap art;
+        private int accent = 0xFFFB7185;
+        private int glow = 0xFFE11D48;
+        private float cachedW = -1f, cachedH = -1f;
+        private int cachedAccent = 0, cachedGlow = 0;
+        private Shader fallbackShader;
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path clip = new Path();
+        private final RectF bounds = new RectF();
+        private final Rect src = new Rect();
+
+        RoundedArtView(Context ctx) {
+            super(ctx);
+            border.setStyle(Paint.Style.STROKE);
+            border.setColor(0x38FFFFFF);
+            border.setStrokeWidth(1.5f);
+        }
+
+        void setArt(Bitmap bmp, int accentColor, int glowColor) {
+            this.art = bmp;
+            this.accent = accentColor;
+            this.glow = glowColor;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float rad = 14f;
+            bounds.set(0, 0, w, h);
+            clip.reset();
+            clip.addRoundRect(bounds, rad, rad, Path.Direction.CW);
+
+            int save = c.save();
+            c.clipPath(clip);
+            if (art != null && !art.isRecycled()) {
+                int bw = art.getWidth();
+                int bh = art.getHeight();
+                int side = Math.min(bw, bh);
+                int ox = (bw - side) / 2;
+                int oy = (bh - side) / 2;
+                src.set(ox, oy, ox + side, oy + side);
+                paint.setShader(null);
+                c.drawBitmap(art, src, bounds, paint);
+            } else {
+                if (fallbackShader == null || cachedW != w || cachedH != h || cachedAccent != accent || cachedGlow != glow) {
+                    cachedW = w; cachedH = h; cachedAccent = accent; cachedGlow = glow;
+                    fallbackShader = new LinearGradient(0, 0, w, h, glow, blendColor(accent, 0xFF0B0F1A, 0.55f), Shader.TileMode.CLAMP);
+                }
+                paint.setShader(fallbackShader);
+                c.drawRect(bounds, paint);
+                paint.setShader(null);
+                paint.setColor(0xE6FFFFFF);
+                paint.setTextAlign(Paint.Align.CENTER);
+                paint.setTypeface(Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD));
+                paint.setTextSize(w * 0.46f);
+                Paint.FontMetrics fm = paint.getFontMetrics();
+                c.drawText("\u266B", w * 0.5f, h * 0.5f - (fm.ascent + fm.descent) * 0.5f, paint);
+            }
+            c.restoreToCount(save);
+
+            bounds.set(1f, 1f, w - 1f, h - 1f);
+            c.drawRoundRect(bounds, rad, rad, border);
+        }
+    }
+
+    /** Crisp Canvas-drawn vector media buttons (Prev, Play, Pause, Next) — zero missing Android 5.1 glyphs! */
+    private static final class MediaControlView extends View {
+        static final int KIND_PREV = 0;
+        static final int KIND_PLAY = 1;
+        static final int KIND_PAUSE = 2;
+        static final int KIND_NEXT = 3;
+
+        private int kind;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Path path = new Path();
+        private final RectF bar = new RectF();
+
+        MediaControlView(Context ctx, int kind) {
+            super(ctx);
+            this.kind = kind;
+            p.setStyle(Paint.Style.FILL);
+            p.setColor(Color.WHITE);
+        }
+
+        void setKind(int nextKind) {
+            if (this.kind == nextKind) return;
+            this.kind = nextKind;
+            invalidate();
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth();
+            float h = getHeight();
+            if (w <= 0 || h <= 0) return;
+            float cx = w * 0.5f;
+            float cy = h * 0.5f;
+            float s = Math.min(w, h) * 0.24f; // crisp icon radius
+
+            if (kind == KIND_PLAY) {
+                path.reset();
+                path.moveTo(cx - s * 0.72f, cy - s);
+                path.lineTo(cx + s * 1.05f, cy);
+                path.lineTo(cx - s * 0.72f, cy + s);
+                path.close();
+                c.drawPath(path, p);
+            } else if (kind == KIND_PAUSE) {
+                float bw = s * 0.52f;
+                float gap = s * 0.36f;
+                bar.set(cx - gap - bw, cy - s * 0.95f, cx - gap, cy + s * 0.95f);
+                c.drawRoundRect(bar, 2.5f, 2.5f, p);
+                bar.set(cx + gap, cy - s * 0.95f, cx + gap + bw, cy + s * 0.95f);
+                c.drawRoundRect(bar, 2.5f, 2.5f, p);
+            } else if (kind == KIND_PREV) {
+                float bw = s * 0.34f;
+                bar.set(cx - s * 1.05f, cy - s * 0.90f, cx - s * 1.05f + bw, cy + s * 0.90f);
+                c.drawRoundRect(bar, 2f, 2f, p);
+                path.reset();
+                path.moveTo(cx + s * 0.95f, cy - s * 0.90f);
+                path.lineTo(cx - s * 0.52f, cy);
+                path.lineTo(cx + s * 0.95f, cy + s * 0.90f);
+                path.close();
+                c.drawPath(path, p);
+            } else if (kind == KIND_NEXT) {
+                float bw = s * 0.34f;
+                path.reset();
+                path.moveTo(cx - s * 0.95f, cy - s * 0.90f);
+                path.lineTo(cx + s * 0.52f, cy);
+                path.lineTo(cx - s * 0.95f, cy + s * 0.90f);
+                path.close();
+                c.drawPath(path, p);
+                bar.set(cx + s * 1.05f - bw, cy - s * 0.90f, cx + s * 1.05f, cy + s * 0.90f);
+                c.drawRoundRect(bar, 2f, 2f, p);
+            }
+        }
+    }
+}

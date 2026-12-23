@@ -1,0 +1,207 @@
+package com.ysk.hackuracast;
+
+import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.net.Uri;
+import android.os.Build;
+import android.provider.Settings;
+import android.util.Log;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/**
+ * Updates this app from the project's GitHub releases, without a laptop.
+ * Android itself refuses an APK that is not signed with the same key as the installed one.
+ */
+final class AppUpdater {
+    private static final String TAG = "HackuraUpdate";
+    private static final String API = "https://api.github.com/repos/yeskoldj/Hackura-Precision-Launcher/releases/latest";
+    private static final String FILES = "https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/download/";
+    private static final Pattern APK = Pattern.compile("HackuraLauncher-v?(\\d+(?:\\.\\d+){0,3})\\.apk");
+    private static final long DAY_MS = 86400000L;
+    private static final int MAX_BYTES = 60 * 1024 * 1024;
+
+    static final class Release {
+        final String version, url;
+        Release(String version, String url) { this.version = version; this.url = url; }
+    }
+
+    /** Text for the update row; the activity repaints it when it changes. */
+    static volatile String status = "";
+    static volatile Release available;
+    static volatile boolean busy;
+    static volatile Runnable listener;
+
+    static void say(Context c, String text) {
+        status = text;
+        Runnable r = listener;
+        if (r != null) new android.os.Handler(c.getMainLooper()).post(r);
+    }
+
+    static String installed(Context c) {
+        try { return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+    }
+
+    /** True when a is a higher version than b: 4.10 is newer than 4.9. */
+    static boolean newer(String a, String b) {
+        String[] x = a.split("\\."), y = b.split("\\.");
+        try {
+            for (int i = 0; i < Math.max(x.length, y.length); i++) {
+                int m = i < x.length ? Integer.parseInt(x[i]) : 0, n = i < y.length ? Integer.parseInt(y[i]) : 0;
+                if (m != n) return m > n;
+            }
+        } catch (NumberFormatException e) { return false; }
+        return false;
+    }
+
+    static void checkOncePerDay(Context c) {
+        SharedPreferences p = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
+        if (Math.abs(System.currentTimeMillis() - p.getLong("checked", 0L)) > DAY_MS) check(c, false);
+    }
+
+    static void check(final Context context, final boolean asked) {
+        if (busy) return;
+        busy = true;
+        final Context c = context.getApplicationContext();
+        if (asked) say(c, "Checking GitHub\u2026");
+        new Thread(new Runnable() { @Override public void run() {
+            try {
+                Release found = parse(new String(read(API, 1024 * 1024, null), "UTF-8"));
+                c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).apply();
+                available = found != null && newer(found.version, installed(c)) ? found : null;
+                busy = false;
+                say(c, available != null ? "Version " + available.version + " is available." : asked ? "You have the latest version." : "");
+            } catch (Exception e) {
+                Log.w(TAG, "CHECK_ERR " + e);
+                busy = false;
+                say(c, asked ? "Could not reach GitHub. Check your internet connection." : "");
+            }
+        } }, "Hackura-update-check").start();
+    }
+
+    static Release parse(String json) throws org.json.JSONException {
+        JSONArray files = new JSONObject(json).getJSONArray("assets");
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject f = files.getJSONObject(i);
+            Matcher m = APK.matcher(f.optString("name"));
+            String url = f.optString("browser_download_url");
+            if (m.matches() && url.startsWith(FILES)) return new Release(m.group(1), url);
+        }
+        return null;
+    }
+
+    /** Downloads the new version and hands it to Android, which shows its own confirmation. */
+    static void install(final Activity activity) {
+        final Release r = available;
+        if (r == null || busy) return;
+        if (!activity.getPackageManager().canRequestPackageInstalls()) {
+            say(activity, "Allow Hackura Launcher to install updates, then come back and tap Update.");
+            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
+            return;
+        }
+        busy = true;
+        final Context c = activity.getApplicationContext();
+        say(c, "Downloading " + r.version + "\u2026");
+        new Thread(new Runnable() { @Override public void run() {
+            File apk = new File(c.getCacheDir(), "update.apk");
+            try {
+                read(r.url, MAX_BYTES, apk);
+                PackageInfo next = c.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
+                PackageInfo now = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
+                if (next == null || !c.getPackageName().equals(next.packageName) || next.getLongVersionCode() <= now.getLongVersionCode())
+                    throw new IOException("not a newer Hackura Launcher");
+                say(c, "Installing " + r.version + "\u2026 The app closes when it finishes. Open it again.");
+                commit(c, apk);
+            } catch (Exception e) {
+                Log.w(TAG, "INSTALL_ERR " + e);
+                say(c, "The update could not be installed. Your current version still works.");
+            } finally {
+                apk.delete();
+                busy = false;
+            }
+        } }, "Hackura-update").start();
+    }
+
+    private static void commit(Context c, File apk) throws IOException {
+        PackageInstaller installer = c.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(c.getPackageName());
+        params.setSize(apk.length());
+        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        int id = installer.createSession(params);
+        PackageInstaller.Session session = installer.openSession(id);
+        try {
+            InputStream in = new FileInputStream(apk);
+            OutputStream out = session.openWrite("base.apk", 0, apk.length());
+            try { copy(in, out, MAX_BYTES); session.fsync(out); } finally { in.close(); out.close(); }
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0);
+            session.commit(PendingIntent.getBroadcast(c, id, new Intent(c, Result.class), flags).getIntentSender());
+        } catch (IOException | RuntimeException e) { session.abandon(); throw e; }
+        finally { session.close(); }
+    }
+
+    private static byte[] read(String address, int limit, File to) throws IOException {
+        HttpURLConnection http = (HttpURLConnection) new URL(address).openConnection();
+        http.setConnectTimeout(10000);
+        http.setReadTimeout(20000);
+        http.setRequestProperty("User-Agent", "HackuraLauncher");
+        http.setRequestProperty("Accept", to == null ? "application/vnd.github+json" : "application/octet-stream");
+        try {
+            if (http.getResponseCode() != 200) throw new IOException("HTTP " + http.getResponseCode());
+            InputStream in = http.getInputStream();
+            if (to == null) {
+                ByteArrayOutputStream out = new ByteArrayOutputStream();
+                copy(in, out, limit);
+                return out.toByteArray();
+            }
+            FileOutputStream out = new FileOutputStream(to);
+            try { copy(in, out, limit); } finally { out.close(); }
+            return null;
+        } finally { http.disconnect(); }
+    }
+
+    private static void copy(InputStream in, OutputStream out, int limit) throws IOException {
+        byte[] b = new byte[65536];
+        int n, total = 0;
+        while ((n = in.read(b)) > 0) {
+            if ((total += n) > limit) throw new IOException("too big");
+            out.write(b, 0, n);
+        }
+    }
+
+    /** Android's answer. Not exported: only this app's own install sessions reach it. */
+    public static final class Result extends BroadcastReceiver {
+        @Override public void onReceive(Context c, Intent intent) {
+            int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
+            if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+                if (confirm != null) c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                say(c, "Confirm the update on the Android message.");
+            } else if (code == PackageInstaller.STATUS_SUCCESS) {
+                available = null;
+                say(c, "Updated.");
+            } else {
+                Log.w(TAG, "INSTALL_STATUS " + code + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
+                say(c, code == PackageInstaller.STATUS_FAILURE_ABORTED ? "Update cancelled."
+                    : "Android refused the update (" + code + "). Your current version still works.");
+            }
+        }
+    }
+}

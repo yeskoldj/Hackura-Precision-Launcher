@@ -1,0 +1,1635 @@
+package com.ysk.hackuracast;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.bluetooth.BluetoothAdapter;
+import android.bluetooth.BluetoothDevice;
+import android.bluetooth.BluetoothManager;
+import android.companion.AssociationRequest;
+import android.companion.BluetoothDeviceFilter;
+import android.companion.CompanionDeviceManager;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.widget.Toast;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.DialogInterface;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.IntentSender;
+import android.content.SharedPreferences;
+import android.content.pm.ActivityInfo;
+import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.media.projection.MediaProjectionManager;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.Settings;
+import android.speech.RecognizerIntent;
+import android.text.InputType;
+import android.util.TypedValue;
+import android.view.Gravity;
+import android.view.View;
+import android.view.Window;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.CompoundButton;
+import android.widget.EditText;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+public final class MainActivity extends Activity {
+    private static final int REQ_MEDIA_PROJECTION = 101;
+    private static final int REQ_PERMISSIONS = 102;
+    private static final int REQ_VOICE_SEARCH = 104;
+    private static final int REQ_VOICE_TYPE = 105;
+    private static final int REQ_COMPANION_BT = 106;
+    private static final String PREFS = "hackura_cast_prefs";
+
+    private static final int BG_PAGE = 0xFF0A0E17;
+    private static final int BG_CARD = 0xFF131A27;
+    private static final int BG_INPUT = 0xFF0D1320;
+    private static final int BORDER_SUBTLE = 0x26FFFFFF;
+    private static final int TEXT_MUTED = 0xFF94A3B8;
+
+    private AppCatalog.State catalogState;
+    private String activeCategory = "ENABLED"; // ENABLED, ALL, Video & Streaming, Music & Radio, Web & Utility
+
+
+    private EditText searchInput;
+    private Button[] resBtns = new Button[3];
+    private int selectedResIdx = 0;
+    private CheckBox fillCheck;
+    private CheckBox audioCheck;
+    private CheckBox autoConnectCheck;
+    private CheckBox startLauncherCheck;
+    private CheckBox bgAudioCheck;
+    private TextView statusDot;
+    private TextView statusView;
+    private TextView photoLabel;
+    private WallpaperPicker wallpaper;
+    private TextView updateLabel;
+    private Button updateBtn;
+    private TextView carBtStatusView;
+    private TextView a11yStatusView;
+    private Button standbyBtn;
+    private Button browserBtn;
+    private Button stopBtn;
+    private Button phoneLoginBtn;
+    private LinearLayout themeRow;
+    private LinearLayout catRow;
+    private LinearLayout appsListContainer;
+    private LinearLayout advancedContent;
+    private Button advancedToggleBtn;
+    private boolean advancedExpanded = false;
+    private int pendingAction = 0; // 1 = browser, 2 = mirror, 3 = standby
+
+    private final BroadcastReceiver stateReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (intent == null) return;
+            boolean running = intent.getBooleanExtra(CastService.EXTRA_RUNNING, false);
+            int mode = intent.getIntExtra(CastService.EXTRA_MODE, CastService.MODE_NONE);
+            String msg = intent.getStringExtra(CastService.EXTRA_MESSAGE);
+            updateUi(running, mode, msg == null ? "" : msg);
+        }
+    };
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Window win = getWindow();
+        if (win != null) {
+            win.setStatusBarColor(BG_PAGE);
+            win.setNavigationBarColor(BG_PAGE);
+        }
+
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        selectedResIdx = Math.max(0, Math.min(2, prefs.getInt("res_idx", 0)));
+        catalogState = AppCatalog.load(this);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(BG_PAGE);
+        scroll.setFillViewport(true);
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(18), dp(42), dp(18), dp(28));
+        scroll.addView(root);
+
+        // --- Header ---
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
+        titleCol.addView(makeText("Hackura Launcher", 26, Color.WHITE, true));
+        titleCol.addView(makeText("Precision Car Launcher & Hands-Free Streaming", 13, TEXT_MUTED, false));
+        header.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView verBadge = makeText("v" + versionName(), 12, 0xFFE11D48, true);
+        verBadge.setBackground(makeRounded(0xFF2A0F18, dp(12), 0x66FB7185, 1));
+        verBadge.setPadding(dp(12), dp(5), dp(12), dp(5));
+        header.addView(verBadge);
+        root.addView(header, marginBottom(14));
+
+        // --- Live Status Card ---
+        LinearLayout statusCard = new LinearLayout(this);
+        statusCard.setOrientation(LinearLayout.HORIZONTAL);
+        statusCard.setGravity(Gravity.CENTER_VERTICAL);
+        statusCard.setBackground(makeRounded(BG_CARD, dp(14), BORDER_SUBTLE, 1));
+        statusCard.setPadding(dp(14), dp(12), dp(14), dp(12));
+        statusDot = makeText("\u25CF", 13, 0xFF64748B, true);
+        statusDot.setPadding(0, 0, dp(10), 0);
+        statusView = makeText(CastService.lastStatus, 14, 0xFFE2E8F0, true);
+        statusCard.addView(statusDot);
+        statusCard.addView(statusView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        root.addView(statusCard, marginBottom(16));
+
+        // --- Hero Hands-Free Connection Card ---
+        LinearLayout heroCard = makeCard();
+        heroCard.addView(makeSectionLabel("CAR CONNECTION (HANDS-FREE MODE 1)"), marginBottom(10));
+
+        standbyBtn = makePrimaryBtn("\u25B6   Connect Hands-Free Standby (Precision Launcher)", 0xFF16A34A, 0x6686EFAC, new View.OnClickListener() {
+            @Override public void onClick(View v) { onStartStandby(); }
+        });
+        heroCard.addView(standbyBtn, marginBottom(10));
+
+        browserBtn = makePrimaryBtn("Open Car Browser on vehicle", 0xFF1E3A5F, 0x5560A5FA, new View.OnClickListener() {
+            @Override public void onClick(View v) { onStartBrowser(); }
+        });
+        heroCard.addView(browserBtn, marginBottom(10));
+
+        stopBtn = makePrimaryBtn("\u25A0   Disconnect from vehicle", 0xFFDC2626, 0x66FCA5A5, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+                startService(new Intent(MainActivity.this, CastService.class).setAction(CastService.ACTION_STOP));
+                updateUi(false, CastService.MODE_NONE, "Stopping...");
+            }
+        });
+        heroCard.addView(stopBtn, marginBottom(10));
+
+        autoConnectCheck = new CheckBox(this);
+        autoConnectCheck.setText("Auto-connect Standby when car Bluetooth connects");
+        autoConnectCheck.setTextColor(0xFFE2E8F0);
+        autoConnectCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        autoConnectCheck.setChecked(prefs.getBoolean("auto_connect", true));
+        autoConnectCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean checked) { savePrefs(); }
+        });
+        heroCard.addView(autoConnectCheck, marginBottom(4));
+
+        bgAudioCheck = new CheckBox(this);
+        bgAudioCheck.setText("Keep audio playing when I leave a car app");
+        bgAudioCheck.setTextColor(0xFFE2E8F0);
+        bgAudioCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        bgAudioCheck.setChecked(prefs.getBoolean("bg_audio", true));
+        bgAudioCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean checked) { savePrefs(); }
+        });
+        heroCard.addView(bgAudioCheck, marginBottom(4));
+        heroCard.addView(makeSyncRow(prefs), marginBottom(8));
+
+        startLauncherCheck = new CheckBox(this);
+        startLauncherCheck.setText("Start with Precision Launcher");
+        startLauncherCheck.setTextColor(0xFFE2E8F0);
+        startLauncherCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        startLauncherCheck.setChecked(catalogState.startInLauncher);
+        startLauncherCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+            @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
+                catalogState.startInLauncher = checked;
+                saveAndSyncCatalog();
+            }
+        });
+        heroCard.addView(startLauncherCheck, marginBottom(10));
+
+        LinearLayout btRow = new LinearLayout(this);
+        btRow.setOrientation(LinearLayout.HORIZONTAL);
+        btRow.setGravity(Gravity.CENTER_VERTICAL);
+        carBtStatusView = makeText("", 12, TEXT_MUTED, false);
+        Button linkBtBtn = makeRowBtn("Link Car BT", 0xFF1E293B, 0x5538BDF8, new View.OnClickListener() {
+            @Override public void onClick(View v) { linkCarBluetooth(); }
+        });
+        btRow.addView(carBtStatusView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        btRow.addView(linkBtBtn);
+        heroCard.addView(btRow, marginBottom(10));
+        heroCard.addView(makeRowBtn("\u2699  Settings (Name, Animation & IP)", 0xFF1E293B, BORDER_SUBTLE, v -> connectionSettings()));
+        root.addView(heroCard, marginBottom(16));
+        root.addView(makeUpdateCard(), marginBottom(16));
+
+        // --- Launcher Theme Picker Card (placed right under Connection so themes are immediately visible!) ---
+        LinearLayout themeCard = makeCard();
+        themeCard.addView(makeSectionLabel("LAUNCHER PERSONALIZATION"), marginBottom(10));
+        themeRow = new LinearLayout(this);
+        themeRow.setOrientation(LinearLayout.VERTICAL);
+        themeCard.addView(themeRow, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+        rebuildThemeChips();
+        photoLabel=makeText(CastService.photoStatus,14,TEXT_MUTED,false);
+        wallpaper=new WallpaperPicker(this,photoLabel);
+        themeCard.addView(makeRowBtn("Choose wallpaper",0xFF1E293B,BORDER_SUBTLE,v->wallpaper.choose()),marginBottom(8));
+        themeCard.addView(photoLabel);
+        root.addView(themeCard, marginBottom(16));
+
+        // --- Send Search / URL / Voice Card (WIDE input!) ---
+        LinearLayout remoteCard = makeCard();
+        remoteCard.addView(makeSectionLabel("VOICE & QUICK SEARCH TO CAR"), marginBottom(10));
+
+        searchInput = new EditText(this);
+        searchInput.setHint("Type or dictate a YouTube search, URL, or page text...");
+        searchInput.setHintTextColor(0xFF64748B);
+        searchInput.setTextColor(Color.WHITE);
+        searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+        searchInput.setBackground(makeRounded(BG_INPUT, dp(12), 0x4060A5FA, 2));
+        searchInput.setPadding(dp(14), dp(14), dp(14), dp(14));
+        searchInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        searchInput.setMinLines(2);
+        searchInput.setMaxLines(4);
+        searchInput.setGravity(Gravity.TOP | Gravity.START);
+        remoteCard.addView(searchInput, marginBottom(12));
+
+        LinearLayout actRow = new LinearLayout(this);
+        actRow.setOrientation(LinearLayout.HORIZONTAL);
+        actRow.addView(makeRowBtn("Voice", 0xFF7C3AED, 0x55C4B5FD, new View.OnClickListener() {
+            @Override public void onClick(View v) { startPhoneVoice(REQ_VOICE_SEARCH); }
+        }), rowBtnParams(0, 6));
+        actRow.addView(makeRowBtn("Open / Search", 0xFF2563EB, 0x5593C5FD, new View.OnClickListener() {
+            @Override public void onClick(View v) { sendUrlToCar(searchInput.getText().toString()); }
+        }), rowBtnParams(3, 3));
+        actRow.addView(makeRowBtn("Type in Page", 0xFF0F766E, 0x555EEAD4, new View.OnClickListener() {
+            @Override public void onClick(View v) { typeTextInCarPage(searchInput.getText().toString()); }
+        }), rowBtnParams(6, 0));
+        remoteCard.addView(actRow);
+        root.addView(remoteCard, marginBottom(16));
+
+        // --- Car Launcher Apps Manager Card (Categories + Order + Custom Apps) ---
+        LinearLayout appsCard = makeCard();
+        LinearLayout appsHdr = new LinearLayout(this);
+        appsHdr.setOrientation(LinearLayout.HORIZONTAL);
+        appsHdr.setGravity(Gravity.CENTER_VERTICAL);
+        appsHdr.addView(makeSectionLabel("CAR LAUNCHER APPS & ORDER"), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        Button addAppBtn = makeRowBtn("+ Custom App", 0xFF0EA5E9, 0x667DD3FC, new View.OnClickListener() {
+            @Override public void onClick(View v) { showAddCustomAppDialog(); }
+        });
+        appsHdr.addView(addAppBtn);
+        appsCard.addView(appsHdr, marginBottom(10));
+
+        phoneLoginBtn = makeRowBtn("\uD83D\uDD11  App Accounts · Sign in on Phone", 0xFF1E3A5F, 0x5560A5FA, new View.OnClickListener() {
+            @Override public void onClick(View v) { showPhoneLoginPicker(); }
+        });
+        appsCard.addView(phoneLoginBtn, marginBottom(10));
+        refreshPhoneLoginBtn();
+
+        HorizontalScrollView catScroll = new HorizontalScrollView(this);
+        catScroll.setHorizontalScrollBarEnabled(false);
+        catRow = new LinearLayout(this);
+        catRow.setOrientation(LinearLayout.HORIZONTAL);
+        catScroll.addView(catRow);
+        appsCard.addView(catScroll, marginBottom(12));
+
+        appsListContainer = new LinearLayout(this);
+        appsListContainer.setOrientation(LinearLayout.VERTICAL);
+        appsCard.addView(appsListContainer);
+        rebuildCategoryTabs();
+        rebuildAppsList();
+        root.addView(appsCard, marginBottom(16));
+
+        // --- Collapsible Advanced & Native App Fallback (Mode 2) ---
+        LinearLayout advCard = makeCard();
+        advancedToggleBtn = makeRowBtn("Advanced & Native App Fallback (Mode 2)  \u25BC", 0xFF1A2233, BORDER_SUBTLE, new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                advancedExpanded = !advancedExpanded;
+                advancedContent.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
+                advancedToggleBtn.setText("Advanced & Native App Fallback (Mode 2)  " + (advancedExpanded ? "\u25B2" : "\u25BC"));
+            }
+        });
+        advCard.addView(advancedToggleBtn);
+
+        advancedContent = new LinearLayout(this);
+        advancedContent.setOrientation(LinearLayout.VERTICAL);
+        advancedContent.setPadding(0, dp(14), 0, 0);
+        advancedContent.setVisibility(View.GONE);
+
+        advancedContent.addView(makeText(
+            "Use Mode 2 only for native-only phone apps that do not have a web version. "
+            + "Mode 2 mirrors your phone screen in landscape.",
+            12, TEXT_MUTED, false), marginBottom(10));
+
+        Button mirrorBtn = makePrimaryBtn("Start Landscape Screen Mirror (Mode 2 Fallback)", 0xFF1E3A5F, 0x5560A5FA, new View.OnClickListener() {
+            @Override public void onClick(View v) { onStartMirror(); }
+        });
+        advancedContent.addView(mirrorBtn, marginBottom(10));
+
+        LinearLayout a11yRow = new LinearLayout(this);
+        a11yRow.setOrientation(LinearLayout.HORIZONTAL);
+        a11yRow.setGravity(Gravity.CENTER_VERTICAL);
+        a11yStatusView = makeText("", 12, TEXT_MUTED, false);
+        Button a11yBtn = makeRowBtn("Accessibility", 0xFF1E293B, BORDER_SUBTLE, new View.OnClickListener() {
+            @Override public void onClick(View v) { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
+        });
+        a11yRow.addView(a11yStatusView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        a11yRow.addView(a11yBtn);
+        advancedContent.addView(a11yRow, marginBottom(14));
+
+        advancedContent.addView(makeText("Stream Resolution", 12, TEXT_MUTED, false), marginBottom(6));
+        LinearLayout resRow = new LinearLayout(this);
+        resRow.setOrientation(LinearLayout.HORIZONTAL);
+        String[] resNames = new String[] { "1600\u00D7720", "1920\u00D7720", "1280\u00D7720" };
+        for (int i = 0; i < 3; i++) {
+            final int idx = i;
+            Button rb = new Button(this);
+            rb.setText(resNames[i]);
+            rb.setAllCaps(false);
+            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+            rb.setTypeface(null, Typeface.BOLD);
+            rb.setPadding(dp(8), dp(10), dp(8), dp(10));
+            rb.setMinHeight(0);
+            rb.setMinimumHeight(0);
+            rb.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { selectedResIdx = idx; refreshResButtons(); savePrefs(); }
+            });
+            resBtns[i] = rb;
+            resRow.addView(rb, rowBtnParams(i == 0 ? 0 : 4, i == 2 ? 0 : 4));
+        }
+        refreshResButtons();
+        advancedContent.addView(resRow, marginBottom(10));
+
+        fillCheck = new CheckBox(this);
+        fillCheck.setText("Fill full vehicle screen width");
+        fillCheck.setTextColor(0xFFE2E8F0);
+        fillCheck.setChecked(prefs.getBoolean("fill", true));
+        advancedContent.addView(fillCheck, marginBottom(4));
+
+        audioCheck = new CheckBox(this);
+        audioCheck.setText("Mode 2 Direct PCM Audio (leave OFF over AA/BT)");
+        audioCheck.setTextColor(0xFFCBD5E1);
+        audioCheck.setChecked(prefs.getBoolean("audio", false));
+        advancedContent.addView(audioCheck);
+
+        advCard.addView(advancedContent);
+        root.addView(advCard);
+
+        setContentView(scroll);
+        updateUi(CastService.isRunning, CastService.activeMode, CastService.lastStatus);
+        showSafetyDisclaimerIfNeeded(false);
+        showWhatsNewAfterUpdate();
+    }
+
+    private void showWhatsNewAfterUpdate() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String now = AppUpdater.installed(this), seen = sp.getString("whats_new_seen", "");
+        if (now.equals(seen)) return;
+        sp.edit().putString("whats_new_seen", now).apply();
+        if (!sp.getBoolean("safety_disclaimer_v1_accepted", false)) return; // first install: nothing is "new"
+        String notes = WhatsNew.since(seen.isEmpty() ? "4.6" : seen, now); // versions before 4.7 did not save it
+        if (!notes.isEmpty()) showInfoDialog("What\u2019s new", notes);
+    }
+
+    private void showSafetyDisclaimerIfNeeded(boolean forceShow) {
+        final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!forceShow && sp.getBoolean("safety_disclaimer_v1_accepted", false)) return;
+
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setBackgroundColor(BG_CARD);
+        box.setPadding(dp(20), dp(16), dp(20), dp(12));
+
+        TextView msg = makeText(
+            "Hackura Launcher and its Precision Launcher companion are intended for parked use and passenger entertainment only. "
+            + "Never watch video or interact with distracting screens while driving, and always obey all local traffic laws.\n\n"
+            + "By continuing, you confirm that you are the vehicle owner or authorized operator and accept 100% sole responsibility "
+            + "for how this software is used in your vehicle — including by any family member, friend, or other person who drives it.\n\n"
+            + "This open-source software is provided \"AS IS\" without warranty of any kind. The developers assume zero liability "
+            + "for any accident, injury, ticket, or damage arising from its use.",
+            13, 0xFFE2E8F0, false);
+        msg.setLineSpacing(dp(3), 1f);
+        box.addView(msg, marginBottom(14));
+
+        final CheckBox agreeBox = new CheckBox(this);
+        agreeBox.setText("I understand and accept sole responsibility for myself and any driver of this vehicle (remember my choice).");
+        agreeBox.setTextColor(Color.WHITE);
+        agreeBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        agreeBox.setChecked(forceShow && sp.getBoolean("safety_disclaimer_v1_accepted", false));
+        box.addView(agreeBox);
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+
+        AlertDialog.Builder builder = new AlertDialog.Builder(this)
+            .setTitle("Safety & Responsibility Notice")
+            .setView(sv)
+            .setCancelable(forceShow)
+            .setPositiveButton("I Agree & Continue", null);
+        if (forceShow) {
+            builder.setNegativeButton("Close", null);
+        } else {
+            builder.setNegativeButton("Exit App", (d, w) -> finish());
+        }
+        final AlertDialog dlg = builder.show();
+        final Button okBtn = dlg.getButton(DialogInterface.BUTTON_POSITIVE);
+        okBtn.setEnabled(agreeBox.isChecked());
+        agreeBox.setOnCheckedChangeListener((b, checked) -> okBtn.setEnabled(checked));
+        okBtn.setOnClickListener(v -> {
+            sp.edit()
+                .putBoolean("safety_disclaimer_v1_accepted", true)
+                .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
+                .apply();
+            dlg.dismiss();
+        });
+    }
+
+    private void rebuildThemeChips() {
+        themeRow.removeAllViews();
+        LinearLayout row1 = new LinearLayout(this);
+        row1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout row2 = new LinearLayout(this);
+        row2.setOrientation(LinearLayout.HORIZONTAL);
+
+        for (int i = 0; i < AppCatalog.THEMES.length; i++) {
+            final AppCatalog.ThemeOption th = AppCatalog.THEMES[i];
+            boolean active = th.id.equals(catalogState.themeId);
+            Button b = new Button(this);
+            b.setText((active ? "\u2713 " : "\u25CF ") + th.label);
+            b.setAllCaps(false);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            b.setTypeface(null, Typeface.BOLD);
+            b.setTextColor(active ? Color.WHITE : 0xFFE2E8F0);
+            b.setBackground(makeRounded(active ? th.accent : BG_INPUT, dp(10), th.accent, active ? 2 : 1));
+            b.setPadding(dp(8), dp(11), dp(8), dp(11));
+            b.setMinWidth(0);
+            b.setMinimumWidth(0);
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    catalogState.themeId = th.id;
+                    rebuildThemeChips();
+                    saveAndSyncCatalog();
+                }
+            });
+            LinearLayout targetRow = (i < 3) ? row1 : row2;
+            targetRow.addView(b, rowBtnParams((i == 0 || i == 3) ? 0 : 4, (i == 2 || i == 4) ? 0 : 4));
+        }
+        themeRow.addView(row1, marginBottom(8));
+        themeRow.addView(row2, new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void rebuildCategoryTabs() {
+        catRow.removeAllViews();
+        String[][] tabs = new String[][] {
+            { "ENABLED", "Launcher Order" },
+            { "ALL", "All Apps" },
+            { AppCatalog.CAT_VIDEO, "Video" },
+            { AppCatalog.CAT_MUSIC, "Music" },
+            { AppCatalog.CAT_WEB, "Web" }
+        };
+        for (final String[] tab : tabs) {
+            boolean active = tab[0].equals(activeCategory);
+            Button b = new Button(this);
+            b.setText(tab[1]);
+            b.setAllCaps(false);
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            b.setTypeface(null, Typeface.BOLD);
+            b.setTextColor(active ? Color.WHITE : TEXT_MUTED);
+            b.setBackground(makeRounded(active ? 0xFF2563EB : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, 1));
+            b.setPadding(dp(12), dp(8), dp(12), dp(8));
+            b.setMinHeight(0);
+            b.setMinimumHeight(0);
+            b.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    activeCategory = tab[0];
+                    rebuildCategoryTabs();
+                    rebuildAppsList();
+                }
+            });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(0, 0, dp(6), 0);
+            catRow.addView(b, lp);
+        }
+    }
+
+    private void rebuildAppsList() {
+        appsListContainer.removeAllViews();
+        boolean orderMode = "ENABLED".equals(activeCategory);
+
+        for (int i = 0; i < catalogState.entries.size(); i++) {
+            final int idx = i;
+            final AppCatalog.AppEntry e = catalogState.entries.get(i);
+            if (orderMode && !e.enabled) continue;
+            if (!orderMode && !"ALL".equals(activeCategory) && !activeCategory.equals(e.category)) continue;
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setBackground(makeRounded(BG_INPUT, dp(12), e.enabled ? (0x55000000 | (e.color & 0x00FFFFFF)) : BORDER_SUBTLE, 1));
+            row.setPadding(dp(10), dp(8), dp(10), dp(8));
+
+            AppIconView badge = new AppIconView(this, e.id, e.url, e.icon, e.color);
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(dp(38), dp(38));
+            blp.setMargins(0, 0, dp(10), 0);
+            row.addView(badge, blp);
+
+            LinearLayout info = new LinearLayout(this);
+            info.setOrientation(LinearLayout.VERTICAL);
+            info.addView(makeText(e.name, 14, Color.WHITE, true));
+            boolean signedIn = !AppCatalog.ACTION_ANDROID_AUTO.equals(e.url) && SessionAuth.isSignedIn(this, e.url);
+            if (signedIn) {
+                LinearLayout subRow = new LinearLayout(this);
+                subRow.setOrientation(LinearLayout.HORIZONTAL);
+                subRow.setGravity(Gravity.CENTER_VERTICAL);
+                subRow.addView(makeText(e.subtitle + "  \u2022  ", 11, TEXT_MUTED, false));
+                subRow.addView(makeText("\u2713 Signed in", 11, 0xFF4ADE80, true));
+                info.addView(subRow);
+            } else {
+                info.addView(makeText(e.subtitle + "  \u2022  " + e.category, 11, TEXT_MUTED, false));
+            }
+            row.addView(info, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            if (orderMode) {
+                row.addView(makeMiniBtn("\u25B2", 0xFF1E293B, new View.OnClickListener() {
+                    @Override public void onClick(View v) { moveEnabled(idx, -1); }
+                }));
+                row.addView(makeMiniBtn("\u25BC", 0xFF1E293B, new View.OnClickListener() {
+                    @Override public void onClick(View v) { moveEnabled(idx, 1); }
+                }));
+                if (!AppCatalog.ACTION_ANDROID_AUTO.equals(e.url)) {
+                    row.addView(makeMiniBtn("\u2715", 0xFF7F1D1D, new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            e.enabled = false;
+                            saveAndSyncCatalog();
+                            rebuildAppsList();
+                        }
+                    }));
+                }
+            } else {
+                CheckBox cb = new CheckBox(this);
+                cb.setChecked(e.enabled);
+                cb.setEnabled(!AppCatalog.ACTION_ANDROID_AUTO.equals(e.url));
+                cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
+                    @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
+                        e.enabled = isChecked;
+                        saveAndSyncCatalog();
+                    }
+                });
+                row.addView(cb);
+                if (e.custom) {
+                    row.addView(makeMiniBtn("\u2715", 0xFF7F1D1D, new View.OnClickListener() {
+                        @Override public void onClick(View v) {
+                            catalogState.entries.remove(idx);
+                            saveAndSyncCatalog();
+                            rebuildAppsList();
+                        }
+                    }));
+                }
+            }
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+            rlp.setMargins(0, 0, 0, dp(8));
+            appsListContainer.addView(row, rlp);
+        }
+    }
+
+    private void moveEnabled(int idx, int dir) {
+        int target = idx + dir;
+        while (target >= 0 && target < catalogState.entries.size() && !catalogState.entries.get(target).enabled) {
+            target += dir;
+        }
+        if (target < 0 || target >= catalogState.entries.size()) return;
+        AppCatalog.AppEntry item = catalogState.entries.remove(idx);
+        catalogState.entries.add(target, item);
+        saveAndSyncCatalog();
+        rebuildAppsList();
+    }
+
+    private void refreshPhoneLoginBtn() {
+        if (phoneLoginBtn == null || catalogState == null) return;
+        int signed = SessionAuth.countSignedIn(this, catalogState.entries);
+        if (signed > 0) {
+            phoneLoginBtn.setText("\uD83D\uDD11  App Accounts  (" + signed + " signed in)");
+            phoneLoginBtn.setBackground(makeRounded(0xFF0F2E22, dp(10), 0x6622C55E, 1));
+        } else {
+            phoneLoginBtn.setText("\uD83D\uDD11  App Accounts · Sign in on Phone");
+            phoneLoginBtn.setBackground(makeRounded(0xFF1E3A5F, dp(10), 0x5560A5FA, 1));
+        }
+    }
+
+    private void showPhoneLoginPicker() {
+        final java.util.ArrayList<AppCatalog.AppEntry> webApps = new java.util.ArrayList<AppCatalog.AppEntry>();
+        for (AppCatalog.AppEntry e : catalogState.entries) {
+            if (e.url != null && !e.url.isEmpty() && !AppCatalog.ACTION_ANDROID_AUTO.equals(e.url)) {
+                webApps.add(e);
+            }
+        }
+        if (webApps.isEmpty()) return;
+        String[] labels = new String[webApps.size()];
+        final boolean[] signedFlags = new boolean[webApps.size()];
+        for (int i = 0; i < webApps.size(); i++) {
+            AppCatalog.AppEntry e = webApps.get(i);
+            boolean signed = SessionAuth.isSignedIn(this, e.url);
+            signedFlags[i] = signed;
+            labels[i] = e.name + (signed ? "   \u2014   \u2713 Signed in" : "   \u2014   Sign in");
+        }
+        new AlertDialog.Builder(this)
+            .setTitle("App Accounts (Shared with Car)")
+            .setItems(labels, new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    final AppCatalog.AppEntry picked = webApps.get(which);
+                    if (signedFlags[which]) {
+                        new AlertDialog.Builder(MainActivity.this)
+                            .setTitle(picked.name + "  \u2014  Signed in")
+                            .setMessage("Your " + picked.name + " session is active and shared with the car browser.")
+                            .setPositiveButton("Open / Switch Account", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) { openPhoneLogin(picked); }
+                            })
+                            .setNeutralButton("Sign out", new DialogInterface.OnClickListener() {
+                                @Override public void onClick(DialogInterface d, int w) {
+                                    SessionAuth.clearAppSession(MainActivity.this, picked.url);
+                                    refreshPhoneLoginBtn();
+                                    rebuildAppsList();
+                                    Toast.makeText(MainActivity.this, "Signed out of " + picked.name, Toast.LENGTH_SHORT).show();
+                                }
+                            })
+                            .setNegativeButton("Close", null)
+                            .show();
+                    } else {
+                        openPhoneLogin(picked);
+                    }
+                }
+            })
+            .setNegativeButton("Close", null)
+            .show();
+    }
+
+    private void openPhoneLogin(AppCatalog.AppEntry app) {
+        Intent i = new Intent(MainActivity.this, PhoneLoginActivity.class);
+        i.putExtra(PhoneLoginActivity.EXTRA_TITLE, app.name);
+        i.putExtra(PhoneLoginActivity.EXTRA_URL, app.url);
+        i.putExtra(PhoneLoginActivity.EXTRA_DESKTOP, app.desktop);
+        startActivity(i);
+    }
+
+    private void showAddCustomAppDialog() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(14), dp(20), dp(6));
+
+        final EditText nameEt = new EditText(this);
+        nameEt.setHint("App name (e.g. Jellyfin, Home Assistant)");
+        box.addView(nameEt);
+
+        final EditText urlEt = new EditText(this);
+        urlEt.setHint("URL (e.g. https://jellyfin.example.com)");
+        urlEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        box.addView(urlEt);
+
+        final CheckBox desktopCb = new CheckBox(this);
+        desktopCb.setText("Use Desktop Browser mode (recommended for video web apps)");
+        desktopCb.setChecked(true);
+        box.addView(desktopCb);
+
+        new AlertDialog.Builder(this)
+            .setTitle("Add Custom Car App")
+            .setView(box)
+            .setPositiveButton("Add", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    String name = nameEt.getText().toString().trim();
+                    String url = urlEt.getText().toString().trim();
+                    if (name.isEmpty() || url.isEmpty()) return;
+                    if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
+                    String id = "custom_" + System.currentTimeMillis();
+                    String icon = name.length() >= 2 ? name.substring(0, 2).toUpperCase() : name.toUpperCase();
+                    catalogState.entries.add(new AppCatalog.AppEntry(
+                        id, AppCatalog.CAT_CUSTOM, name, "Custom Web App", url, icon, 0xFF0EA5E9,
+                        desktopCb.isChecked(), true, true));
+                    saveAndSyncCatalog();
+                    activeCategory = "ENABLED";
+                    rebuildCategoryTabs();
+                    rebuildAppsList();
+                }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void saveAndSyncCatalog() {
+        AppCatalog.save(this, catalogState);
+        if (CastService.isRunning) {
+            startService(new Intent(this, CastService.class).setAction(CastService.ACTION_SYNC_CONFIG));
+        }
+    }
+
+    private void linkCarBluetooth() {
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            pendingAction = 4;
+            requestPermissions(new String[] { Manifest.permission.BLUETOOTH_CONNECT }, REQ_PERMISSIONS);
+            return;
+        }
+        showPairedBluetoothPicker();
+    }
+
+    private void showPairedBluetoothPicker() {
+        try {
+            BluetoothAdapter adapter = null;
+            BluetoothManager bm = (BluetoothManager) getSystemService(Context.BLUETOOTH_SERVICE);
+            if (bm != null) adapter = bm.getAdapter();
+            if (adapter == null) adapter = BluetoothAdapter.getDefaultAdapter();
+            if (adapter == null) {
+                showInfoDialog("Bluetooth Unavailable", "This device does not expose a Bluetooth adapter.");
+                return;
+            }
+            if (!adapter.isEnabled()) {
+                showInfoDialog("Turn On Bluetooth", "Enable Bluetooth on your phone first, then tap Link Car BT again.");
+                return;
+            }
+            java.util.Set<BluetoothDevice> bonded;
+            try {
+                bonded = adapter.getBondedDevices();
+            } catch (SecurityException e) {
+                showNearbyPermissionDialog();
+                return;
+            }
+            if (bonded == null || bonded.isEmpty()) {
+                showInfoDialog("No Paired Devices Found",
+                    "Pair your phone with Acura HandsFreeLink in Android Bluetooth settings first, then come back and tap Link Car BT.");
+                return;
+            }
+            final java.util.ArrayList<BluetoothDevice> devs = new java.util.ArrayList<BluetoothDevice>(bonded);
+            final java.util.Map<String,String> active = new java.util.HashMap<>();
+            android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+            if (audio != null) for (android.media.AudioDeviceInfo output : audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                int type = output.getType();
+                if (type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                        || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET
+                        || type == android.media.AudioDeviceInfo.TYPE_BLE_SPEAKER)
+                    active.put(output.getAddress(), String.valueOf(output.getProductName()));
+            }
+            final BluetoothAdapter radio = adapter;
+            final android.os.Handler main = new android.os.Handler(getMainLooper());
+            class Profiles implements android.bluetooth.BluetoothProfile.ServiceListener, Runnable {
+                int pending = 2;
+                boolean shown;
+                public void onServiceDisconnected(int profile) { }
+                public void onServiceConnected(int profile, android.bluetooth.BluetoothProfile proxy) {
+                    try {
+                        if (!shown) for (BluetoothDevice device : proxy.getConnectedDevices())
+                            active.putIfAbsent(device.getAddress(), safeBtName(device));
+                    } catch (SecurityException ignored) {
+                    } finally {
+                        radio.closeProfileProxy(profile, proxy);
+                        if (--pending == 0) run();
+                    }
+                }
+                public void run() {
+                    if (shown || isFinishing() || isDestroyed()) return;
+                    shown = true;
+                    main.removeCallbacks(this);
+                    try { showDevices(devs, active); }
+                    catch (SecurityException denied) { showInfoDialog("Bluetooth", "Allow Nearby devices and try again."); }
+                }
+            }
+            Profiles profiles = new Profiles();
+            main.postDelayed(profiles, 1200);
+            for (int profile : new int[] { android.bluetooth.BluetoothProfile.HEADSET, android.bluetooth.BluetoothProfile.A2DP })
+                if (!radio.getProfileProxy(getApplicationContext(), profiles, profile) && --profiles.pending == 0) profiles.run();
+        } catch (Exception t) {
+            showInfoDialog("Link Car BT Error", t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private void showDevices(java.util.ArrayList<BluetoothDevice> devs, java.util.Map<String,String> active) {
+        java.util.Collections.sort(devs, java.util.Comparator
+            .comparingInt((BluetoothDevice d) -> (active.containsKey(d.getAddress()) ? 0 : 10) + btPriority(d))
+            .thenComparing(this::safeBtName, String.CASE_INSENSITIVE_ORDER));
+        String[] names = new String[devs.size()];
+        String[] labels = new String[devs.size()];
+        for (int i = 0; i < devs.size(); i++) {
+            BluetoothDevice device = devs.get(i);
+            String address = device.getAddress();
+            String name = safeBtName(device);
+            if (name.equals("Bluetooth Device") && active.containsKey(address)) name = active.get(address);
+            names[i] = name;
+            labels[i] = name + "\n" + (active.containsKey(address) ? "Connected" : "Paired")
+                + "  ·  " + address.substring(Math.max(0, address.length()-5));
+        }
+        new AlertDialog.Builder(this).setTitle("Link car Bluetooth")
+            .setItems(labels, (dialog, i) -> {
+                String address = devs.get(i).getAddress();
+                saveCarBluetoothAndObserve(names[i], address);
+                if (active.containsKey(address) && !CastService.isRunning)
+                    launchService(CastService.ACTION_START_STANDBY, "");
+            })
+            .setNegativeButton("Cancel", null).show();
+    }
+
+    private String safeBtName(BluetoothDevice d) {
+        try {
+            if (Build.VERSION.SDK_INT >= 30 && d != null) {
+                String alias = d.getAlias();
+                if (alias != null && !alias.trim().isEmpty() && !BluetoothAdapter.checkBluetoothAddress(alias)) return alias.trim();
+            }
+            String name = d == null ? null : d.getName();
+            if (name != null && !name.trim().isEmpty() && !BluetoothAdapter.checkBluetoothAddress(name.trim())) return name.trim();
+        } catch (SecurityException ignored) { }
+        return "Bluetooth Device";
+    }
+
+    private int btPriority(BluetoothDevice d) {
+        String n = safeBtName(d).toLowerCase();
+        if (n.contains("smartbox") || n.contains("openbox") || n.contains("handsfree") || n.contains("acura") || n.contains("honda") || n.contains("rdx") || n.contains("tlx")) return 0;
+        if (n.contains("car") || n.contains("auto") || n.contains("audio")) return 1;
+        return 2;
+    }
+
+    private void showInfoDialog(String title, String message) {
+        new AlertDialog.Builder(this)
+            .setTitle(title)
+            .setMessage(message)
+            .setPositiveButton("OK", null)
+            .show();
+    }
+
+    private void showNearbyPermissionDialog() {
+        new AlertDialog.Builder(this)
+            .setTitle("Nearby Devices Permission Needed")
+            .setMessage("Allow 'Nearby devices' permission in App Settings so Hackura Launcher can show your paired car Bluetooth name (e.g. HandsFreeLink).")
+            .setPositiveButton("Open App Settings", new DialogInterface.OnClickListener() {
+                @Override public void onClick(DialogInterface dialog, int which) {
+                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        Uri.fromParts("package", getPackageName(), null));
+                    try { startActivity(i); } catch (Exception ignored) { }
+                }
+            })
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void saveCarBluetoothAndObserve(final String name, final String addr) {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putString("car_bt_addr", addr)
+            .putString("car_bt_name", name)
+            .putBoolean("auto_connect", true)
+            .apply();
+        autoConnectCheck.setChecked(true);
+        updateUi(CastService.isRunning, CastService.activeMode, "Linked Car Bluetooth: " + name);
+        Toast.makeText(this, "Linked Car BT: " + name, Toast.LENGTH_LONG).show();
+
+        // Optional Android 12+ CompanionDevice association filtered strictly to this MAC for background wake
+        if (Build.VERSION.SDK_INT >= 26 && addr != null && !addr.isEmpty()) {
+            try {
+                CompanionDeviceManager cdm = (CompanionDeviceManager) getSystemService(Context.COMPANION_DEVICE_SERVICE);
+                if (cdm != null) {
+                    BluetoothDeviceFilter filter = new BluetoothDeviceFilter.Builder().setAddress(addr).build();
+                    AssociationRequest req = new AssociationRequest.Builder().addDeviceFilter(filter).setSingleDevice(true).build();
+                    cdm.associate(req, new CompanionDeviceManager.Callback() {
+                        @Override public void onDeviceFound(IntentSender chooserLauncher) {
+                            try { startIntentSenderForResult(chooserLauncher, REQ_COMPANION_BT, null, 0, 0, 0); } catch (Throwable ignored) { }
+                        }
+                        @Override public void onFailure(CharSequence error) { }
+                    }, new Handler(Looper.getMainLooper()));
+                }
+            } catch (Throwable ignored) { }
+        }
+    }
+
+    private void refreshResButtons() {
+        for (int i = 0; i < resBtns.length; i++) {
+            boolean active = (i == selectedResIdx);
+            resBtns[i].setTextColor(active ? Color.WHITE : TEXT_MUTED);
+            resBtns[i].setBackground(makeRounded(
+                active ? 0xFF1D4ED8 : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, active ? 2 : 1));
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        AppUpdater.listener = this::paintUpdate;
+        paintUpdate();
+        AppUpdater.checkOncePerDay(this);
+        IntentFilter f = new IntentFilter(CastService.ACTION_STATE);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(stateReceiver, f, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(stateReceiver, f);
+        refreshPhoneLoginBtn();
+        rebuildAppsList();
+        updateUi(CastService.isRunning, CastService.activeMode, CastService.lastStatus);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        AppUpdater.listener = null;
+        try { unregisterReceiver(stateReceiver); } catch (Exception ignored) { }
+    }
+
+    private void sendUrlToCar(String q) {
+        if (q == null || q.trim().isEmpty()) return;
+        if (CastService.isRunning && (CastService.activeMode == CastService.MODE_BROWSER || CastService.activeMode == CastService.MODE_STANDBY)) {
+            startService(new Intent(this, CastService.class)
+                .setAction(CastService.ACTION_NAVIGATE)
+                .putExtra(CastService.EXTRA_URL, q.trim()));
+        } else {
+            searchInput.setText(q.trim());
+            onStartBrowser();
+        }
+    }
+
+    private void typeTextInCarPage(String q) {
+        if (q == null || q.trim().isEmpty()) {
+            startPhoneVoice(REQ_VOICE_TYPE);
+            return;
+        }
+        if (CastService.isRunning && CastService.activeMode == CastService.MODE_BROWSER) {
+            startService(new Intent(this, CastService.class)
+                .setAction(CastService.ACTION_TYPE_IN_PAGE)
+                .putExtra(CastService.EXTRA_URL, q.trim()));
+        }
+    }
+
+    private void startPhoneVoice(int reqCode) {
+        Intent i = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        i.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        i.putExtra(RecognizerIntent.EXTRA_PROMPT, reqCode == REQ_VOICE_TYPE
+            ? "Speak text to type on car screen"
+            : "Speak YouTube search or website");
+        try {
+            startActivityForResult(i, reqCode);
+        } catch (Exception e) {
+            updateUi(CastService.isRunning, CastService.activeMode, "Voice recognizer unavailable: " + e.getMessage());
+        }
+    }
+
+    private void onStartStandby() {
+        savePrefs();
+        pendingAction = 3;
+        if (requestStandardPermissionsIfNeeded()) return;
+        launchService(CastService.ACTION_START_STANDBY, "");
+    }
+
+    private void onStartBrowser() {
+        savePrefs();
+        pendingAction = 1;
+        if (requestStandardPermissionsIfNeeded()) return;
+        launchService(CastService.ACTION_START_BROWSER, searchInput.getText().toString().trim());
+    }
+
+    private boolean requestStandardPermissionsIfNeeded() {
+        java.util.ArrayList<String> needed = new java.util.ArrayList<String>();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.BLUETOOTH_CONNECT);
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), REQ_PERMISSIONS);
+            return true;
+        }
+        return false;
+    }
+
+    private void launchService(String action, String url) {
+        try {
+            int[] wh = selectedResolution();
+            Intent svc = new Intent(this, CastService.class);
+            svc.setAction(action);
+            svc.putExtra(CastService.EXTRA_HOST, receiverHost());
+            svc.putExtra(CastService.EXTRA_PORT, parsedPort());
+            svc.putExtra(CastService.EXTRA_WIDTH, wh[0]);
+            svc.putExtra(CastService.EXTRA_HEIGHT, wh[1]);
+            svc.putExtra(CastService.EXTRA_FILL, fillCheck.isChecked());
+            svc.putExtra(CastService.EXTRA_URL, url);
+            startForegroundService(svc);
+            updateUi(true, CastService.ACTION_START_STANDBY.equals(action) ? CastService.MODE_STANDBY : CastService.MODE_BROWSER, "Connecting...");
+        } catch (Throwable t) {
+            updateUi(false, CastService.MODE_NONE, "Error: " + t.getClass().getSimpleName() + ": " + t.getMessage());
+            showInfoDialog("Could Not Start Service", t.getClass().getSimpleName() + ": " + t.getMessage());
+        }
+    }
+
+    private void onStartMirror() {
+        savePrefs();
+        pendingAction = 2;
+        setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
+        java.util.ArrayList<String> needed = new java.util.ArrayList<String>();
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.POST_NOTIFICATIONS);
+        }
+        if (audioCheck.isChecked() && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            needed.add(Manifest.permission.RECORD_AUDIO);
+        }
+        if (!needed.isEmpty()) {
+            requestPermissions(needed.toArray(new String[0]), REQ_PERMISSIONS);
+            return;
+        }
+        requestProjection();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQ_PERMISSIONS) {
+            int act = pendingAction;
+            pendingAction = 0;
+            if (act == 3) launchService(CastService.ACTION_START_STANDBY, "");
+            else if (act == 1) launchService(CastService.ACTION_START_BROWSER, searchInput.getText().toString().trim());
+            else if (act == 2) requestProjection();
+            else if (act == 4) {
+                if (Build.VERSION.SDK_INT < 31 || checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) == PackageManager.PERMISSION_GRANTED) {
+                    showPairedBluetoothPicker();
+                } else {
+                    showNearbyPermissionDialog();
+                }
+            }
+        }
+    }
+
+    private void requestProjection() {
+        MediaProjectionManager mpm = (MediaProjectionManager) getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+        startActivityForResult(mpm.createScreenCaptureIntent(), REQ_MEDIA_PROJECTION);
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if(requestCode==WallpaperPicker.REQUEST) {
+            if(resultCode==RESULT_OK && data!=null && data.getData()!=null) wallpaper.prepare(data.getData());
+            return;
+        }
+        if (requestCode == REQ_COMPANION_BT && resultCode == RESULT_OK && data != null) {
+            BluetoothDevice dev = data.getParcelableExtra(CompanionDeviceManager.EXTRA_DEVICE);
+            if (dev != null) {
+                SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+                String addr = sp.getString("car_bt_addr", "");
+                String name = sp.getString("car_bt_name", "Car Bluetooth");
+                try { if (dev.getAddress() != null && !dev.getAddress().isEmpty()) addr = dev.getAddress(); } catch (SecurityException ignored) { }
+                if (!"Bluetooth Device".equals(safeBtName(dev))) name = safeBtName(dev);
+                sp.edit()
+                    .putString("car_bt_addr", addr)
+                    .putString("car_bt_name", name)
+                    .putBoolean("auto_connect", true)
+                    .apply();
+                if (Build.VERSION.SDK_INT >= 31 && !addr.isEmpty()) {
+                    try {
+                        CompanionDeviceManager cdm = (CompanionDeviceManager) getSystemService(Context.COMPANION_DEVICE_SERVICE);
+                        if (cdm != null) cdm.startObservingDevicePresence(addr);
+                    } catch (Exception ignored) { }
+                }
+                autoConnectCheck.setChecked(true);
+                updateUi(CastService.isRunning, CastService.activeMode, "Linked hands-free Bluetooth: " + name);
+            }
+            return;
+        }
+        if (requestCode == REQ_VOICE_SEARCH || requestCode == REQ_VOICE_TYPE) {
+            if (resultCode == RESULT_OK && data != null) {
+                java.util.ArrayList<String> res = data.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS);
+                if (res != null && !res.isEmpty()) {
+                    String spoken = res.get(0).trim();
+                    searchInput.setText(spoken);
+                    if (requestCode == REQ_VOICE_TYPE) typeTextInCarPage(spoken);
+                    else sendUrlToCar(spoken);
+                }
+            }
+            return;
+        }
+        if (requestCode != REQ_MEDIA_PROJECTION) return;
+        if (resultCode != RESULT_OK || data == null) {
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            updateUi(false, CastService.MODE_NONE, "Screen capture permission denied");
+            return;
+        }
+        int[] wh = selectedResolution();
+        Intent svc = new Intent(this, CastService.class);
+        svc.setAction(CastService.ACTION_START_MIRROR);
+        svc.putExtra(CastService.EXTRA_RESULT_CODE, resultCode);
+        svc.putExtra(CastService.EXTRA_RESULT_DATA, data);
+        svc.putExtra(CastService.EXTRA_HOST, receiverHost());
+        svc.putExtra(CastService.EXTRA_PORT, parsedPort());
+        svc.putExtra(CastService.EXTRA_WIDTH, wh[0]);
+        svc.putExtra(CastService.EXTRA_HEIGHT, wh[1]);
+        svc.putExtra(CastService.EXTRA_AUDIO, audioCheck.isChecked());
+        svc.putExtra(CastService.EXTRA_FILL, fillCheck.isChecked());
+        startForegroundService(svc);
+        updateUi(true, CastService.MODE_MIRROR, "Starting Screen Mirror...");
+    }
+
+    private int[] selectedResolution() {
+        if (selectedResIdx == 1) return new int[] { 1920, 720 };
+        if (selectedResIdx == 2) return new int[] { 1280, 720 };
+        return new int[] { 1600, 720 };
+    }
+
+    private String receiverHost() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getString("host", "192.168.49.1");
+    }
+
+    private int parsedPort() {
+        return getSharedPreferences(PREFS, MODE_PRIVATE).getInt("port", 5299);
+    }
+
+    private java.util.Set<String> phoneWifiAddresses() {
+        java.util.Set<String> addresses = new java.util.LinkedHashSet<>();
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm != null) {
+            for (android.net.Network network : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                android.net.LinkProperties link = cm.getLinkProperties(network);
+                if (caps == null || link == null || !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue;
+                for (android.net.LinkAddress addr : link.getLinkAddresses())
+                    if (addr.getAddress() instanceof java.net.Inet4Address) addresses.add(addr.getAddress().getHostAddress());
+            }
+        }
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ifaces = java.net.NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                java.net.NetworkInterface ni = ifaces.nextElement();
+                String n = ni.getName();
+                if (!(n.startsWith("wlan") || n.startsWith("p2p") || n.startsWith("swlan") || n.startsWith("ap"))
+                        || !ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    if (ia.getAddress() instanceof java.net.Inet4Address) addresses.add(ia.getAddress().getHostAddress());
+                }
+            }
+        } catch (Exception ignored) { }
+        return addresses;
+    }
+
+    private void connectionSettings() {
+        LinearLayout panel = makeCard();
+
+        // --- Section 1: Launcher Experience (Name & Entrance Animation) ---
+        panel.addView(makeText("Your name", 16, Color.WHITE, true), marginBottom(6));
+        panel.addView(makeText("Shown in the car greeting while this phone is connected. Leave blank to hide it.", 13, TEXT_MUTED, false), marginBottom(10));
+        final EditText nameInput = makeCompactInput(catalogState.driverNames[0], InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
+        nameInput.setHint("Your name");
+        nameInput.setHintTextColor(0xFF64748B);
+        nameInput.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(18) });
+        panel.addView(nameInput, marginBottom(16));
+
+        panel.addView(makeText("Welcome animation", 15, Color.WHITE, true), marginBottom(6));
+        panel.addView(makeText("Your car and your name, once, right after the car starts. Precision lasts 3 seconds, Sport 5. Any touch or button skips it.", 13, TEXT_MUTED, false), marginBottom(8));
+        final int[] pickedWelcome = new int[] { catalogState.welcomeAnim };
+        final Button[] welcomeBtns = new Button[AppCatalog.WELCOME_LABELS.length];
+        LinearLayout welcomeRow = new LinearLayout(this);
+        final Runnable paintWelcomeBtns = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < welcomeBtns.length; i++) {
+                    boolean active = (i == pickedWelcome[0]);
+                    welcomeBtns[i].setTextColor(active ? Color.WHITE : TEXT_MUTED);
+                    welcomeBtns[i].setBackground(makeRounded(
+                        active ? 0xFF1D4ED8 : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, active ? 2 : 1));
+                }
+            }
+        };
+        for (int i = 0; i < welcomeBtns.length; i++) {
+            final int idx = i;
+            Button b = makeRowBtn(AppCatalog.WELCOME_LABELS[i], BG_INPUT, BORDER_SUBTLE, v -> { pickedWelcome[0] = idx; paintWelcomeBtns.run(); });
+            b.setPadding(dp(8), dp(10), dp(8), dp(10));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            welcomeBtns[i] = b;
+            welcomeRow.addView(b, rowBtnParams(i == 0 ? 0 : 3, i == 2 ? 0 : 3));
+        }
+        paintWelcomeBtns.run();
+        panel.addView(welcomeRow, marginBottom(16));
+        final String[] pickedCar = new String[] { WelcomeCars.find(this, catalogState.welcomeCar) == null ? "" : catalogState.welcomeCar };
+        final java.util.List<WelcomeCars.Car> cars = WelcomeCars.list(this);
+        if (!cars.isEmpty()) {
+            android.widget.RadioGroup carGroup = new android.widget.RadioGroup(this);
+            for (int i = -1; i < cars.size(); i++) {
+                final String id = i < 0 ? "" : cars.get(i).id;
+                android.widget.RadioButton one = new android.widget.RadioButton(this);
+                one.setId(View.generateViewId());
+                one.setText(i < 0 ? "Acura RDX" : cars.get(i).name);
+                one.setTextColor(0xFFE2E8F0);
+                carGroup.addView(one);
+                if (id.equals(pickedCar[0])) carGroup.check(one.getId());
+                one.setOnClickListener(v -> pickedCar[0] = id);
+            }
+            panel.addView(carGroup, marginBottom(4));
+            panel.addView(makeText("Other cars need vehicle version mirror" + WelcomeCars.MIN_VEHICLE + " or newer. They are sent once and show on the next start.", 12, TEXT_MUTED, false), marginBottom(16));
+        }
+
+        panel.addView(makeText("Launcher entrance animation", 15, Color.WHITE, true), marginBottom(6));
+        panel.addView(makeText("Played on the car screen when Hackura Launcher opens.", 13, TEXT_MUTED, false), marginBottom(8));
+        final int[] pickedAnim = new int[] { Math.max(0, Math.min(AppCatalog.ENTRANCE_LABELS.length - 1, catalogState.entranceAnim)) };
+        final Button[] animBtns = new Button[AppCatalog.ENTRANCE_LABELS.length];
+        LinearLayout animRow1 = new LinearLayout(this);
+        animRow1.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout animRow2 = new LinearLayout(this);
+        animRow2.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < AppCatalog.ENTRANCE_LABELS.length; i++) {
+            Button b = makeRowBtn(AppCatalog.ENTRANCE_LABELS[i], BG_INPUT, BORDER_SUBTLE, null);
+            b.setPadding(dp(8), dp(10), dp(8), dp(10));
+            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            animBtns[i] = b;
+            LinearLayout targetRow = (i < 3) ? animRow1 : animRow2;
+            int col = i % 3;
+            targetRow.addView(b, rowBtnParams(col == 0 ? 0 : 3, col == 2 ? 0 : 3));
+        }
+        final Runnable paintAnimBtns = new Runnable() {
+            @Override public void run() {
+                for (int i = 0; i < animBtns.length; i++) {
+                    boolean active = (i == pickedAnim[0]);
+                    animBtns[i].setTextColor(active ? Color.WHITE : TEXT_MUTED);
+                    animBtns[i].setBackground(makeRounded(
+                        active ? 0xFF1D4ED8 : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, active ? 2 : 1));
+                }
+            }
+        };
+        for (int i = 0; i < animBtns.length; i++) {
+            final int idx = i;
+            animBtns[i].setOnClickListener(v -> { pickedAnim[0] = idx; paintAnimBtns.run(); });
+        }
+        paintAnimBtns.run();
+        panel.addView(animRow1, marginBottom(6));
+        panel.addView(animRow2, marginBottom(16));
+
+        View sep = new View(this);
+        sep.setBackgroundColor(BORDER_SUBTLE);
+        panel.addView(sep, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+        panel.addView(new View(this), new LinearLayout.LayoutParams(1, dp(14)));
+
+        // --- Section 2: Vehicle Receiver Connection ---
+        panel.addView(makeText("Vehicle receiver · All modes", 16, Color.WHITE, true), marginBottom(8));
+        panel.addView(makeText("Use the car IP from Cockpit Menu. The phone and vehicle need a shared network. IP changes apply on next connection.", 13, TEXT_MUTED, false), marginBottom(12));
+        java.util.Set<String> local = phoneWifiAddresses();
+        panel.addView(makeText(local.isEmpty() ? "No phone Wi-Fi IPv4 detected"
+            : "Phone Wi-Fi · " + android.text.TextUtils.join(", ", local), 13, TEXT_MUTED, false), marginBottom(10));
+        panel.addView(makeText("Receiver IPv4", 13, TEXT_MUTED, false));
+        EditText host = makeCompactInput(receiverHost(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        panel.addView(host, marginBottom(10));
+        panel.addView(makeText("TCP port", 13, TEXT_MUTED, false));
+        EditText port = makeCompactInput(String.valueOf(parsedPort()), InputType.TYPE_CLASS_NUMBER);
+        panel.addView(port, marginBottom(12));
+        Button find = makeRowBtn("Find vehicle on Wi-Fi", 0xFF1E293B, BORDER_SUBTLE, null);
+        panel.addView(find, marginBottom(10));
+        panel.addView(makeRowBtn("Safety & Liability Notice", 0xFF1A2233, BORDER_SUBTLE, v -> showSafetyDisclaimerIfNeeded(true)));
+        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
+        scroll.addView(panel);
+        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Hackura Launcher Settings")
+            .setView(scroll).setNegativeButton("Cancel", null).setNeutralButton("Defaults", null)
+            .setPositiveButton("Save", null).show();
+        dialog.getButton(-3).setOnClickListener(v -> {
+            host.setText("192.168.49.1");
+            port.setText("5299");
+            pickedAnim[0] = 2;
+            paintAnimBtns.run();
+            pickedWelcome[0] = 1;
+            paintWelcomeBtns.run();
+            nameInput.setText("");
+        });
+        find.setOnClickListener(v -> {
+            find.setEnabled(false);
+            find.setText("Searching\u2026");
+            new Thread(() -> {
+                String result;
+                try { result = discoverReceiver(); } catch (RuntimeException unavailable) { result = null; }
+                final String ip = result;
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing() || isDestroyed()) return;
+                    find.setEnabled(true);
+                    find.setText(ip == null ? "No vehicle found · Retry" : "Found vehicle · Verify IP and save");
+                    if (ip != null) { host.setText(ip); port.setText("5299"); }
+                });
+            }, "Hackura-discovery").start();
+        });
+        dialog.getButton(-1).setOnClickListener(v -> {
+            String ip = host.getText().toString().trim().replace(',', '.');
+            if (phoneWifiAddresses().contains(ip)) {
+                host.setError("This is your phone. Use the IP shown in the vehicle Cockpit Menu."); return;
+            }
+            if (!validReceiver(ip)) {
+                host.setError("Enter a valid receiver IPv4 address"); return;
+            }
+            int n;
+            try { n = Integer.parseInt(port.getText().toString()); } catch (NumberFormatException e) { n = 0; }
+            if (n < 1 || n > 65535) { port.setError("Enter 1–65535"); return; }
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", ip).putInt("port", n).apply();
+            catalogState.driverNames[0] = nameInput.getText().toString().trim();
+            catalogState.driverNames[1] = catalogState.driverNames[2] = ""; // one phone, one driver
+            catalogState.entranceAnim = pickedAnim[0];
+            catalogState.welcomeAnim = pickedWelcome[0];
+            catalogState.welcomeCar = pickedCar[0];
+            saveAndSyncCatalog();
+            dialog.dismiss();
+            Toast.makeText(this, "Settings saved & synced", Toast.LENGTH_SHORT).show();
+        });
+    }
+
+    private static boolean validReceiver(String ip) {
+        String[] parts = ip.split("[.]", -1);
+        if (parts.length != 4) return false;
+        for (String part : parts) {
+            if (!part.matches("0|[1-9][0-9]{0,2}") || Integer.parseInt(part) > 255) return false;
+        }
+        int first = Integer.parseInt(parts[0]);
+        return first > 0 && first != 127 && first < 224;
+    }
+
+    private static boolean receiverReply(String data,int port) {
+        String[] parts=data.split("[|]",-1);
+        return port==5298 && parts.length==4 && "HKMR_HERE".equals(parts[0])
+                && validReceiver(parts[1]) && "5299".equals(parts[2])
+                && parts[3].matches("[a-zA-Z0-9 _.-]{1,48}");
+    }
+
+    private String discoverReceiver() {
+        byte[] query;
+        try { query = "HKMR_DISCOVER|2".getBytes("UTF-8"); } catch (Exception e) { return null; }
+        // 1. Probe all Android-managed Wi-Fi networks (limited broadcast + directed subnet broadcast)
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm != null) {
+            for (android.net.Network network : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                if (caps == null || !caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                        || caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) continue;
+                try (java.net.DatagramSocket socket = new java.net.DatagramSocket()) {
+                    network.bindSocket(socket);
+                    socket.setBroadcast(true);
+                    socket.setSoTimeout(1200);
+                    socket.send(new java.net.DatagramPacket(query, query.length,
+                        java.net.InetAddress.getByName("255.255.255.255"), 5298));
+                    android.net.LinkProperties lp = cm.getLinkProperties(network);
+                    if (lp != null) {
+                        for (android.net.LinkAddress la : lp.getLinkAddresses()) {
+                            java.net.InetAddress bcast = broadcastFor(la.getAddress(), la.getPrefixLength());
+                            if (bcast != null) {
+                                try { socket.send(new java.net.DatagramPacket(query, query.length, bcast, 5298)); }
+                                catch (Exception ignored) { }
+                            }
+                        }
+                    }
+                    java.net.DatagramPacket reply = new java.net.DatagramPacket(new byte[256], 256);
+                    socket.receive(reply);
+                    String data = new String(reply.getData(), 0, reply.getLength(), "UTF-8");
+                    if (receiverReply(data, reply.getPort()) && reply.getAddress() instanceof java.net.Inet4Address)
+                        return reply.getAddress().getHostAddress();
+                } catch (Exception ignored) { }
+            }
+        }
+        // 2. Fallback: probe Wi-Fi Direct (p2p*) & Phone Hotspot (swlan*/ap*) interfaces directly
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> ifaces = java.net.NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                java.net.NetworkInterface ni = ifaces.nextElement();
+                String n = ni.getName();
+                if (!(n.startsWith("wlan") || n.startsWith("p2p") || n.startsWith("swlan") || n.startsWith("ap"))
+                        || !ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    if (!(ia.getAddress() instanceof java.net.Inet4Address)) continue;
+                    try (java.net.DatagramSocket socket = new java.net.DatagramSocket(new java.net.InetSocketAddress(ia.getAddress(), 0))) {
+                        socket.setBroadcast(true);
+                        socket.setSoTimeout(900);
+                        java.net.InetAddress bcast = ia.getBroadcast();
+                        if (bcast != null) {
+                            socket.send(new java.net.DatagramPacket(query, query.length, bcast, 5298));
+                        }
+                        if (ia.getAddress().getHostAddress().startsWith("192.168.49.")) {
+                            socket.send(new java.net.DatagramPacket(query, query.length,
+                                java.net.InetAddress.getByName("192.168.49.1"), 5298));
+                        }
+                        java.net.DatagramPacket reply = new java.net.DatagramPacket(new byte[256], 256);
+                        socket.receive(reply);
+                        String data = new String(reply.getData(), 0, reply.getLength(), "UTF-8");
+                        if (receiverReply(data, reply.getPort()) && reply.getAddress() instanceof java.net.Inet4Address)
+                            return reply.getAddress().getHostAddress();
+                    } catch (Exception ignored) { }
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    private static java.net.InetAddress broadcastFor(java.net.InetAddress addr, int prefixLen) {
+        if (!(addr instanceof java.net.Inet4Address) || prefixLen < 8 || prefixLen > 30) return null;
+        try {
+            byte[] ip = addr.getAddress();
+            int mask = 0xffffffff << (32 - prefixLen);
+            int ipInt = ((ip[0] & 0xff) << 24) | ((ip[1] & 0xff) << 16) | ((ip[2] & 0xff) << 8) | (ip[3] & 0xff);
+            int bcast = (ipInt & mask) | (~mask);
+            return java.net.InetAddress.getByAddress(new byte[] {
+                (byte) ((bcast >>> 24) & 0xff), (byte) ((bcast >>> 16) & 0xff),
+                (byte) ((bcast >>> 8) & 0xff), (byte) (bcast & 0xff)
+            });
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private String versionName() {
+        try { return getPackageManager().getPackageInfo(getPackageName(), 0).versionName; } catch (Exception e) { return "?"; }
+    }
+
+    /** Delays the picture until it matches the car's sound. Applies while a video plays, without restarting it. */
+    /** This app updates itself from GitHub; the vehicle app still needs the laptop. */
+    private View makeUpdateCard() {
+        LinearLayout card = makeCard();
+        card.addView(makeSectionLabel("UPDATES"), marginBottom(10));
+        updateLabel = makeText("", 13, 0xFFCBD5E1, false);
+        card.addView(updateLabel, marginBottom(10));
+        updateBtn = makeRowBtn("Check for updates", 0xFF1E293B, BORDER_SUBTLE, v -> {
+            if (AppUpdater.available != null) AppUpdater.install(this); else AppUpdater.check(this, true);
+        });
+        card.addView(updateBtn, marginBottom(8));
+        card.addView(makeRowBtn("What\u2019s new", 0xFF1E293B, BORDER_SUBTLE, v -> showInfoDialog("What\u2019s new", WhatsNew.since("0", AppUpdater.installed(this)))));
+        paintUpdate();
+        return card;
+    }
+
+    private void paintUpdate() {
+        if (updateLabel == null || isDestroyed()) return;
+        int car = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("car_version", 0);
+        String text = "Phone app " + AppUpdater.installed(this) + "  \u00B7  Vehicle " + (car == 0 ? "version not reported yet" : "mirror" + car);
+        updateLabel.setText(AppUpdater.status.isEmpty() ? text : text + "\n" + AppUpdater.status);
+        updateBtn.setEnabled(!AppUpdater.busy);
+        updateBtn.setText(AppUpdater.available != null ? "Update to " + AppUpdater.available.version : "Check for updates");
+    }
+
+    private View makeSyncRow(final SharedPreferences prefs) {
+        final int step = 20;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        final TextView label = makeText("", 13, 0xFFE2E8F0, false);
+        final android.widget.SeekBar bar = new android.widget.SeekBar(this);
+        bar.setMax(FrameDelay.MAX_MS / step);
+        bar.setContentDescription("Audio sync");
+        final Runnable show = () -> label.setText(bar.getProgress() == 0
+            ? "Audio sync: off" : "Audio sync: picture waits " + bar.getProgress() * step + " ms");
+        bar.setProgress(prefs.getInt("av_delay", FrameDelay.DEFAULT_MS) / step);
+        show.run();
+        bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
+            @Override public void onProgressChanged(android.widget.SeekBar b, int value, boolean user) {
+                CastService.videoDelayMs = value * step;
+                show.run();
+                prefs.edit().putInt("av_delay", value * step).apply();
+            }
+            @Override public void onStartTrackingTouch(android.widget.SeekBar b) { }
+            @Override public void onStopTrackingTouch(android.widget.SeekBar b) { }
+        });
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.addView(makeRowBtn("\u2212", 0xFF1E293B, BORDER_SUBTLE, v -> bar.setProgress(bar.getProgress() - 1)));
+        row.addView(bar, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        row.addView(makeRowBtn("+", 0xFF1E293B, BORDER_SUBTLE, v -> bar.setProgress(bar.getProgress() + 1)));
+        box.addView(label);
+        box.addView(makeText("If the sound arrives late, raise it with a video playing until lips and voice match.", 12, TEXT_MUTED, false));
+        box.addView(row);
+        return box;
+    }
+
+    private void savePrefs() {
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+            .putInt("res_idx", selectedResIdx)
+            .putBoolean("fill", fillCheck.isChecked())
+            .putBoolean("audio", audioCheck.isChecked())
+            .putBoolean("bg_audio", bgAudioCheck.isChecked())
+            .putBoolean("auto_connect", autoConnectCheck.isChecked())
+            .apply();
+    }
+
+    private void updateUi(boolean running, int mode, String msg) {
+        paintUpdate();
+        String clean = (msg == null || msg.isEmpty()) ? "Idle" : msg;
+        boolean isErr = clean.startsWith("Error");
+        if (clean.contains("EHOSTUNREACH") || clean.contains("failed to connect to /"))
+            clean = "Receiver unreachable. Check Wi-Fi and Settings.";
+        if(photoLabel!=null) photoLabel.setText(CastService.photoStatus);
+        statusView.setText(clean);
+        statusDot.setTextColor(running ? 0xFF22C55E : (isErr ? 0xFFEF4444 : 0xFF64748B));
+        statusView.setTextColor(running ? 0xFF86EFAC : (isErr ? 0xFFFCA5A5 : 0xFFE2E8F0));
+        stopBtn.setVisibility(running ? View.VISIBLE : View.GONE);
+        standbyBtn.setVisibility(running && mode == CastService.MODE_STANDBY ? View.GONE : View.VISIBLE);
+        browserBtn.setVisibility(running && mode == CastService.MODE_BROWSER ? View.GONE : View.VISIBLE);
+
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String btName = prefs.getString("car_bt_name", "");
+        carBtStatusView.setText(btName.isEmpty()
+            ? "Car Bluetooth: not linked (tap Link Car BT once for hands-free wake)"
+            : "Linked Car BT: " + btName);
+        a11yStatusView.setText("Mode 2 Touch Accessibility: " + (HackuraTouchService.isEnabled() ? "ON" : "OFF"));
+    }
+
+    private LinearLayout makeCard() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(makeRounded(BG_CARD, dp(16), BORDER_SUBTLE, 1));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        return card;
+    }
+
+    private GradientDrawable makeRounded(int fill, int radius, int stroke, int strokeW) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(radius);
+        if (strokeW > 0) d.setStroke(strokeW, stroke);
+        return d;
+    }
+
+    private TextView makeSectionLabel(String text) {
+        TextView tv = makeText(text, 11, 0xFF64748B, true);
+        tv.setLetterSpacing(0.08f);
+        return tv;
+    }
+
+    private Button makePrimaryBtn(String label, int fill, int border, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setTextColor(Color.WHITE);
+        b.setBackground(makeRounded(fill, dp(12), border, 1));
+        b.setPadding(dp(14), dp(14), dp(14), dp(14));
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private Button makeRowBtn(String label, int fill, int border, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTypeface(null, Typeface.BOLD);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        b.setBackground(makeRounded(fill, dp(10), border, 1));
+        b.setPadding(dp(10), dp(11), dp(10), dp(11));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setOnClickListener(l);
+        return b;
+    }
+
+    private Button makeMiniBtn(String label, int fill, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(label);
+        b.setAllCaps(false);
+        b.setTextColor(Color.WHITE);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setBackground(makeRounded(fill, dp(8), BORDER_SUBTLE, 1));
+        b.setPadding(dp(9), dp(6), dp(9), dp(6));
+        b.setMinWidth(0);
+        b.setMinimumWidth(0);
+        b.setMinHeight(0);
+        b.setMinimumHeight(0);
+        b.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(dp(4), 0, 0, 0);
+        b.setLayoutParams(lp);
+        return b;
+    }
+
+    private LinearLayout.LayoutParams rowBtnParams(int leftDp, int rightDp) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(dp(leftDp), 0, dp(rightDp), 0);
+        return lp;
+    }
+
+    private TextView makeText(String text, float sp, int color, boolean bold) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        tv.setTextColor(color);
+        if (bold) tv.setTypeface(null, Typeface.BOLD);
+        return tv;
+    }
+
+    private EditText makeCompactInput(String value, int inputType) {
+        EditText et = new EditText(this);
+        et.setText(value);
+        et.setInputType(inputType);
+        et.setTextColor(Color.WHITE);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        et.setBackground(makeRounded(BG_INPUT, dp(10), BORDER_SUBTLE, 1));
+        et.setPadding(dp(12), dp(10), dp(12), dp(10));
+        et.setSingleLine(true);
+        return et;
+    }
+
+    private LinearLayout.LayoutParams marginBottom(int dpVal) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, 0, 0, dp(dpVal));
+        return lp;
+    }
+
+    private int dp(int v) {
+        return Math.round(v * getResources().getDisplayMetrics().density);
+    }
+}

@@ -1,0 +1,86 @@
+"""Host tests for the production Java logic, independent of Android."""
+import subprocess
+import tempfile
+from pathlib import Path
+
+root = Path(__file__).resolve().parent.parent
+src = root / 'rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper'
+jdk = root / 'rdx-kit/prereqs/jdk17/bin'
+test = """
+package com.rdx.fullscreen.usbhelper;
+import java.util.*;
+public class CheckCockpit {
+    static final String ACTION_ANDROID_AUTO="action://android-auto";
+    static class AppItem {
+        String id,url;
+        AppItem(String name){id=name;url=name.equals("aa")?ACTION_ANDROID_AUTO:name;}
+    }
+    List<AppItem> apps=Arrays.asList(new AppItem("aa"),new AppItem("yt"),new AppItem("plex"));
+    Set<String> ids(String key){return new HashSet<String>(Arrays.asList("aa","plex"));}
+    List<String> orderedIds(){return Arrays.asList("yt","aa","plex");}
+    /* arrange_method */
+    static void expect(boolean result) {
+        if (!result) throw new AssertionError();
+    }
+    public static void main(String[] args) {
+        CheckCockpit fixture=new CheckCockpit();
+        List<AppItem> shown=fixture.arranged(false);
+        expect(shown.size()==2 && shown.get(0).id.equals("yt") && shown.get(1).id.equals("aa"));
+        expect(fixture.arranged(true).size()==3);
+        List<String> catalog = Arrays.asList("aa","yt","plex","spotify","new");
+        Set<String> fav = new HashSet<String>(Arrays.asList("spotify","yt"));
+        List<String> ordered = CockpitLogic.arrange(catalog,Arrays.asList("gone","yt","yt","plex"),fav);
+        expect(ordered.equals(Arrays.asList("yt","spotify","plex","aa","new")));
+        expect(!CockpitLogic.move(ordered,0,-1,fav));
+        expect(!CockpitLogic.move(ordered,1,1,fav));
+        expect(!CockpitLogic.move(ordered,4,1,fav));
+        expect(CockpitLogic.move(ordered,1,-1,fav));
+        expect(CockpitLogic.move(ordered,4,-1,fav));
+        expect(ordered.equals(Arrays.asList("spotify","yt","plex","new","aa")));
+        expect(CockpitLogic.arrange(catalog,ordered,fav).equals(ordered));
+        expect(CockpitLogic.key(0,"local_theme_override").equals("local_theme_override"));
+        expect(CockpitLogic.cursorDelay(3)==3500 && CockpitLogic.cursorDelay(-1)==3500);
+        expect(CockpitLogic.cursorDelay(0)==1800 && CockpitLogic.cursorDelay(2)==6000);
+        Set<String> keys = new HashSet<String>();
+        for(int i=0;i<3;i++) {
+            for(String key:Arrays.asList("wall","dim","entrance","analog","clock_style","widget","side","icons","hours","date","response","cursor","gesture","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
+                expect(keys.add(CockpitLogic.key(i,key)));
+            float previous=-1;
+            for(int j=0;j<=1000;j++){
+                float x=j/1000f;
+                float y=CockpitLogic.map(x,i);
+                expect(y>=0 && y<=1 && y>previous);
+                if(i==1 || j%500==0) expect(y==x);
+                previous=y;
+            }
+        }
+        expect(CockpitLogic.greeting(8, null).equals("GOOD MORNING"));
+        expect(CockpitLogic.greeting(14, "Yeremi").equals("GOOD AFTERNOON  \u00B7  YEREMI"));
+        expect(CockpitLogic.greeting(20, "   ").equals("GOOD EVENING"));
+        expect(CockpitLogic.greeting(23, "1234567890123456789012").equals("GOOD NIGHT  \u00B7  123456789012345678"));
+        expect(CockpitLogic.ownerName("", " Yeremi ", "Ana").equals("Yeremi") && CockpitLogic.ownerName().equals("") && CockpitLogic.ownerName((String[]) null).equals(""));
+        expect(CockpitLogic.normalizeEntrance(-1)==2 && CockpitLogic.normalizeEntrance(0)==0 && CockpitLogic.normalizeEntrance(5)==5 && CockpitLogic.normalizeEntrance(9)==2);
+        expect(CockpitLogic.welcomeClip(1).equals("welcome_rdx_precision") && CockpitLogic.welcomeClip(2).equals("welcome_rdx_sport") && CockpitLogic.welcomeClip(9).equals("welcome_rdx_precision"));
+        expect(CockpitLogic.normalizeWelcome(7)==1 && CockpitLogic.normalizeWelcome(0)==0 && CockpitLogic.normalizeWelcome(2)==2);
+        expect(CockpitLogic.welcomeDue(1,"b","a",0,0,20000) && !CockpitLogic.welcomeDue(1,"b","b",9000,0,20000) && !CockpitLogic.welcomeDue(0,"b","a",0,0,20000));
+        expect(CockpitLogic.nextScreen(0,true)==1 && CockpitLogic.nextScreen(1,true)==2 && CockpitLogic.nextScreen(2,true)==0);
+        expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0);
+        // same boot: only a wake-up after the last play counts as a new start
+        expect(CockpitLogic.welcomeDue(1,"b","b",9000,600000,620000) && !CockpitLogic.welcomeDue(1,"b","b",610000,600000,620000) && !CockpitLogic.welcomeDue(1,"b","b",9000,600000,780001));
+        expect(!CockpitLogic.welcomeDue(2,"b","a",0,0,180001) && !CockpitLogic.welcomeDue(2,"","a",0,0,20000) && !CockpitLogic.welcomeDue(2,null,"",0,0,20000));
+        expect(CockpitLogic.normalizeClockStyle(-1)==0 && CockpitLogic.normalizeClockStyle(0)==0 && CockpitLogic.normalizeClockStyle(6)==6 && CockpitLogic.normalizeClockStyle(7)==0);
+        expect(CockpitLogic.normalizeWidgetMode(-1)==0 && CockpitLogic.normalizeWidgetMode(0)==0 && CockpitLogic.normalizeWidgetMode(3)==3 && CockpitLogic.normalizeWidgetMode(9)==0);
+        expect(CockpitLogic.formatDriveTime(-5000).equals("00:00") && CockpitLogic.formatDriveTime(65000).equals("01:05") && CockpitLogic.formatDriveTime(3840000).equals("1h 04m"));
+        expect(CockpitLogic.pageCount(0)==1 && CockpitLogic.pageCount(8)==1 && CockpitLogic.pageCount(9)==2 && CockpitLogic.pageCount(16)==2 && CockpitLogic.pageCount(17)==3);
+        expect(CockpitLogic.clampPage(-1, 2)==0 && CockpitLogic.clampPage(0, 2)==0 && CockpitLogic.clampPage(1, 2)==1 && CockpitLogic.clampPage(5, 2)==1);
+        System.out.println("PASS catalog order, boundaries, 57 profile keys, 3003 pad positions, custom names, 6 entrances, 7 clocks, 4 widgets & paging");
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as work:
+    f = Path(work) / 'CheckCockpit.java'
+    launcher=(src/'CarLauncherView.java').read_text()
+    method=launcher[launcher.index('    private List<AppItem> arranged'):launcher.index('    private void buildInCarMenuOverlay')]
+    f.write_text(test.replace('/* arrange_method */',method))
+    subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',f],check=True)
+    subprocess.run([jdk/'java','-cp',work,'com.rdx.fullscreen.usbhelper.CheckCockpit'],check=True)

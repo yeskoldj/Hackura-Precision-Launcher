@@ -1,0 +1,240 @@
+===============================================================
+ HACKURA - SETTINGS REFERENCE  (app version shown top-right, e.g. 0.9-T390)
+===============================================================
+Open settings: PARKED and connected, HOLD the side-panel button -> "Hackura settings".
+You cannot open settings while driving. Leave any page with Back.
+"Changes apply at the next plug-in" - some options take effect only after the
+next phone connection (replug / restart the session). A few say "Wireless AA
+off/on" - toggle Wireless Android Auto off then on to apply those.
+
+There are FOUR pages: the main page, and three submenus (Buttons,
+Phone & devices, Developer).
+
+---------------------------------------------------------------
+ FIRST-TIME SETUP (do this once)
+---------------------------------------------------------------
+A) Open the hidden USB Mode menu and switch to ADB (needed to install):
+   1. Press and HOLD three buttons at once: BACK + HOME + SIDEVIEW
+      (the side-panel button). The diagnostic menu pops up.
+   2. Select the BOTTOM option to open the list of settings.
+   3. HOLD the same three buttons (BACK + HOME + SIDEVIEW) at once AGAIN.
+   4. "USB Mode" appears in the TOP-LEFT. Select it.
+   5. The two choices are CARPLAY (the default) and ADB. Switch to ADB.
+
+B) Install Hackura with the installer from the laptop.
+
+C) Switch the car back so Android Auto works:
+   1. Return to the USB Mode menu the same way (hold BACK + HOME + SIDEVIEW,
+      pick the bottom option, hold the three buttons again, USB Mode is
+      top-left).
+   2. Select CARPLAY.
+      IMPORTANT: this one switch turns on BOTH CarPlay AND Android Auto. It
+      only says "CARPLAY", but Android Auto runs under it - there is no
+      separate "Android Auto" choice. This is misleading but correct.
+
+D) Connect your phone (it comes up as Android Auto). Make sure Honda's own
+   Android Auto is set to Disabled/Never for that phone (or it competes with
+   Hackura). Then pick it as your main phone:
+   hold the side panel > Phone & devices > tap "Make main phone".
+   Until you pick your main phone here, Hackura will not take over
+   automatically.
+
+---------------------------------------------------------------
+ MAIN PAGE  ("Hackura settings")
+---------------------------------------------------------------
+- Wireless Android Auto (ON/off)
+  Master switch for wireless AA. The line also shows the live status
+  (e.g. "ANDROID AUTO over Wi-Fi"). Off = wired/cable only.
+  This is also the EMERGENCY STOP: turning it off hands the car's Wi-Fi
+  back and ends the wireless session.
+  REQUIRED for wireless: your phone must be paired AND connected to the car
+  over BLUETOOTH first - the car uses Bluetooth to start the wireless link.
+  No Bluetooth = no wireless AA (use a USB cable instead). Wired USB does
+  not need Bluetooth.
+
+- Volume popup (ON/off)
+  Show the on-screen "Volume N" indicator when you change the volume.
+
+- Volume popup size (Small / Medium / Large)
+  How big that volume indicator is.
+
+- Day / Night / Auto (Night / Day / Auto)
+  Colour scheme for the map/UI. Auto follows the car's day-night sensor.
+  (Same thing you get by holding the skip-forward button.)
+
+- Absolute touchpad (ON/off)
+  Cursor follows your finger's position on the touchpad, like a laptop
+  trackpad. Off = the car's default arrow-key stepping (cursor hops).
+
+- Steady cursor (ON/off)
+  Smooths out cursor jitter so the pointer sits still instead of drifting.
+
+- Side-strip scroll (ON/off)
+  Use the strip along the right edge of the touchpad to scroll lists.
+
+- Separate navigation volume (ON/off)
+  Navigation/guidance prompts keep their own volume instead of riding the
+  media volume.
+
+- Buttons  >           Open the Buttons submenu (below).
+- Phone & devices  >   Open the Phone & devices submenu (below).
+- Developer  >         Open the Developer submenu (below).
+
+- Reset all
+  Resets every Hackura setting to defaults. Tap it TWICE (it asks you to
+  confirm with a second tap) to actually reset.
+
+---------------------------------------------------------------
+ BUTTONS PAGE
+---------------------------------------------------------------
+Each line is a toggle. "ON" = the behaviour named on the line is active.
+Side-panel and talk changes apply at the next plug-in.
+
+- Home: Honda Home (ON/off)
+  ON  = the Home button goes to Honda's home screen.
+  off = Home returns you to Hackura instead.
+
+- Hold Back: Honda screen (ON/off)
+  ON  = holding Back shows the Honda screen.
+  off = holding Back minimizes Hackura.
+
+- Side panel, AA hidden: back to AA (ON/off)
+  When Hackura is hidden, a PRESS of the side-panel button brings it back.
+
+- Side panel, AA showing: Gemini (ON/off)
+  When Hackura is already showing, a PRESS of the side-panel button opens
+  Gemini. (Off by default so a press does nothing extra while AA is up.)
+  Note: "back to AA" and "Gemini" are the two jobs for a side-panel PRESS.
+
+- Hold side panel: Settings (ON/off)
+  HOLDING the side-panel button opens this settings screen. (Keep ON - it's
+  how you get here.)
+
+- Hold skip-forward: map colours (ON/off)
+  Holding the skip-forward button cycles Day / Night / Auto colours.
+
+- Console and wheel skip: tracks (ON/off)
+  The skip buttons on the console and steering wheel change the track on
+  your phone. Off = leave them to the car.
+
+- Knob and power: play / pause (ON/off)
+  Pressing the knob or the power button toggles play/pause.
+
+- Talk button press: Gemini (ON/off)
+  Pressing the Talk button opens Gemini and silences Honda's own voice.
+
+- Talk button hold: Gemini (ON/off)
+  Off by default. Turn on if you'd rather trigger Gemini by HOLDING Talk.
+
+---------------------------------------------------------------
+ PHONE & DEVICES PAGE   <-- the "hidden" connection-mode control is here
+---------------------------------------------------------------
+Note at the top: "A disabled device is ignored. Each needs Honda's Android
+Auto setting on Disabled/Never." (So Honda's own AA must be off for a phone
+you want Hackura to take over.)
+
+** Each DEVICE ROW IS ITSELF A BUTTON. Tapping it CYCLES the connection mode: **
+
+      USB + Wireless  ->  USB only  ->  Wireless only  ->  Off  ->  (back to start)
+
+  - USB + Wireless : Hackura takes this phone over BOTH a cable plug-in and
+                     wirelessly. (Normal choice for your main phone.)
+  - USB only       : Hackura only takes over when this phone is plugged in
+                     by cable.
+  - Wireless only  : Hackura only takes over over Wi-Fi; a cable plug-in is
+                     left alone.
+  - Off            : Hackura ignores this device entirely (leave it to Honda).
+
+  Tip: the car's own built-in modem/telematics unit can show up here as a
+  device - set anything that isn't your phone to "Off" so Hackura never
+  tries to take it over.
+
+- Make main phone: <name>
+  Appears for a phone that isn't yet your main one. Sets it as the main
+  phone (the one Hackura takes over for Android Auto).
+
+- Clear main phone (start over)
+  Forgets the main phone so you can choose again.
+
+- Refresh list
+  Re-scan for devices (plug a phone in once, then Refresh if it's missing).
+
+---------------------------------------------------------------
+ DEVELOPER PAGE   (advanced - leave at defaults unless asked)
+---------------------------------------------------------------
+Header shows "Auto-accept is ON/OFF, connected/not" - the accessibility
+helper that auto-accepts the USB dialog and reads the car's buttons.
+
+- Honda audio source (ON/off)
+  Hackura registers as a Honda audio source. Needed for the steering-wheel
+  and knob media controls to reach your phone.
+
+- Track info to Honda (ON/off)
+  Send now-playing title/artist to the Honda display.
+
+- Turn-by-turn to Honda (ON/off)
+  Send navigation directions to Honda's display/cluster.
+
+- Remember this phone (ON/off)
+  Keep this phone in the device list across restarts.
+
+- Start AA while driving (ON/off)
+  Allow Android Auto to start even if the car is already moving.
+
+- Start without laptop (ON/off)
+  Auto-start Hackura every time the car powers on (persistent mode). This is
+  what the installer's "start without laptop" turns on; it needs the one-time
+  permission the installer grants.
+
+- Turn auto-accept on now
+  (Re)enable the accessibility auto-accept for the USB permission dialog.
+
+- Auto-dismiss Honda warning (ON/off)
+  Automatically tap "Dismiss" on Honda's "Non authorized" warning at startup.
+  (Never auto-taps "Remove all".)
+
+- Stuck-screen protection (ON/off)
+  If the video freezes, fall back to the Honda screen and ask the phone for
+  video again instead of showing a frozen picture.
+
+- Screen size (Standard / ...)
+  Video geometry mode for the projected image. Leave on Standard.
+
+- Save logs
+  Write Hackura's logs onto the car so they can be copied off for
+  troubleshooting (the installer's "Copy car logs" pulls them).
+
+- Car GPS to phone (ON/off)
+  Feed the car's GPS to the phone's Android Auto instead of the phone's own
+  GPS. Off by default.
+
+- Wireless: wait 30 s after boot (test) (ON/off)
+  Diagnostic: delay the wireless start for 30 s after the car boots.
+
+- Fewer car Wi-Fi scans (ON/off)
+  Slows the car's Wi-Fi scanning so the wireless link stays stable (quiet
+  scans). ON is recommended while using wireless AA. The installer restores
+  the car's normal scanning when you uninstall.
+
+- Wireless channel: <n>  (Wireless AA off/on)
+  The Wi-Fi channel the wireless link uses. 149 was found to be the most
+  stable - leave it on 149 unless told otherwise. Changing it needs a
+  Wireless AA off/on to apply.
+
+- Audio stutter fix (On/Off)  (Wireless AA off/on)
+  The start-up audio fix that clears the ~1-2 s lag/stutter at the start of a
+  session. Toggle Wireless AA off/on to apply a change.
+
+- Wireless test (ON/off)
+  Diagnostic wireless probe mode. Leave off for normal use.
+
+---------------------------------------------------------------
+ QUICK ANSWERS
+---------------------------------------------------------------
+- "I want this phone only over Wi-Fi": Phone & devices > tap the phone until
+  it reads "Wireless only".
+- "Stop Hackura taking over a device": tap that device until it reads "Off".
+- "Can't open settings": you're moving - park, then HOLD the side panel.
+- "Emergency stop": Main page > Wireless Android Auto: off.
+- "Change colours": Main page > Day / Night / Auto (or hold skip-forward).
+===============================================================

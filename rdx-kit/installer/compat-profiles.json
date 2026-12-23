@@ -1,0 +1,20 @@
+{
+  "note": "Head units Hackura was tested on. The compatibility key is the head-unit software/hardware generation ('D-generation', version string D.x.x.x e.g. D.1.6.4), not the model year. CONFIRMED WORKING on the 2019 and 2021 Acura RDX (both D.1.6.4). Target coverage: D-generation RDX (2019-2021) and TLX (2021-2023); see COMPATIBILITY.md for the status matrix and how to confirm new years/models. Values from the operator's RDX (analysis/parallel-aa-receiver/live-test-02/pre-properties.stdout.txt). No serials or other identifiers.",
+  "profiles": [
+    {
+      "name": "Acura gen1CBD_HS head unit (tested on the 2019+ RDX)",
+      "require": {
+        "ro.product.brand": "Acura",
+        "ro.product.manufacturer": "DENSO",
+        "ro.product.device": "gen1CBD_HS",
+        "ro.build.version.release": "5.1.1",
+        "ro.build.version.sdk": "22",
+        "ro.build.id": "LMY48P",
+        "ro.build.version.incremental": "14",
+        "ro.sf.lcd_density": "160"
+      },
+      "screen": "1920x720",
+      "packages": [ "com.honda.settings", "com.honda.androidauto.projection.sink" ]
+    }
+  ]
+}

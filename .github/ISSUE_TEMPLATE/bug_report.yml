@@ -1,0 +1,61 @@
+name: Bug Report
+description: Report a bug on Acura RDX/TLX or Hackura Launcher Android app
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. Include the vehicle and phone versions: both are on the Updates card of the phone app.
+  - type: dropdown
+    id: vehicle
+    attributes:
+      label: Vehicle Model
+      options:
+        - Acura RDX (2019-2021)
+        - Acura TLX (2021-2023)
+        - Other / Phone App Only
+    validations:
+      required: true
+  - type: dropdown
+    id: connection
+    attributes:
+      label: Connection Setup
+      options:
+        - Aftermarket Wireless AA Dongle + Hotspot (Wi-Fi Sharing)
+        - Direct Hackura Wireless Android Auto (192.168.49.1)
+        - Mode 2 (Landscape Screen Mirror Fallback)
+        - Installation / ADB Issue
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Installed Versions & Phone Model
+      placeholder: "e.g. Vehicle 0.9-T400-mirror22, Phone 4.7, Galaxy Z Fold 7 (Android 16)"
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Describe the issue clearly and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: |
+        1. Open Precision Launcher
+        2. Tap ...
+        3. Observe ...
+    validations:
+      required: false
+  - type: textarea
+    id: logs
+    attributes:
+      label: Screenshots, Error Text, or Notes
+      description: Paste any error message from Hackura Launcher or attach a photo (remove personal VIN/serial info).
+    validations:
+      required: false

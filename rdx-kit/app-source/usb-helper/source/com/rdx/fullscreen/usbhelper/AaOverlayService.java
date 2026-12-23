@@ -1,0 +1,1910 @@
+package com.rdx.fullscreen.usbhelper;
+
+import android.app.Service;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.content.IntentFilter;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.PixelFormat;
+import android.graphics.SurfaceTexture;
+import android.os.Handler;
+import android.os.IBinder;
+import android.os.SystemClock;
+import android.util.Log;
+import android.view.Gravity;
+import android.view.KeyEvent;
+import android.view.MotionEvent;
+import android.view.Surface;
+import android.view.TextureView;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.TextView;
+import android.widget.TextView;
+
+/**
+ * Fullscreen AA overlay using TYPE_SYSTEM_ERROR.
+ *
+ * Creates a 1920x720 overlay covering the entire physical framebuffer.
+ * Contains a TextureView whose Surface is reserved for MediaCodec video
+ * output — never locked for Canvas drawing (F8 fix). Test-mode diagnostics
+ * render to a sibling View on top.
+ *
+ * Touch input from the car's touchpad (0-1325 x 0-720) is scaled to the
+ * AA video coordinate space. The AA protocol negotiates 1920x1080 nominal
+ * with 360px height margin, producing 1920x720 active video area.
+ *
+ * Actions:
+ *   aa.overlay.START  — show overlay with test pattern (60s auto-dismiss)
+ *   aa.overlay.VIDEO  — show overlay without test pattern (for live video)
+ *   aa.overlay.STOP   — remove overlay and stop service
+ */
+public final class AaOverlayService extends Service {
+    private static final String TAG = "RDX.AAOVERLAY";
+
+    private static final int OVERLAY_W = 1920;
+    private static final int OVERLAY_H = 720;
+
+    // Touchpad range measured on car 2026-10-27 (6 DOWN samples, x max=1324)
+    // InputConfig.hondaReference() uses 1325x720
+    private static final float TOUCHPAD_X_MAX = 1325f;
+    private static final float TOUCHPAD_Y_MAX = 720f;
+
+    // Active video area after margin removal.
+    // Protocol sends 1920x1080 nominal (VideoConfig.fullscreenExperiment)
+    // with 360px height margin → 1920x720 active content.
+    private static final int VIDEO_W = 1920;
+    private static final int VIDEO_H = 720;
+
+    private static final long TEST_DISMISS_MS = 60000;
+
+    private WindowManager wm;
+    private FrameLayout container;
+    private TextureView textureView;
+    private View diagnosticView;
+    /** T394 warm-up mask: a black view with the Hackura logo, shown over the video while a wireless session settles. */
+    private View warmupMask;
+    /** Phone Mirror + Native Precision Launcher overlay (TCP port 5299). */
+    private MirrorReceiver mirrorReceiver;
+    private FrameLayout launcherLayer;
+    private WelcomeLayer welcome;
+    private boolean welcomeTouch, welcomeBack;
+    private CarLauncherView launcherView;
+    private View launcherCursorView;
+    private TextView launcherToast;
+    private final Runnable hideLauncherToast = new Runnable() {
+        public void run() { if (launcherToast != null) launcherToast.setVisibility(View.GONE); }
+    };
+    private FrameLayout mirrorLayer;
+    /** The phone has a car app open, on screen or in the background. */
+    private boolean carAppOpen;
+    private TextureView mirrorTexture;
+    private Surface mirrorSurface;
+    private TextView mirrorBadge;
+    private View mirrorCursorView;
+    private float mirrorCursorX = OVERLAY_W / 2f;
+    private float mirrorCursorY = OVERLAY_H / 2f;
+    private boolean mirrorCursorVisible;
+    private boolean mirrorCursorPressed;
+    private float mirrorLastScrollY = -1f;
+    private int mirrorVideoW, mirrorVideoH;
+    private int mirrorDstX, mirrorDstY, mirrorDstW = OVERLAY_W, mirrorDstH = OVERLAY_H;
+    private boolean mirrorFill;
+    private final HomeToggle.BackHold mirrorBackHold = new HomeToggle.BackHold();
+    private final Runnable hideMirrorBadge = new Runnable() {
+        public void run() {
+            if (mirrorBadge != null) mirrorBadge.setVisibility(View.GONE);
+        }
+    };
+    private final Runnable hideMirrorCursor = new Runnable() {
+        public void run() {
+            mirrorCursorVisible = false;
+            if (launcherView != null) launcherView.onCursorHide();
+            if (mirrorCursorView != null) mirrorCursorView.invalidate();
+            if (launcherCursorView != null) launcherCursorView.invalidate();
+        }
+    };
+    private Handler handler;
+    private Surface videoSurface;
+    private boolean testMode;
+    private boolean surfaceReady;
+    // Accessed only on the service/UI thread. Producer callbacks post changes here.
+    private VideoGeometry videoGeometry;
+    private VideoGeometry.Projection projection;
+    private int decodedWidth, decodedHeight;
+    private boolean destroyed;
+    private boolean captureNextSession;
+    private boolean bZoneNextSession;
+    private FocusCapture focusCapture;
+
+    private static volatile AaOverlayService instance;
+
+    private int touchCount;
+    private int ignoredHoverCount;
+    private final InputEvents.SelectPress selectPress = new InputEvents.SelectPress();
+    private final VolumeFeedback volumeFeedback = new VolumeFeedback();
+    private View volumeHud;
+    private int volumeMax = -1; // from AudioManager.getMasterMaxVolume() when available
+    private boolean volumeReceiverRegistered;
+    private final Runnable hideVolumeHud = new Runnable() {
+        public void run() {
+            final View hud=volumeHud;
+            if(hud==null)return;
+            if(hud instanceof TextView){hud.setVisibility(View.GONE);return;} // plain T24 look: no fade
+            hud.animate().alpha(0f).setDuration(250).withEndAction(new Runnable(){public void run(){hud.setVisibility(View.GONE);}}).start();
+        }
+    };
+    /**
+     * T80 tried to see Home without the accessibility service through ACTION_CLOSE_SYSTEM_DIALOGS reason=homekey. That
+     * cannot fire while AA is showing: Honda's getHomeKeyActionForWindowType swallows Home for TYPE_SYSTEM_ERROR, with
+     * no broadcast (car logs: reason=null only). Only the accessibility key filter sees it, so persistent mode
+     * must keep that service on after a power-off. Kept for logging; every reason is logged.
+     */
+    private boolean homeReceiverRegistered;
+    private final BroadcastReceiver homeReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            String reason = intent == null ? null : intent.getStringExtra("reason");
+            boolean a11y = PermissionClickService.keysObserved;
+            Log.i(TAG, "CLOSE_SYSTEM_DIALOGS reason=" + reason + " a11yKeys=" + a11y);
+            if ("homekey".equals(reason) && !a11y) onObservedHome();
+        }
+    };
+    /** T80: side panel read from our own window when the accessibility service is off. */
+    private final HomeToggle.SidePanel windowSidePanel = new HomeToggle.SidePanel();
+    private final BroadcastReceiver volumeReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context context,Intent intent) {
+            if(intent==null || !VolumeFeedback.ACTION.equals(intent.getAction()) || destroyed || container==null)return;
+            try {
+                if(!intent.hasExtra(VolumeFeedback.EXTRA))return;
+                int received=intent.getIntExtra(VolumeFeedback.EXTRA,-1);
+                boolean changed=volumeFeedback.update(received);
+                Log.i(TAG,"VOLUME_FEEDBACK_RECEIVED level="+received+" changed="+changed);
+                if(changed)showVolumeFeedback();
+            }catch(RuntimeException error){
+                Log.w(TAG,"VOLUME_FEEDBACK_REJECTED type="+error.getClass().getSimpleName());
+            }
+        }
+    };
+    private final InputEvents.MediaButtons mediaButtons = new InputEvents.MediaButtons();
+    // T22: Home minimizes; the window and its video surface stay alive while hidden.
+    private final HomeToggle homeToggle = new HomeToggle();
+    private final HomeToggle.BackHold backHold = new HomeToggle.BackHold();
+    private WindowManager.LayoutParams overlayParams;
+    private TextView restoreButton;
+    /**
+     * T394 warm-up mask: show the Hackura logo over the video while a wireless session settles, so the
+     * first few seconds of Wi-Fi-association stutter are not seen. The session shows it at start and hides
+     * it once video is flowing (or after a hard cap). No-op if there is no live overlay or in test mode.
+     */
+    static void showWarmupMask() {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() { public void run() { s.addWarmupMask(); } });
+    }
+    static void hideWarmupMask() {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() { public void run() { s.removeWarmupMask(); } });
+    }
+    private void addWarmupMask() {
+        if (container == null || testMode || destroyed || warmupMask != null) return;
+        FrameLayout mask = new FrameLayout(this);
+        mask.setBackgroundColor(Color.BLACK);
+        mask.setClickable(true); // swallow touches while the logo is up
+        int id = getResources().getIdentifier("ic_hackura", "drawable", getPackageName());
+        if (id != 0) {
+            ImageView logo = new ImageView(this);
+            try { logo.setImageDrawable(getResources().getDrawable(id)); } catch (RuntimeException ignored) { }
+            logo.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+            int size = Math.round(OVERLAY_H * 0.5f); // ~half the overlay height, centred
+            mask.addView(logo, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
+        }
+        container.addView(mask, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        mask.bringToFront();
+        warmupMask = mask;
+        Log.i(TAG, "WARMUP_MASK shown");
+    }
+    private void removeWarmupMask() {
+        final View mask = warmupMask;
+        if (mask == null) return;
+        warmupMask = null;
+        if (isLauncherVisible() && launcherView != null) {
+            launcherView.playEntranceAnimation();
+            playWelcome();
+        }
+        try {
+            mask.animate().alpha(0f).setDuration(300).withEndAction(new Runnable() {
+                public void run() { if (container != null) container.removeView(mask); }
+            }).start();
+        } catch (RuntimeException e) { if (container != null) container.removeView(mask); }
+        Log.i(TAG, "WARMUP_MASK hidden");
+    }
+
+    /** Tile / launcher icon: same as the side-panel button (restores only when minimized). */
+    static void onRestoreRequest(final String how) {
+        final AaOverlayService s = instance;
+        if (s == null) { Log.i(TAG, "RESTORE_REQUEST via=" + how + " ignored: no AA session"); return; }
+        s.handler.post(new Runnable() { public void run() {
+            if (s.container == null || s.testMode) return;
+            int decision = s.homeToggle.onSidePanel();
+            Log.i(TAG, "RESTORE_REQUEST via=" + how + " decision=" + decision);
+            if (decision == HomeToggle.RESTORE) s.restoreOverlay(how);
+        }});
+    }
+
+    /**
+     * A short side-panel (Guide) press, seen by PermissionClickService or our own window. By default it only logs
+     * and the side panel stays Honda's (operator decision, T70). Test switches: T104 returns to a minimized AA
+     * (the Hackura tile is refused while driving), T103 opens the phone assistant over a visible AA.
+     * A long hold still opens Settings (openSettings).
+     */
+    static void onObservedSidePanel() {
+        final AaOverlayService s = instance;
+        if (s == null || s.container == null || s.testMode) return;
+        boolean minimized = s.homeToggle.minimized();
+        if (minimized && AaSessionService.flags().sideReturn) { onRestoreRequest("side-panel"); return; }
+        if (!minimized && AaSessionService.flags().sideAssistant) { Log.i(TAG, "SIDE_PANEL_ASSISTANT sent=" + AaSessionService.sendAssistantLongPress()); return; }
+        if (!minimized) {
+            s.handler.post(new Runnable() {
+                @Override public void run() { s.toggleLauncherFromSidePanel(); }
+            });
+            return;
+        }
+        Log.i(TAG, "SIDE_PANEL_KEY ignored minimized=" + minimized);
+    }
+
+    /**
+     * Side-panel long press: AA Settings opens only after AA is confirmed minimized (or no AA session runs).
+     * If AA cannot be minimized, nothing opens; if the screen cannot open, AA is restored.
+     */
+    static void openSettings(final Context from) {
+        if (!AppSettings.feature(from, AppSettings.BTN_SIDE_HOLD)) { Log.i(TAG, "SIDE_PANEL_LONG ignored: switched off in Buttons"); return; }
+        final AaOverlayService s = instance;
+        if (s == null) { startSettings(from); return; }
+        s.handler.post(new Runnable() { public void run() {
+            boolean minimizedHere = false;
+            if (s.container != null && !s.testMode && !s.homeToggle.minimized()) {
+                s.homeToggle.minimizedByBack();
+                s.minimizeOverlay();
+                if (!s.homeToggle.minimized()) { Log.w(TAG, "SETTINGS_NOT_OPENED: AA could not be minimized"); return; }
+                minimizedHere = true;
+            }
+            s.settingsAsked = SystemClock.uptimeMillis();
+            if (!startSettings(s) && minimizedHere) {
+                s.homeToggle.onSidePanel();
+                s.restoreOverlay("settings-failed");
+            } else if (minimizedHere) {
+                // T100: while the car moves Android drops the start silently, with no exception. Don't leave AA hidden.
+                s.handler.postDelayed(s.settingsWatch, SETTINGS_WAIT_MS);
+            }
+        }});
+    }
+
+    private static boolean startSettings(Context from) {
+        try {
+            from.startActivity(new Intent(from, SettingsActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Log.i(TAG, "SIDE_PANEL_LONG opened AA Settings");
+            return true;
+        } catch (RuntimeException e) { Log.w(TAG, "SETTINGS_OPEN_FAILED " + e.getClass().getSimpleName()); return false; }
+    }
+
+    private static final long SETTINGS_WAIT_MS = 8000; // T210: was 3000; Honda sometimes holds the start ~3+ s while parked
+    private long settingsAsked;
+    private final Runnable settingsWatch = new Runnable() { public void run() {
+        if (SettingsActivity.resumedNow || SettingsActivity.lastResumeMs >= settingsAsked || container == null || !homeToggle.minimized()) return;
+        Log.i(TAG, "SETTINGS_REFUSED restoring AA (car moving?)");
+        homeToggle.onSidePanel();
+        restoreOverlay("settings-refused");
+    }};
+
+    /** T110: map colours Auto -> Day -> Night from a console hold, with a popup over AA (an overlay: fine while driving). */
+    private TextView nightPopup;
+    private long nightKeyDown = -1;
+    private int nightKeyCode = -1, nightKeyDevice = -1;
+    private final Runnable hideNightPopup = new Runnable() { public void run() {
+        if (nightPopup != null && container != null) { container.removeView(nightPopup); nightPopup = null; }
+    }};
+    private void cycleNight() {
+        int next = AppSettings.nextNight(AppSettings.nightOverride(this));
+        AppSettings.setNightOverride(this, next);
+        AaSessionService.nightOverrideChanged();
+        Log.i(TAG, "NIGHT_HOLD override=" + AppSettings.NIGHT_NAMES[next]);
+        if (container == null) return;
+        handler.removeCallbacks(hideNightPopup);
+        hideNightPopup.run();
+        TextView t = new TextView(this);
+        t.setText(AppSettings.NIGHT_LABEL + ": " + AppSettings.NIGHT_NAMES[next]);
+        t.setTextSize(40); t.setTextColor(Color.WHITE); t.setPadding(60, 40, 60, 40); t.setBackgroundColor(0xE6202124);
+        t.setFocusable(false); t.setClickable(false);
+        container.addView(t, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        nightPopup = t;
+        handler.postDelayed(hideNightPopup, 2000);
+    }
+
+    /** Honda's launcher holds the motion permission, so this also works while driving. */
+    private void goHondaHome(String why) {
+        try {
+            startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            Log.i(TAG, "HONDA_HOME via=" + why);
+        } catch (RuntimeException e) { Log.w(TAG, "HONDA_HOME_FAILED via=" + why + " " + e.getClass().getSimpleName()); }
+    }
+
+    /** T150: AA's video stopped while it was showing: show Honda Home instead of a frozen picture. */
+    static void onStuckScreen() {
+        final AaOverlayService s = instance;
+        if (s == null) return;
+        s.handler.post(new Runnable() { public void run() {
+            if (s.container == null || s.testMode || s.mirrorLayer != null || s.isLauncherVisible()) return;
+            int decision = s.homeToggle.onHome(SystemClock.uptimeMillis());
+            Log.i(TAG, "STUCK_SCREEN decision=" + decision);
+            if (decision != HomeToggle.MINIMIZE) return;
+            s.minimizeOverlay();
+            s.goHondaHome("stuck-screen");
+        }});
+    }
+
+    /** T100: AA's exit-to-car icon: same as Home, AA keeps running behind Honda's screens. */
+    static void onObservedExit() {
+        final AaOverlayService s = instance;
+        if (s == null) return;
+        s.handler.post(new Runnable() { public void run() {
+            if (s.container == null || s.testMode) return;
+            int decision = s.homeToggle.onHome(SystemClock.uptimeMillis());
+            Log.i(TAG, "EXIT_ICON decision=" + decision);
+            if (decision != HomeToggle.MINIMIZE) return;
+            s.minimizeOverlay();
+            s.goHondaHome("exit-icon");
+        }});
+    }
+
+    /** Called by PermissionClickService (same process) when it observes a Home key release. */
+    static void onObservedHome() {
+        final AaOverlayService s = instance;
+        if (s == null) return;
+        if (!AppSettings.feature(s, AppSettings.BTN_HOME)) { Log.i(TAG, "HOME_KEY ignored: switched off in Buttons"); return; }
+        s.handler.post(new Runnable() { public void run() {
+            if (s.container == null || s.testMode) return;
+            s.handler.removeCallbacks(s.settingsWatch); // Home means Home: never bring AA back after it
+            int decision = s.homeToggle.onHome(SystemClock.uptimeMillis());
+            Log.i(TAG, "HOME_KEY decision=" + decision + " minimized=" + s.homeToggle.minimized());
+            if (decision == HomeToggle.MINIMIZE) s.minimizeOverlay();
+            // T110: our window, even minimized and invisible, makes Honda ignore Home in every menu
+            // (WindowState.isHomeKeyEventReceivableWindowVisibleLw). So Home always opens Honda Home from here.
+            if (s.homeToggle.minimized()) s.goHondaHome("home");
+
+        }});
+    }
+    private float lastTouchAaX = -1, lastTouchAaY = -1;
+    private TouchListener touchListener;
+    private SurfaceReadyListener surfaceReadyListener;
+
+    public static AaOverlayService getInstance() { return instance; }
+
+    public interface TouchListener {
+        void onAaKey(int code, boolean down, long timestampMs);
+        void onAaTouch(int action, float rawX, float rawY,
+                       float aaX, float aaY, long timestampMs);
+        void onAaTouchscreen(int action, int frameX, int frameY, long timestampMs);
+    }
+
+    /** T33 build switch: absolute touchpad (finger position = screen position, press = tap). */
+    static boolean absoluteMode() { return AaSessionService.flags().absoluteTouch; }
+    private static int touchFrameY(float activeY, int activeH) {
+        return AbsoluteTouch.frameY(activeY, activeH, AbsoluteTouch.FRAME_H, false); // top-aligned rows (T60 car PASS)
+    }
+
+    /** T71: side-panel strip scroll, absolute touchpad only. Drags go to the phone as touchscreen events. */
+    static boolean sideScrollMode() { return absoluteMode() && AaSessionService.flags().sideScroll; }
+    private final ScrollStrip scrollStrip = new ScrollStrip(new ScrollStrip.Sink() {
+        public void touch(int action, float x, float y) {
+            if (touchListener == null) return;
+            int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
+            int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
+            if (action != 2) Log.i(TAG, "SIDE_SCROLL action=" + action + " x=" + Math.round(x) + " y=" + Math.round(y));
+            touchListener.onAaTouchscreen(action, AbsoluteTouch.frameX(x, activeW, AbsoluteTouch.FRAME_W),
+                touchFrameY(y, activeH), SystemClock.uptimeMillis());
+        }
+    });
+
+    /**
+     * T160 (T71 behaviour): routes one pad position (raw) to the scroll strip when it is in the side-panel strip.
+     * Returns true when the strip consumed it (no cursor move, no tap). leaving=true: finger lifted.
+     */
+    private boolean sideScroll(float rawX, float rawY, boolean leaving) {
+        if (!sideScrollMode()) return false;
+        if (leaving) { scrollStrip.leave(); return false; }
+        if (absoluteTouch.isPressed() || !ScrollStrip.isStrip(rawX)) {
+            if (scrollStrip.active()) scrollStrip.leave();
+            return false;
+        }
+        int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
+        int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
+        scrollStrip.geometry(activeW, activeH);
+        if (!scrollStrip.active()) {
+            if (absoluteTouch.hasPosition()) scrollStrip.anchor(absoluteTouch.x(), absoluteTouch.y());
+            Log.i(TAG, "SIDE_SCROLL enter column=" + Math.round(scrollStrip.ax()));
+        }
+        scrollStrip.point(rawY);
+        return true;
+    }
+
+    /** AA is minimized behind Honda's screens. */
+    static boolean minimizedNow() { AaOverlayService s = instance; return s != null && s.homeToggle.minimized(); }
+
+    /** An AA overlay exists (session running, visible or minimized). */
+    static boolean hasSession() { AaOverlayService s = instance; return s != null && s.container != null && !s.testMode; }
+    private final AbsoluteTouch absoluteTouch = new AbsoluteTouch();
+    private View touchCursor;
+
+    /** Pressed cursor: the accent of the active launcher theme, racing red when no launcher is loaded. */
+    private int pressedCursorColor(int alpha) {
+        int accent = launcherView != null ? launcherView.accentColor() : 0xFFFF0033;
+        return (alpha << 24) | (accent & 0x00FFFFFF);
+    }
+    private static final long CURSOR_HIDE_MS = 5000;
+    private final Runnable hideCursor = new Runnable() { public void run() { if (touchCursor != null) touchCursor.setVisibility(View.INVISIBLE); } };
+
+    public interface SurfaceReadyListener {
+        void onSurfaceReady(Surface surface, int width, int height);
+        void onSurfaceLost();
+    }
+
+    @Override
+    public void onCreate() {
+        super.onCreate();
+        wm = (WindowManager) getSystemService(WINDOW_SERVICE);
+        handler = new Handler();
+        instance = this;
+        CarStart.watch(this);
+        Log.i(TAG, "AaOverlayService created");
+    }
+
+    @Override
+    public int onStartCommand(Intent intent, int flags, int startId) {
+        String action = intent != null ? intent.getAction() : null;
+        Log.i(TAG, "onStartCommand action=" + action);
+
+        if("aa.overlay.BZONE_ARM_ONCE".equals(action)){
+            if(container!=null){Log.w(TAG,"BZONE_ARM_REJECTED activeOverlay");return START_NOT_STICKY;}
+            bZoneNextSession=true;
+            Log.i(TAG,"BZONE_ARMED_ONCE source=257 scans=36,37 releasePairs=true");
+            return START_NOT_STICKY;
+        }
+
+        if("aa.overlay.CAPTURE_ARM_ONCE".equals(action)){
+            if(container!=null){Log.w(TAG,"FOCUS_CAPTURE_ARM_REJECTED activeOverlay");return START_NOT_STICKY;}
+            captureNextSession=true;
+            Log.i(TAG,"FOCUS_CAPTURE_ARMED_ONCE max=12 noUpload=true");
+            return START_NOT_STICKY;
+        }
+
+        if ("aa.overlay.STOP".equals(action)) {
+            removeOverlay();
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
+        if ("aa.overlay.START".equals(action)) {
+            testMode = true;
+            removeOverlay();
+            createOverlay();
+            return START_NOT_STICKY;
+        }
+
+        if ("aa.overlay.VIDEO".equals(action)) {
+            testMode = false;
+            removeOverlay();
+            if(captureNextSession){
+                captureNextSession=false;
+                try{focusCapture=new FocusCapture(this,handler);}
+                catch(RuntimeException error){Log.w(TAG,"FOCUS_CAPTURE_UNAVAILABLE type="+error.getClass().getSimpleName());}
+            }
+            createOverlay();
+            return START_NOT_STICKY;
+        }
+
+        return START_NOT_STICKY;
+    }
+
+    private void createOverlay() {
+        absoluteTouch.steady(AppSettings.feature(this, AppSettings.STEADY_CURSOR));
+        Log.i(TAG, "Creating AA overlay " + OVERLAY_W + "x" + OVERLAY_H
+            + " video=" + VIDEO_W + "x" + VIDEO_H + " testMode=" + testMode);
+
+        final InputEvents.HoverContact hoverContact = new InputEvents.HoverContact();
+        final boolean bZoneEnabled = !testMode && bZoneNextSession;
+        if(!testMode)bZoneNextSession=false;
+        final InputEvents.BZoneSwipe bZoneSwipe = new InputEvents.BZoneSwipe();
+        container = new FrameLayout(this) {
+            private boolean bZoneDeviceLogged;
+            @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
+                if (!testMode && (mirrorLayer != null || isLauncherVisible())) return true;
+                return super.onInterceptTouchEvent(ev);
+            }
+            @Override public boolean dispatchKeyEvent(final KeyEvent event) {
+                if (event.getAction()==KeyEvent.ACTION_DOWN && endWelcome("key") && event.getKeyCode()==KeyEvent.KEYCODE_BACK) welcomeBack = true;
+                if (welcomeBack && event.getKeyCode()==KeyEvent.KEYCODE_BACK) { // Back only ends the animation, the launcher stays
+                    if (event.getAction()==KeyEvent.ACTION_UP) welcomeBack = false;
+                    return true;
+                }
+                if (!testMode && event.getAction()==KeyEvent.ACTION_DOWN) Log.i(TAG,"INPUT_RAW_KEY code="+event.getKeyCode()+" scan="+event.getScanCode()+" flags="+event.getFlags()+" repeat="+event.getRepeatCount()+" source="+event.getSource()+" device="+event.getDeviceId());
+                if (!testMode && !PermissionClickService.keysObserved) {
+                    // Same rules as the accessibility path; observed, not consumed.
+                    int panel = windowSidePanel.onKey(event.getKeyCode(), event.getAction(), event.getRepeatCount(),
+                        event.isCanceled(), event.getEventTime() - event.getDownTime());
+                    if (panel == HomeToggle.SidePanel.SHORT) onObservedSidePanel();
+                    else if (panel == HomeToggle.SidePanel.LONG) { Log.i(TAG, "SIDE_PANEL_LONG via window"); openSettings(AaOverlayService.this); }
+                }
+                if(!testMode && (event.getKeyCode()==87 || event.getKeyCode()==88 || event.getKeyCode()==138 || event.getKeyCode()==139))
+                    Log.i(TAG,"INPUT_MEDIA_RAW code="+event.getKeyCode()+" scan="+event.getScanCode()+" action="+event.getAction()+" repeat="+event.getRepeatCount()+" source="+event.getSource()+" device="+event.getDeviceId()+" canceled="+event.isCanceled()+" heldMs="+(event.getEventTime()-event.getDownTime()));
+                if(!testMode && touchListener!=null){
+                    int media=mediaButtons.dispatch(
+                            event.getKeyCode(),event.getScanCode(),event.getSource(),event.getDeviceId(),
+                            event.getAction(),event.getRepeatCount(),event.isCanceled(),
+                            event.getAction()==KeyEvent.ACTION_UP?event.getEventTime()-event.getDownTime():0,
+                            new InputEvents.KeyConsumer(){
+                        public void send(final int mappedCode,boolean down){
+                            if(!AppSettings.feature(AaOverlayService.this,AppSettings.BTN_SKIP)){if(down)Log.i(TAG,"INPUT_MEDIA_KEY ignored: skip switched off in Buttons");return;}
+                            Log.i(TAG,"INPUT_MEDIA_KEY raw="+event.getKeyCode()+" mapped="+mappedCode+" down="+down);
+                            if(down){touchListener.onAaKey(mappedCode,true,event.getEventTime());return;}
+                            // Stock sends the release 100 ms after the press.
+                            handler.postDelayed(new Runnable(){public void run(){
+                                if(touchListener!=null)touchListener.onAaKey(mappedCode,false,android.os.SystemClock.uptimeMillis());
+                            }},100);
+                        }
+                    });
+                    if(event.getAction()==KeyEvent.ACTION_DOWN && event.getRepeatCount()==0){nightKeyDown=event.getDownTime();nightKeyCode=event.getKeyCode();nightKeyDevice=event.getDeviceId();}
+                    if(media==0 && event.getAction()==KeyEvent.ACTION_UP && !event.isCanceled() && event.getDownTime()==nightKeyDown
+                            && event.getKeyCode()==nightKeyCode && event.getDeviceId()==nightKeyDevice
+                            && InputEvents.isNightHold(event.getKeyCode(),event.getScanCode(),event.getEventTime()-event.getDownTime())){
+                        nightKeyDown=-1;
+                        if(AppSettings.feature(AaOverlayService.this,AppSettings.BTN_NIGHT_HOLD))cycleNight();
+                    }
+                    if(media==0 && event.getAction()==KeyEvent.ACTION_UP)Log.i(TAG,"INPUT_MEDIA_NOT_SENT raw="+event.getKeyCode()+" heldMs="+(event.getEventTime()-event.getDownTime()));
+                    if(media>=0)return true;
+                }
+                if(!testMode && (event.getKeyCode()==38 || event.getKeyCode()==39)){
+                    if(!bZoneDeviceLogged){
+                        bZoneDeviceLogged=true;
+                        android.view.InputDevice inputDevice=event.getDevice();
+                        Log.i(TAG,"INPUT_BZONE_DEVICE "+(inputDevice==null?"unavailable":
+                            "name="+inputDevice.getName()+" descriptor="+inputDevice.getDescriptor()+" vendor="+inputDevice.getVendorId()+" product="+inputDevice.getProductId()));
+                    }
+                    Log.i(TAG,"INPUT_BZONE_RAW code="+event.getKeyCode()+" scan="+event.getScanCode()+" action="+event.getAction()+" repeat="+event.getRepeatCount()+" source="+event.getSource()+" device="+event.getDeviceId()+" enabled="+bZoneEnabled);
+                    if(bZoneEnabled && touchListener!=null && bZoneSwipe.dispatch(
+                            event.getKeyCode(),event.getScanCode(),event.getSource(),event.getDeviceId(),
+                            event.getAction(),event.getRepeatCount(),new InputEvents.KeyConsumer(){
+                        public void send(int mappedCode,boolean down){
+                            Log.i(TAG,"INPUT_BZONE_KEY raw="+event.getKeyCode()+" mapped="+mappedCode+" down="+down);
+                            if(focusCapture!=null)focusCapture.key(event.getKeyCode(),mappedCode,down);
+                            touchListener.onAaKey(mappedCode,down,event.getEventTime());
+                        }
+                    }))return true;
+                }
+                if (!testMode && mirrorLayer != null && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                    int back = mirrorBackHold.onKey(event.getAction(), event.getRepeatCount(), event.isCanceled(),
+                        event.getEventTime() - event.getDownTime());
+                    if (back == HomeToggle.BackHold.SHORT) {
+                        Log.i(TAG, "MIRROR_BACK_SHORT");
+                        if (mirrorReceiver != null) mirrorReceiver.sendBack();
+                    } else if (back == HomeToggle.BackHold.MINIMIZE) {
+                        Log.i(TAG, "MIRROR_EXIT_TO_LAUNCHER_BY_BACK_HOLD");
+                        if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
+                        hideMirrorLayer();
+                        showLauncherLayer();
+                    }
+                    return true;
+                }
+                if (!testMode && isLauncherVisible() && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+                    int back = mirrorBackHold.onKey(event.getAction(), event.getRepeatCount(), event.isCanceled(),
+                        event.getEventTime() - event.getDownTime());
+                    if (back == HomeToggle.BackHold.SHORT) {
+                        if (launcherView != null && launcherView.isMenuOpen()) launcherView.closeMenu();
+                        else hideLauncherLayer();
+                    } else if (back == HomeToggle.BackHold.MINIMIZE) {
+                        homeToggle.minimizedByBack();
+                        minimizeOverlay();
+                    }
+                    return true;
+                }
+                if (!testMode && touchListener != null && event.getKeyCode()==KeyEvent.KEYCODE_BACK) {
+                    // Honda consumes Home while this window has focus, so a long Back is the way out.
+                    int back=backHold.onKey(event.getAction(),event.getRepeatCount(),event.isCanceled(),event.getEventTime()-event.getDownTime());
+                    if(back==HomeToggle.BackHold.SHORT){
+                        Log.i(TAG,"INPUT_KEY code=4 mapped=4 shortBackPair");
+                        touchListener.onAaKey(4,true,event.getEventTime());
+                        touchListener.onAaKey(4,false,event.getEventTime());
+                    }else if(back==HomeToggle.BackHold.MINIMIZE && !AppSettings.feature(AaOverlayService.this,AppSettings.BTN_BACK_HOLD)){
+                        Log.i(TAG,"BACK_LONG_PRESS sent as Back: hold switched off in Buttons");
+                        touchListener.onAaKey(4,true,event.getEventTime());
+                        touchListener.onAaKey(4,false,event.getEventTime());
+                    }else if(back==HomeToggle.BackHold.MINIMIZE){
+                        Log.i(TAG,"BACK_LONG_PRESS minimize");
+                        homeToggle.minimizedByBack();
+                        minimizeOverlay();
+                    }
+                    return true;
+                }
+                if (!testMode && touchListener != null) {
+                    boolean consumed=InputEvents.dispatchKey(event.getKeyCode(),event.getAction(),new InputEvents.KeyConsumer(){
+                        public void send(int mappedCode,boolean down){
+                            Log.i(TAG,"INPUT_KEY code="+event.getKeyCode()+" mapped="+mappedCode+" action="+event.getAction());
+                            if(focusCapture!=null)focusCapture.key(event.getKeyCode(),mappedCode,down);
+                            touchListener.onAaKey(mappedCode,down,event.getEventTime());
+                        }
+                    });
+                    if(consumed)return true;
+                }
+                return super.dispatchKeyEvent(event);
+            }
+            @Override public boolean dispatchHoverEvent(MotionEvent event) {
+                if (!testMode && mirrorLayer != null) {
+                    return handleMirrorHover(event);
+                }
+                if (!testMode && isLauncherVisible()) {
+                    return handleLauncherHover(event);
+                }
+                int action=InputEvents.hoverAction(event.getActionMasked());
+                if (!testMode && touchListener != null && action>=0) {
+                    action=hoverContact.action(event.getActionMasked());
+                    if(action<0){
+                        Log.i(TAG,"INPUT_HOVER_DUPLICATE_ENTER_DROPPED");
+                        return true;
+                    }
+                    MotionEvent mapped=MotionEvent.obtain(event);
+                    try { mapped.setAction(action); return handleTouch(mapped); }
+                    finally { mapped.recycle(); }
+                }
+                return super.dispatchHoverEvent(event);
+            }
+        };
+        if(!testMode){
+            Log.i(TAG,"INPUT_HOVER_DEDUP_V1 hoverForwarded=true directionalKeysUnchanged=true");
+            Log.i(TAG,"INPUT_BZONE_RELEASE_V1 enabled="+bZoneEnabled+" primaryKeysUnchanged=true");
+        }
+        container.setFocusable(!testMode);
+        container.setFocusableInTouchMode(!testMode);
+        container.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        container.setOnFocusChangeListener(new View.OnFocusChangeListener() {
+            public void onFocusChange(View view,boolean focused) { Log.i(TAG,"INPUT_FOCUS="+focused); }
+        });
+        container.setBackgroundColor(Color.BLACK);
+        container.setClipChildren(true);
+
+        // TextureView — reserved for MediaCodec, never locked for Canvas
+        textureView = new TextureView(this);
+        textureView.setOpaque(false);
+        textureView.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override
+            public void onSurfaceTextureAvailable(SurfaceTexture st, int width, int height) {
+                Log.i(TAG, "TextureView surface available: " + width + "x" + height);
+                applyVideoTransform();
+                videoSurface = new Surface(st);
+                surfaceReady = true;
+                if (surfaceReadyListener != null) {
+                    surfaceReadyListener.onSurfaceReady(videoSurface, width, height);
+                }
+            }
+
+            @Override
+            public void onSurfaceTextureSizeChanged(SurfaceTexture st, int width, int height) {
+                Log.i(TAG, "TextureView surface resized: " + width + "x" + height);
+                applyVideoTransform();
+            }
+
+            @Override
+            public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                Log.i(TAG, "TextureView surface destroyed — keeping SurfaceTexture for decoder drain");
+                surfaceReady = false;
+                if (surfaceReadyListener != null) {
+                    surfaceReadyListener.onSurfaceLost();
+                }
+                videoSurface = null;
+                return false;
+            }
+
+            @Override
+            public void onSurfaceTextureUpdated(SurfaceTexture st) { if(focusCapture!=null)focusCapture.firstTextureUpdate(textureView); }
+        });
+
+        container.addView(textureView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Diagnostic overlay view — drawn ON TOP of TextureView, doesn't touch its Surface
+        if (testMode) {
+            diagnosticView = new View(this) {
+                @Override
+                protected void onDraw(Canvas canvas) {
+                    drawTestPatternToCanvas(canvas);
+                    if (lastTouchAaX >= 0) {
+                        Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+                        dot.setColor(Color.CYAN);
+                        canvas.drawCircle(lastTouchAaX, lastTouchAaY, 15, dot);
+                        Paint label = new Paint(Paint.ANTI_ALIAS_FLAG);
+                        label.setColor(Color.CYAN);
+                        label.setTextSize(16);
+                        canvas.drawText("(" + (int) lastTouchAaX + "," + (int) lastTouchAaY + ")",
+                            lastTouchAaX + 20, lastTouchAaY - 5, label);
+                    }
+                }
+            };
+            container.addView(diagnosticView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        container.setOnTouchListener(new View.OnTouchListener() {
+            @Override
+            public boolean onTouch(View v, MotionEvent event) {
+                if (mirrorLayer != null) return handleMirrorTouch(event);
+                if (isLauncherVisible()) return handleLauncherTouch(event);
+                if(testMode)return handleTouch(event);
+                int action=event.getActionMasked();
+                Log.i(TAG,"INPUT_PAD_PRESS action="+action+" pointers="+event.getPointerCount()+" buttons="+event.getButtonState());
+                if(absoluteMode()){
+                    // T71: a press in the side-panel strip never taps (the strip only scrolls).
+                    float[] p=toActive(event.getX(),event.getY());
+                    if(sideScroll(event.getX(),event.getY(),false)){
+                        if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)scrollStrip.leave(); // never leave a drag held
+                        return true;
+                    }
+                    if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_MOVE){
+                        absoluteTouch.hover(p[0],p[1],SystemClock.uptimeMillis());
+                        // T140: the ring stays where the tap will land while pressed, until it becomes a drag.
+                        if(!absoluteTouch.isSteady() || !absoluteTouch.isPressed() || absoluteTouch.isDragging())
+                            moveTouchCursor(event.getX()*OVERLAY_W/TOUCHPAD_X_MAX,event.getY()*OVERLAY_H/TOUCHPAD_Y_MAX);
+                    }
+                    int touch=absoluteTouch.press(action,SystemClock.uptimeMillis());
+                    if(touch>=0 && touchListener!=null){
+                        int activeW=videoGeometry!=null?videoGeometry.activeWidth:VIDEO_W;
+                        int activeH=videoGeometry!=null?videoGeometry.activeHeight:VIDEO_H;
+                        touchListener.onAaTouchscreen(touch,
+                            AbsoluteTouch.frameX(absoluteTouch.x(),activeW,AbsoluteTouch.FRAME_W),
+                            touchFrameY(absoluteTouch.y(),activeH),event.getEventTime());
+                    }
+                    return true;
+                }
+                sendSelectTransition(selectPress.action(action),event.getEventTime());
+                return true;
+            }
+        });
+
+        int windowFlags = (testMode ? WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE : WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM)
+                | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS
+                | WindowManager.LayoutParams.FLAG_FULLSCREEN
+                | WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED;
+
+        WindowManager.LayoutParams params = new WindowManager.LayoutParams(
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.MATCH_PARENT,
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
+            windowFlags,
+            PixelFormat.TRANSLUCENT
+        );
+        params.gravity = Gravity.TOP | Gravity.LEFT;
+        params.x = 0;
+        params.y = 0;
+
+        try {
+            wm.addView(container, params);
+            if (!testMode) Log.i(TAG,"INPUT_FOCUS_REQUEST="+container.requestFocus());
+            overlayParams = params;
+
+            Log.i(TAG, "Overlay added: TYPE_SYSTEM_ERROR " + OVERLAY_W + "x" + OVERLAY_H);
+        } catch (Exception e) {
+            Log.e(TAG, "Failed to add overlay: " + e);
+            return;
+        }
+
+        if (!testMode) {
+            try {
+                registerReceiver(homeReceiver, new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
+                homeReceiverRegistered = true;
+            } catch (RuntimeException e) { Log.w(TAG, "HOME_RECEIVER_UNAVAILABLE " + e.getClass().getSimpleName()); }
+            initLauncherLayer();
+            startMirrorReceiver();
+        }
+
+        if(!testMode && AaSessionService.flags().volumeDisplay)startVolumeFeedback();
+        else if(!testMode)Log.i(TAG,"VOLUME_FEEDBACK_DISABLED by settings");
+
+        if (testMode) {
+            handler.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    Log.i(TAG, "Test mode auto-dismiss after " + TEST_DISMISS_MS + "ms");
+                    removeOverlay();
+                    stopSelf();
+                }
+            }, TEST_DISMISS_MS);
+        }
+    }
+
+    private void sendSelectTransition(int transition,long eventTime) {
+        if(transition<0)return;
+        Log.i(TAG,"INPUT_PAD_SELECT down="+(transition==1));
+        if(touchListener!=null)touchListener.onAaKey(23,transition==1,eventTime);
+    }
+
+    private boolean handleTouch(MotionEvent event) {
+        float rawX = event.getX();
+        float rawY = event.getY();
+
+        float aaX = rawX * (VIDEO_W / TOUCHPAD_X_MAX);
+        float aaY = rawY * (VIDEO_H / TOUCHPAD_Y_MAX);
+        if (projection != null) {
+            aaX = projection.viewToActiveX(rawX * projection.viewWidth / TOUCHPAD_X_MAX);
+            aaY = projection.viewToActiveY(rawY * projection.viewHeight / TOUCHPAD_Y_MAX);
+        }
+
+        if (aaX < 0) aaX = 0;
+        int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
+        int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
+        if (aaX >= activeW) aaX = activeW - 1;
+        if (aaY < 0) aaY = 0;
+        if (aaY >= activeH) aaY = activeH - 1;
+
+        int act = event.getActionMasked();
+        String actName;
+        if (act == MotionEvent.ACTION_DOWN) {
+            actName = "DOWN";
+            touchCount++;
+        } else if (act == MotionEvent.ACTION_MOVE) {
+            actName = "MOVE";
+        } else if (act == MotionEvent.ACTION_UP) {
+            actName = "UP";
+        } else {
+            actName = "action=" + act;
+        }
+
+        Log.i(TAG, "TOUCH #" + touchCount + " " + actName
+            + " raw=(" + (int) rawX + "," + (int) rawY + ")"
+            + " aa=(" + (int) aaX + "," + (int) aaY + ")"
+            + " coordinateMode=" + (projection == null ? "legacy-diagnostic" : "active-geometry")
+            + " nativePad=raw");
+
+        if (absoluteMode() && !testMode) {
+            boolean lifted = act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL;
+            boolean wasStrip = scrollStrip.active();
+            boolean strip = lifted ? (sideScroll(rawX, rawY, true) || wasStrip) : sideScroll(rawX, rawY, false);
+            if (!strip) {
+                absoluteTouch.hover(aaX, aaY, SystemClock.uptimeMillis());
+                moveTouchCursor(rawX * OVERLAY_W / TOUCHPAD_X_MAX, rawY * OVERLAY_H / TOUCHPAD_Y_MAX);
+            }
+        }
+        if (touchListener != null) {
+            touchListener.onAaTouch(act, rawX, rawY, aaX, aaY, event.getEventTime());
+        }
+
+        if (testMode && diagnosticView != null) {
+            lastTouchAaX = aaX;
+            lastTouchAaY = aaY;
+            diagnosticView.invalidate();
+        }
+
+        return true;
+    }
+
+    private void drawTestPatternToCanvas(Canvas canvas) {
+        int w = canvas.getWidth();
+        int h = canvas.getHeight();
+
+        canvas.drawColor(Color.argb(200, 0, 0, 0));
+
+        Paint gridPaint = new Paint();
+        gridPaint.setColor(Color.argb(60, 0, 255, 0));
+        gridPaint.setStrokeWidth(1);
+        for (int x = 0; x <= w; x += 100) canvas.drawLine(x, 0, x, h, gridPaint);
+        for (int y = 0; y <= h; y += 100) canvas.drawLine(0, y, w, y, gridPaint);
+
+        Paint majorPaint = new Paint();
+        majorPaint.setColor(Color.argb(120, 0, 255, 0));
+        majorPaint.setStrokeWidth(2);
+        for (int x = 0; x <= w; x += 320) canvas.drawLine(x, 0, x, h, majorPaint);
+        for (int y = 0; y <= h; y += 180) canvas.drawLine(0, y, w, y, majorPaint);
+
+        // Touchpad right boundary
+        Paint touchBound = new Paint();
+        touchBound.setColor(Color.YELLOW);
+        touchBound.setStrokeWidth(3);
+        canvas.drawLine(1325, 0, 1325, h, touchBound);
+
+        // Status bar line
+        Paint statusPaint = new Paint();
+        statusPaint.setColor(Color.RED);
+        statusPaint.setStrokeWidth(2);
+        canvas.drawLine(0, 32, w, 32, statusPaint);
+
+        // 1280x720 reference box
+        Paint videoBound = new Paint();
+        videoBound.setColor(Color.CYAN);
+        videoBound.setStrokeWidth(2);
+        videoBound.setStyle(Paint.Style.STROKE);
+        canvas.drawRect(0, 0, 1280, 720, videoBound);
+
+        // Corners
+        Paint corner = new Paint();
+        corner.setColor(Color.WHITE);
+        int cs = 20;
+        canvas.drawRect(0, 0, cs, cs, corner);
+        canvas.drawRect(w - cs, 0, w, cs, corner);
+        canvas.drawRect(0, h - cs, cs, h, corner);
+        canvas.drawRect(w - cs, h - cs, w, h, corner);
+
+        Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+        text.setColor(Color.WHITE);
+        text.setTextSize(28);
+        text.setTextAlign(Paint.Align.CENTER);
+
+        Paint smallText = new Paint(Paint.ANTI_ALIAS_FLAG);
+        smallText.setColor(Color.WHITE);
+        smallText.setTextSize(18);
+        smallText.setTextAlign(Paint.Align.CENTER);
+
+        float cx = w / 2f;
+        canvas.drawText("AA OVERLAY — SURFACE TEST", cx, h / 2f - 60, text);
+        canvas.drawText("Overlay: " + w + "x" + h + "  Active video: " + VIDEO_W + "x" + VIDEO_H, cx, h / 2f - 20, smallText);
+        canvas.drawText("Protocol: 1920x1080 nominal, 360px margin = 1920x720 active", cx, h / 2f + 5, smallText);
+        canvas.drawText("Yellow = touchpad edge (x=1325)  |  Red = status bar (y=32)", cx, h / 2f + 30, smallText);
+        canvas.drawText("Cyan rect = 1280x720 reference  |  White corners = overlay edges", cx, h / 2f + 55, smallText);
+        canvas.drawText("Touch: raw * " + String.format("%.3f", VIDEO_W / TOUCHPAD_X_MAX)
+            + " in X (touchpad to full width)", cx, h / 2f + 80, smallText);
+        canvas.drawText("TextureView surface reserved for MediaCodec (not Canvas-locked)", cx, h / 2f + 105, smallText);
+        canvas.drawText("Auto-dismiss in 60s  |  Tap to see scaled coordinate", cx, h / 2f + 135, smallText);
+    }
+
+    public Surface getVideoSurface() {
+        return surfaceReady ? videoSurface : null;
+    }
+
+    public void setVideoGeometry(final int codecW, final int codecH, final int activeW, final int activeH) {
+        handler.post(new Runnable() {
+            public void run() {
+                if (destroyed) return;
+                try {
+                    VideoGeometry next = new VideoGeometry(codecW, codecH, activeW, activeH);
+                    if (videoGeometry != null && (videoGeometry.codecWidth != codecW
+                            || videoGeometry.codecHeight != codecH || videoGeometry.activeWidth != activeW
+                            || videoGeometry.activeHeight != activeH)) decodedWidth = decodedHeight = 0;
+                    videoGeometry = next;
+                    applyVideoTransform();
+                } catch (IllegalArgumentException e) {
+                    videoGeometry = null;
+                    decodedWidth = decodedHeight = 0;
+                    rejectVideoTransform(e);
+                }
+            }
+        });
+    }
+
+    public void setDecodedVisibleSize(final int width, final int height) {
+        handler.post(new Runnable() {
+            public void run() {
+                if (destroyed) return;
+                decodedWidth = width; decodedHeight = height;
+                applyVideoTransform();
+            }
+        });
+    }
+
+    private void rejectVideoTransform(IllegalArgumentException reason) {
+        projection = null;
+        if (textureView != null) textureView.setTransform(new Matrix());
+        Log.e(TAG, "VIDEO_GEOMETRY_REJECTED: " + reason.getMessage());
+    }
+
+    private void applyVideoTransform() {
+        if (testMode || textureView == null || videoGeometry == null
+                || textureView.getWidth() <= 0 || textureView.getHeight() <= 0) return;
+        try {
+            int width = decodedWidth == 0 ? videoGeometry.codecWidth : decodedWidth;
+            int height = decodedHeight == 0 ? videoGeometry.codecHeight : decodedHeight;
+            projection = videoGeometry.project(width, height, textureView.getWidth(), textureView.getHeight());
+            Matrix matrix = new Matrix();
+            matrix.setValues(projection.matrixValues());
+            textureView.setTransform(matrix);
+            textureView.invalidate();
+            Log.i(TAG, "VIDEO_GEOMETRY_V1 mode=" + projection.mode
+                + " visible=" + width + "x" + height
+                + " active=" + videoGeometry.activeWidth + "x" + videoGeometry.activeHeight
+                + " view=" + projection.viewWidth + "x" + projection.viewHeight
+                + " sourceOffset=" + projection.sourceLeft + "," + projection.sourceTop
+                + " transform=" + projection.scaleX + "," + projection.scaleY
+                + "," + projection.translateX + "," + projection.translateY
+                + " decodedFormatConfirmed=" + (decodedWidth != 0));
+        } catch (IllegalArgumentException e) { rejectVideoTransform(e); }
+    }
+
+    public boolean isSurfaceReady() {
+        return surfaceReady;
+    }
+
+    public void setTouchListener(TouchListener listener) {
+        this.touchListener = listener;
+    }
+
+    public void setSurfaceReadyListener(SurfaceReadyListener listener) {
+        this.surfaceReadyListener = listener;
+    }
+
+    /** Hide AA without ending it: transparent, not touchable, not focusable; small AA button shown. */
+    private void minimizeOverlay() {
+        if (container == null || overlayParams == null) return;
+        sendSelectTransition(selectPress.action(MotionEvent.ACTION_CANCEL), SystemClock.uptimeMillis());
+        releaseAbsoluteTouch("minimize");
+        mediaButtons.reset();
+        nightKeyDown = -1;
+        backHold.reset();
+        overlayParams.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        overlayParams.alpha = 0f;
+        try { wm.updateViewLayout(container, overlayParams); }
+        catch (RuntimeException e) { Log.w(TAG, "OVERLAY_MINIMIZE_FAILED " + e.getClass().getSimpleName()); homeToggle.reset(); overlayParams.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE); overlayParams.alpha = 1f; return; }
+        // T110: no blue AA button: the touchpad only gives a general press there, so it could not be tapped (car, Nov 7).
+        Log.i(TAG, "OVERLAY_MINIMIZED session continues; tap Hackura to return");
+    }
+
+    private void restoreOverlay(String how) {
+        if (container == null || overlayParams == null) { removeRestoreButton(); homeToggle.reset(); return; }
+        int oldFlags = overlayParams.flags;
+        overlayParams.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        overlayParams.alpha = 1f;
+        try { wm.updateViewLayout(container, overlayParams); }
+        catch (RuntimeException e) {
+            // Stay minimized with the button available.
+            overlayParams.flags = oldFlags; overlayParams.alpha = 0f;
+            homeToggle.minimizedByBack();
+            Log.w(TAG, "OVERLAY_RESTORE_FAILED " + e.getClass().getSimpleName()); return;
+        }
+        removeRestoreButton();
+        homeToggle.restored();
+        AaSessionService.overlayRestored();
+        Log.i(TAG, "OVERLAY_RESTORED via=" + how + " INPUT_FOCUS_REQUEST=" + container.requestFocus());
+    }
+
+    private void showRestoreButton() {
+        if (restoreButton != null) return;
+        TextView button = new TextView(this);
+        button.setText("AA");
+        button.setTextSize(24);
+        button.setTextColor(Color.WHITE);
+        button.setGravity(Gravity.CENTER);
+        button.setBackgroundColor(0xE61A73E8);
+        button.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { restoreOverlay("button"); }
+        });
+        WindowManager.LayoutParams p = new WindowManager.LayoutParams(120, 64,
+            WindowManager.LayoutParams.TYPE_SYSTEM_ERROR,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT);
+        p.gravity = Gravity.BOTTOM | Gravity.LEFT;
+        p.x = 16;
+        p.y = 16;
+        try { wm.addView(button, p); restoreButton = button; }
+        catch (RuntimeException e) { Log.w(TAG, "RESTORE_BUTTON_UNAVAILABLE " + e.getClass().getSimpleName()); }
+    }
+
+    private void removeRestoreButton() {
+        if (restoreButton == null) return;
+        try { wm.removeView(restoreButton); restoreButton = null; }
+        catch (RuntimeException e) { Log.w(TAG, "RESTORE_BUTTON_REMOVE_FAILED " + e.getClass().getSimpleName()); }
+    }
+
+    private void startVolumeFeedback() {
+        try { // hidden API on API 22; fall back to the highest level seen (at least 40)
+            Object am=getSystemService(AUDIO_SERVICE);
+            volumeMax=(Integer)am.getClass().getMethod("getMasterMaxVolume").invoke(am);
+        } catch (Exception ignored) { volumeMax=-1; }
+        final float scale=AaSessionService.flags().volumeScale();
+        Log.i(TAG,"VOLUME_HUD_STYLE panel scale="+scale+" max="+volumeMax);
+        final float density=getResources().getDisplayMetrics().density*scale;
+        volumeHud=new View(this){
+            private final Paint panel=new Paint(Paint.ANTI_ALIAS_FLAG), track=new Paint(Paint.ANTI_ALIAS_FLAG),
+                fill=new Paint(Paint.ANTI_ALIAS_FLAG), text=new Paint(Paint.ANTI_ALIAS_FLAG), label=new Paint(Paint.ANTI_ALIAS_FLAG);
+            {
+                panel.setColor(0xE6181A1F); track.setColor(0x40FFFFFF); fill.setColor(0xFF8AB4F8);
+                text.setColor(Color.WHITE); text.setTextSize(30*density/1.5f); text.setTextAlign(Paint.Align.RIGHT);
+                label.setColor(0xB3FFFFFF); label.setTextSize(20*density/1.5f); label.setLetterSpacing(0.1f);
+            }
+            @Override protected void onDraw(Canvas c){
+                float w=getWidth(),h=getHeight(),r=h/2f;
+                c.drawRoundRect(new android.graphics.RectF(0,0,w,h),r,r,panel);
+                float left=h*0.55f, right=w-h*1.25f, mid=h/2f, bar=h*0.14f;
+                c.drawText("VOL",h*0.45f,mid+label.getTextSize()/3f,label);
+                left+=label.measureText("VOL")+h*0.2f;
+                c.drawRoundRect(new android.graphics.RectF(left,mid-bar/2,right,mid+bar/2),bar/2,bar/2,track);
+                int level=Math.max(0,volumeFeedback.level());
+                int max=volumeMax>0?volumeMax:Math.max(40,level);
+                float frac=Math.min(1f,level/(float)max);
+                if(frac>0)c.drawRoundRect(new android.graphics.RectF(left,mid-bar/2,left+(right-left)*frac,mid+bar/2),bar/2,bar/2,fill);
+                c.drawText(String.valueOf(level),w-h*0.4f,mid+text.getTextSize()/3f,text);
+            }
+        };
+        volumeHud.setFocusable(false);
+        volumeHud.setFocusableInTouchMode(false);
+        volumeHud.setClickable(false);
+        volumeHud.setLongClickable(false);
+        volumeHud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        volumeHud.setVisibility(View.GONE);
+        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(Math.round(440*scale),Math.round(68*scale),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        layout.topMargin=16;
+        container.addView(volumeHud,layout);
+        try {
+            registerReceiver(volumeReceiver,new IntentFilter(VolumeFeedback.ACTION));
+            volumeReceiverRegistered=true;
+            Log.i(TAG,"VOLUME_FEEDBACK_REGISTERED source=ANDROID_MASTER_VOLUME");
+        }catch(RuntimeException error){
+            Log.w(TAG,"VOLUME_FEEDBACK_UNAVAILABLE type="+error.getClass().getSimpleName());
+        }
+    }
+
+    private void showVolumeFeedback() {
+        if(destroyed || volumeHud==null || volumeFeedback.level()<0)return;
+        if(volumeHud instanceof TextView){ // plain T24 look, unchanged
+            ((TextView)volumeHud).setText("Volume "+volumeFeedback.level());
+            volumeHud.setVisibility(View.VISIBLE);
+        }else{
+            volumeHud.animate().cancel();
+            if(volumeHud.getVisibility()!=View.VISIBLE){volumeHud.setAlpha(0f);volumeHud.setVisibility(View.VISIBLE);}
+            volumeHud.animate().alpha(1f).setDuration(150).start();
+            volumeHud.invalidate();
+        }
+        volumeHud.bringToFront();
+        handler.removeCallbacks(hideVolumeHud);
+        handler.postDelayed(hideVolumeHud,VolumeFeedback.DISPLAY_MS);
+        Log.i(TAG,"VOLUME_FEEDBACK_SHOWN level="+volumeFeedback.level());
+    }
+
+    /** Pad coordinates to visible-picture coordinates, same mapping as handleTouch. */
+    private float[] toActive(float rawX, float rawY) {
+        float aaX = rawX * (VIDEO_W / TOUCHPAD_X_MAX), aaY = rawY * (VIDEO_H / TOUCHPAD_Y_MAX);
+        if (projection != null) {
+            aaX = projection.viewToActiveX(rawX * projection.viewWidth / TOUCHPAD_X_MAX);
+            aaY = projection.viewToActiveY(rawY * projection.viewHeight / TOUCHPAD_Y_MAX);
+        }
+        int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
+        int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
+        return new float[]{Math.max(0, Math.min(activeW - 1, aaX)), Math.max(0, Math.min(activeH - 1, aaY))};
+    }
+
+    /** Sends UP for a touch still held (minimize, teardown) so the phone never keeps a stuck finger. */
+    private void releaseAbsoluteTouch(String why) {
+        scrollStrip.leave(); // never leave a strip drag held on the phone
+        if (!absoluteTouch.release() || touchListener == null) return; // release whenever a touch is held
+        int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
+        int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
+        touchListener.onAaTouchscreen(1,
+            AbsoluteTouch.frameX(absoluteTouch.x(), activeW, AbsoluteTouch.FRAME_W),
+            touchFrameY(absoluteTouch.y(), activeH), SystemClock.uptimeMillis());
+        Log.i(TAG, "ABSOLUTE_TOUCH_RELEASED why=" + why);
+    }
+
+    /** Small ring showing where a press will tap (absolute mode). Non-focusable, non-touchable. */
+    private void moveTouchCursor(float screenX, float screenY) {
+        if (container == null) return;
+        if (touchCursor == null) {
+            touchCursor = new View(this) {
+                // White ring with a dark outline and centre dot: visible on light map and dark UI alike.
+                private final Paint outline = new Paint(Paint.ANTI_ALIAS_FLAG), ring = new Paint(Paint.ANTI_ALIAS_FLAG), dot = new Paint(Paint.ANTI_ALIAS_FLAG);
+                {
+                    outline.setStyle(Paint.Style.STROKE); outline.setStrokeWidth(10); outline.setColor(0xCC000000);
+                    ring.setStyle(Paint.Style.STROKE); ring.setStrokeWidth(5); ring.setColor(0xFFFFFFFF);
+                    dot.setColor(0xFFFFFFFF);
+                }
+                @Override protected void onDraw(Canvas c) {
+                    float cx = getWidth()/2f, cy = getHeight()/2f, r = getWidth()/2f-7;
+                    c.drawCircle(cx, cy, r, outline); c.drawCircle(cx, cy, r, ring);
+                    c.drawCircle(cx, cy, 5, outline); c.drawCircle(cx, cy, 3.5f, dot);
+                }
+            };
+            touchCursor.setFocusable(false);
+            touchCursor.setClickable(false);
+            container.addView(touchCursor, new FrameLayout.LayoutParams(48, 48));
+        }
+        touchCursor.setX(screenX - 24);
+        touchCursor.setY(screenY - 24);
+        touchCursor.bringToFront();
+        // T110: shown while the finger moves, hidden after CURSOR_HIDE_MS still (operator request).
+        touchCursor.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideCursor);
+        handler.postDelayed(hideCursor, CURSOR_HIDE_MS);
+    }
+
+    private static final int MAX_NP_ART_BYTES = 512 * 1024;
+    private static final int MAX_NP_ART_PX = 180;
+    private static volatile String lastMediaSong = "";
+    private static volatile String lastMediaArtist = "";
+    private static volatile String lastMediaAlbum = "";
+    private static volatile String lastMediaSource = "";
+    private static volatile Bitmap lastMediaArt = null;
+    private static volatile int lastMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+
+    static void updateMediaState(final int state, final String source) {
+        lastMediaState = state;
+        if (source != null) lastMediaSource = source;
+        final AaOverlayService inst = instance;
+        if (inst == null || inst.destroyed) return;
+        inst.handler.post(new Runnable() {
+            @Override public void run() {
+                if (inst.launcherView != null) {
+                    inst.launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
+                }
+            }
+        });
+    }
+
+    static void updateMediaMetadata(final String song, final String album, final String artist, final byte[] art) {
+        Bitmap decoded = null;
+        if (art != null && art.length > 0 && art.length <= MAX_NP_ART_BYTES) {
+            try {
+                BitmapFactory.Options o = new BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                BitmapFactory.decodeByteArray(art, 0, art.length, o);
+                int sample = 1;
+                while (Math.max(o.outWidth, o.outHeight) / sample > MAX_NP_ART_PX) sample *= 2;
+                o = new BitmapFactory.Options();
+                o.inSampleSize = sample;
+                o.inPreferredConfig = Bitmap.Config.RGB_565;
+                decoded = BitmapFactory.decodeByteArray(art, 0, art.length, o);
+            } catch (RuntimeException | OutOfMemoryError ignored) {
+                decoded = null;
+            }
+        }
+        final Bitmap bmp = decoded;
+        final String s = song == null ? "" : song.trim();
+        final String ar = artist == null ? "" : artist.trim();
+        final String al = album == null ? "" : album.trim();
+        lastMediaSong = s;
+        lastMediaArtist = ar;
+        lastMediaAlbum = al;
+        lastMediaArt = bmp;
+        final AaOverlayService inst = instance;
+        if (inst == null || inst.destroyed) return;
+        inst.handler.post(new Runnable() {
+            @Override public void run() {
+                if (inst.launcherView != null) {
+                    inst.launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
+                }
+            }
+        });
+    }
+
+    static void clearMedia() {
+        lastMediaSong = "";
+        lastMediaArtist = "";
+        lastMediaAlbum = "";
+        lastMediaSource = "";
+        lastMediaArt = null;
+        lastMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+        final AaOverlayService inst = instance;
+        if (inst == null || inst.destroyed) return;
+        inst.handler.post(new Runnable() {
+            @Override public void run() {
+                if (inst.launcherView != null) {
+                    inst.launcherView.setNowPlaying("", "", "", null, lastMediaState);
+                }
+            }
+        });
+    }
+
+    /** A phone video or car app is what the driver sees now (not Android Auto, not the launcher). */
+    private boolean videoOnScreen() {
+        return !testMode && mirrorLayer != null && mirrorReceiver != null && mirrorReceiver.isStreaming();
+    }
+
+    /** Media keys go to the video on screen; false = nothing on screen, send them to Android Auto. */
+    static boolean sendVideoKey(int keyCode) {
+        AaOverlayService s = instance;
+        if (s == null || !s.videoOnScreen()) return false;
+        s.mirrorReceiver.sendMediaKey(keyCode);
+        Log.i(TAG, "VIDEO_KEY code=" + keyCode);
+        return true;
+    }
+
+    static boolean sendVideoVoice() {
+        AaOverlayService s = instance;
+        if (s == null || !s.videoOnScreen()) return false;
+        s.mirrorReceiver.sendVoice();
+        Log.i(TAG, "VIDEO_VOICE sent");
+        return true;
+    }
+
+    /** Right after the car starts, once. Anything the driver does ends it. */
+    private void playWelcome() {
+        if (launcherLayer == null || launcherView == null || !isLauncherVisible()) return;
+        try {
+            welcome = launcherView.welcomeIfDue();
+            if (welcome != null) launcherLayer.addView(welcome, new FrameLayout.LayoutParams(-1, -1));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "WELCOME skipped", e);
+            endWelcome("error");
+        }
+    }
+    private boolean endWelcome(String why) {
+        WelcomeLayer w = welcome;
+        welcome = null;
+        if (w == null || !w.active()) return false;
+        w.finish(why);
+        return true;
+    }
+
+    private boolean isLauncherVisible() {
+        return launcherLayer != null && launcherLayer.getVisibility() == View.VISIBLE && mirrorLayer == null && warmupMask == null;
+    }
+
+    private void initLauncherLayer() {
+        teardownLauncherLayer();
+        if (container == null || testMode || destroyed) return;
+        FrameLayout layer = new FrameLayout(this);
+        CarLauncherView lv = new CarLauncherView(this, new CarLauncherView.Listener() {
+            @Override public boolean receivePhoto(int driver) {
+                if(mirrorReceiver==null) return false;
+                if(driver<0) { mirrorReceiver.cancelWallpaper(); return false; }
+                return mirrorReceiver.allowWallpaper(driver);
+            }
+            @Override public String onRetryCast() {
+                if (mirrorReceiver == null || !mirrorReceiver.listening()) {
+                    startMirrorReceiver();
+                    return "Restart requested. Keep Standby enabled on the phone.";
+                }
+                if (mirrorReceiver.isStreaming()) return "Cast is streaming. Close the stream before retrying.";
+                if (!mirrorReceiver.isPhoneConnected()) return "Listening. Start Standby on the phone to connect.";
+                mirrorReceiver.retryStandby();
+                return "Waiting for phone Standby to reconnect.";
+            }
+            @Override public void onCastGain(float gain) {
+                if(mirrorReceiver!=null) mirrorReceiver.setCastGain(gain);
+            }
+            @Override public void onSelectAndroidAuto() {
+                hideLauncherLayer();
+            }
+            @Override public void onSelectApp(CarLauncherView.AppItem app) {
+                if (mirrorReceiver != null && mirrorReceiver.isPhoneConnected()) {
+                    showLauncherToast("Opening " + app.name + "...");
+                    mirrorReceiver.sendOpenApp(app.url);
+                } else {
+                    showLauncherToast("Waiting for Hackura Launcher on phone (enable Auto-Connect)");
+                }
+            }
+            @Override public void onOpenSettings() {
+                openSettings(AaOverlayService.this);
+            }
+            @Override public void onMediaKey(int keyCode) {
+                AaSessionService.sendMediaKey(keyCode);
+            }
+        });
+        lv.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
+        layer.addView(lv, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View cursor = new View(this) {
+            private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            {
+                fillPaint.setStyle(Paint.Style.FILL);
+                ringPaint.setStyle(Paint.Style.STROKE);
+                ringPaint.setStrokeWidth(4f);
+            }
+            @Override protected void onDraw(Canvas canvas) {
+                if (!mirrorCursorVisible) return;
+                float r = mirrorCursorPressed ? 17f : 14f;
+                fillPaint.setColor(mirrorCursorPressed ? pressedCursorColor(0xF0) : 0xF0FFFFFF);
+                ringPaint.setColor(0xF00F172A);
+                canvas.drawCircle(mirrorCursorX, mirrorCursorY, r, fillPaint);
+                canvas.drawCircle(mirrorCursorX, mirrorCursorY, r, ringPaint);
+            }
+        };
+        layer.addView(cursor, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        TextView toast = new TextView(this);
+        toast.setTextColor(Color.WHITE);
+        toast.setTextSize(22f);
+        toast.setPadding(28, 14, 28, 14);
+        toast.setBackgroundColor(0xE60F172A);
+        toast.setVisibility(View.GONE);
+        FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        tlp.setMargins(0, 0, 0, 74);
+        layer.addView(toast, tlp);
+
+        layer.setVisibility(lv.shouldStartInLauncher() ? View.VISIBLE : View.GONE);
+        int insertAt = Math.min(1, container.getChildCount());
+        container.addView(layer, insertAt, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        launcherLayer = layer;
+        launcherView = lv;
+        launcherCursorView = cursor;
+        launcherToast = toast;
+
+
+        if (layer.getVisibility() == View.VISIBLE) {
+            layer.bringToFront();
+            final CarLauncherView animTarget = lv;
+            layer.post(new Runnable() {
+                @Override public void run() {
+                    if (warmupMask == null && launcherView == animTarget && isLauncherVisible()) {
+                        animTarget.playEntranceAnimation();
+                        playWelcome();
+                    }
+                }
+            });
+        }
+        Log.i(TAG, "LAUNCHER_READY visible=" + (layer.getVisibility() == View.VISIBLE));
+    }
+
+
+    private void showLauncherToast(String msg) {
+        if (launcherToast == null) return;
+        launcherToast.setText(msg);
+        launcherToast.setVisibility(View.VISIBLE);
+        handler.removeCallbacks(hideLauncherToast);
+        handler.postDelayed(hideLauncherToast, 3200);
+    }
+
+    private void showLauncherLayer() {
+        if (launcherLayer != null) {
+            launcherLayer.animate().cancel();
+            boolean wasHidden = launcherLayer.getVisibility() != View.VISIBLE;
+            launcherLayer.setAlpha(1f);
+            launcherLayer.setVisibility(View.VISIBLE);
+            launcherLayer.bringToFront();
+            if (wasHidden && launcherView != null) launcherView.playEntranceAnimation();
+            if (volumeHud != null) volumeHud.bringToFront();
+            mirrorBackHold.reset();
+        }
+    }
+
+    private void hideLauncherLayer() {
+        endWelcome("launcher hidden");
+        if (launcherView != null) { launcherView.closeMenuImmediate(); launcherView.onCursorHide(); }
+        if (launcherLayer != null) {
+            launcherLayer.animate().cancel();
+            launcherLayer.setAlpha(1f);
+            launcherLayer.setVisibility(View.GONE);
+        }
+    }
+
+    private void toggleLauncherFromSidePanel() {
+        if (container == null || testMode || destroyed) return;
+        int now = mirrorLayer != null ? CockpitLogic.SCREEN_VIDEO
+            : isLauncherVisible() ? CockpitLogic.SCREEN_LAUNCHER : CockpitLogic.SCREEN_AUTO;
+        int next = CockpitLogic.nextScreen(now, carAppOpen && mirrorReceiver != null && mirrorReceiver.isPhoneConnected());
+        Log.i(TAG, "SIDE_PANEL " + now + " -> " + next);
+        if (now == CockpitLogic.SCREEN_VIDEO) {
+            if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
+            hideMirrorLayer();
+        }
+        if (next == CockpitLogic.SCREEN_VIDEO) {
+            carAppOpen = false; // true again when the picture arrives; if it never does, the next press goes to Android Auto
+            showLauncherToast("Back to your video...");
+            mirrorReceiver.sendResumeApp(); // the launcher stays until the picture arrives
+        } else if (next == CockpitLogic.SCREEN_LAUNCHER) showLauncherLayer();
+        else hideLauncherLayer();
+    }
+
+    private void teardownLauncherLayer() {
+        endWelcome("teardown");
+        handler.removeCallbacks(hideLauncherToast);
+        launcherToast = null;
+        launcherCursorView = null;
+        if (launcherView != null) {
+            launcherView.teardown();
+            launcherView = null;
+        }
+        if (launcherLayer != null && container != null) {
+            try { container.removeView(launcherLayer); } catch (Exception ignored) { }
+        }
+        launcherLayer = null;
+    }
+
+    private boolean handleLauncherHover(MotionEvent event) {
+        endWelcome("touchpad");
+        int a = event.getActionMasked();
+        if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
+            float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
+            float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
+            mirrorCursorX = launcherView.pad(nx) * OVERLAY_W;
+            mirrorCursorY = launcherView.pad(ny) * OVERLAY_H;
+            mirrorCursorVisible = true;
+            if (launcherView != null) launcherView.onCursorMove(mirrorCursorX, mirrorCursorY);
+            if (launcherCursorView != null) launcherCursorView.invalidate();
+            handler.removeCallbacks(hideMirrorCursor);
+            handler.postDelayed(hideMirrorCursor, launcherView.cursorDelay());
+        }
+        return true;
+    }
+
+    private boolean menuGesture;
+    private boolean handleLauncherTouch(MotionEvent event) {
+        int a = event.getActionMasked();
+        if (endWelcome("touch")) welcomeTouch = true;
+        else if (a == MotionEvent.ACTION_DOWN) welcomeTouch = false;
+        if (welcomeTouch) return true; // this press only ends the animation, it must not open the app underneath
+        if (a == MotionEvent.ACTION_DOWN) menuGesture = false;
+        if (menuGesture) return true;
+        if (a == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2 && launcherView != null) {
+            menuGesture = true;
+            MotionEvent cancel = MotionEvent.obtain(event.getDownTime(), event.getEventTime(),
+                MotionEvent.ACTION_CANCEL, mirrorCursorX, mirrorCursorY, 0);
+            launcherView.dispatchTouchEvent(cancel);
+            cancel.recycle();
+            mirrorCursorPressed = false;
+            if (launcherCursorView != null) launcherCursorView.invalidate();
+            if (launcherView.twoFinger()) {
+                if (launcherView.isMenuOpen()) launcherView.closeMenu();
+                else launcherView.openMenu();
+            }
+            return true;
+        }
+        float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
+        float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
+        mirrorCursorX = launcherView.pad(nx) * OVERLAY_W;
+        mirrorCursorY = launcherView.pad(ny) * OVERLAY_H;
+        mirrorCursorVisible = true;
+        if (a == MotionEvent.ACTION_DOWN) {
+            mirrorCursorPressed = true;
+            Log.i(TAG, "LAUNCHER_TOUCH_DOWN raw=(" + (int) event.getX() + "," + (int) event.getY()
+                + ") scaled=(" + (int) mirrorCursorX + "," + (int) mirrorCursorY + ")");
+        } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            mirrorCursorPressed = false;
+            if (a == MotionEvent.ACTION_UP) {
+                Log.i(TAG, "LAUNCHER_TOUCH_UP scaled=(" + (int) mirrorCursorX + "," + (int) mirrorCursorY + ")");
+            }
+        }
+        if (launcherCursorView != null) launcherCursorView.invalidate();
+        handler.removeCallbacks(hideMirrorCursor);
+        handler.postDelayed(hideMirrorCursor, launcherView.cursorDelay());
+        if (launcherView != null) {
+            MotionEvent synth = MotionEvent.obtain(event.getDownTime(), event.getEventTime(), a, mirrorCursorX, mirrorCursorY, 0);
+            try { launcherView.dispatchTouchEvent(synth); } finally { synth.recycle(); }
+        }
+        return true;
+    }
+
+    private void startMirrorReceiver() {
+        stopMirrorReceiver();
+        mirrorReceiver = new MirrorReceiver(new MirrorReceiver.Host() {
+            @Override public void onPhoneConnectionChanged(final boolean connected) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (launcherView != null) launcherView.setPhoneConnected(connected);
+                    }
+                });
+            }
+            @Override public boolean saveWallpaper(final int driver,byte[] data) {
+                if(!WallpaperStore.save(AaOverlayService.this,driver,data)) return false;
+                handler.post(new Runnable(){public void run(){
+                    if(launcherView!=null) launcherView.photoSaved(driver);
+                }});
+                return true;
+            }
+            @Override public boolean saveWelcome(int style, byte[] data) { return WelcomeStore.save(AaOverlayService.this, style, data); }
+            @Override public int appVersion() {
+                try {
+                    return CockpitLogic.mirrorVersion(getPackageManager().getPackageInfo(getPackageName(), 0).versionName);
+                } catch (Exception e) { return 0; }
+            }
+            @Override public void onLauncherConfigSync(final String json) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (launcherView == null) return;
+                        launcherView.applySyncedJson(json);
+                        int missing = launcherView.missingWelcome();
+                        if (missing != 0 && mirrorReceiver != null) mirrorReceiver.askWelcome(missing);
+                    }
+                });
+            }
+            @Override public void onMirrorStart(final int width, final int height, final boolean fill,
+                    final MirrorReceiver.SurfaceCallback callback) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        carAppOpen = mirrorReceiver != null && mirrorReceiver.isStandby(); // Screen Mirror has nothing to come back to
+                        showMirrorLayer(width, height, fill, callback);
+                    }
+                });
+            }
+            @Override public void onMirrorStop(final boolean keepLauncherOpen) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        hideMirrorLayer();
+                        if (keepLauncherOpen) showLauncherLayer();
+                    }
+                });
+            }
+            @Override public void onMirrorFormat(final int width, final int height) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        mirrorVideoW = width;
+                        mirrorVideoH = height;
+                        applyMirrorLayout();
+                    }
+                });
+            }
+        });
+        if(launcherView!=null) mirrorReceiver.setCastGain(launcherView.castGain());
+        mirrorReceiver.start();
+    }
+
+    private void stopMirrorReceiver() {
+        MirrorReceiver mr = mirrorReceiver;
+        mirrorReceiver = null;
+        if (mr != null) mr.stop();
+        hideMirrorLayer();
+    }
+
+    private void showMirrorLayer(int width, int height, boolean fill, final MirrorReceiver.SurfaceCallback callback) {
+        if (destroyed || container == null || testMode) {
+            callback.onSurfaceReady(null);
+            return;
+        }
+        hideMirrorLayer();
+        mirrorVideoW = width;
+        mirrorVideoH = height;
+        mirrorFill = fill;
+
+        FrameLayout layer = new FrameLayout(this);
+        layer.setBackgroundColor(Color.BLACK);
+
+        TextureView tv = new TextureView(this);
+        tv.setOpaque(true);
+        final boolean[] delivered = new boolean[] { false };
+        tv.setSurfaceTextureListener(new TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(SurfaceTexture st, int w, int h) {
+                mirrorSurface = new Surface(st);
+                applyMirrorLayout();
+                if (!delivered[0]) { delivered[0] = true; callback.onSurfaceReady(mirrorSurface); }
+            }
+            @Override public void onSurfaceTextureSizeChanged(SurfaceTexture st, int w, int h) { applyMirrorLayout(); }
+            @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture st) {
+                if (mirrorSurface != null) { mirrorSurface.release(); mirrorSurface = null; }
+                return true;
+            }
+            @Override public void onSurfaceTextureUpdated(SurfaceTexture st) { }
+        });
+
+        layer.addView(tv, computeMirrorLayoutParams(width, height, fill));
+
+        View cursorView = new View(this) {
+            private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+            {
+                fillPaint.setStyle(Paint.Style.FILL);
+                ringPaint.setStyle(Paint.Style.STROKE);
+                ringPaint.setStrokeWidth(4f);
+            }
+            @Override protected void onDraw(Canvas canvas) {
+                if (!mirrorCursorVisible) return;
+                float r = mirrorCursorPressed ? 16f : 13f;
+                fillPaint.setColor(mirrorCursorPressed ? pressedCursorColor(0xE6) : 0xE6FFFFFF);
+                ringPaint.setColor(0xE60F172A);
+                canvas.drawCircle(mirrorCursorX, mirrorCursorY, r, fillPaint);
+                canvas.drawCircle(mirrorCursorX, mirrorCursorY, r, ringPaint);
+            }
+        };
+        layer.addView(cursorView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        // Insert directly above AA textureView and launcherLayer so volumeHud stays on top.
+        hideLauncherLayer();
+        container.addView(layer, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        layer.bringToFront();
+        if (volumeHud != null) volumeHud.bringToFront();
+        endWelcome("phone video");
+        mirrorLayer = layer;
+        mirrorTexture = tv;
+        mirrorCursorView = cursorView;
+        mirrorBadge = null;
+        mirrorBackHold.reset();
+        mirrorLastScrollY = -1f;
+        mirrorCursorVisible = false;
+        mirrorCursorPressed = false;
+        handler.removeCallbacks(hideMirrorBadge);
+        if (homeToggle.minimized()) restoreOverlay("mirror");
+        Log.i(TAG, "MIRROR_LAYER_SHOWN " + width + "x" + height + " fill=" + fill);
+    }
+
+    private FrameLayout.LayoutParams computeMirrorLayoutParams(int w, int h, boolean fill) {
+        if (fill || w <= 0 || h <= 0) {
+            mirrorDstX = 0; mirrorDstY = 0; mirrorDstW = OVERLAY_W; mirrorDstH = OVERLAY_H;
+            return new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER);
+        }
+        float scale = Math.min((float) OVERLAY_W / w, (float) OVERLAY_H / h);
+        int dstW = Math.max(1, Math.round(w * scale));
+        int dstH = Math.max(1, Math.round(h * scale));
+        mirrorDstX = (OVERLAY_W - dstW) / 2;
+        mirrorDstY = (OVERLAY_H - dstH) / 2;
+        mirrorDstW = dstW;
+        mirrorDstH = dstH;
+        return new FrameLayout.LayoutParams(dstW, dstH, Gravity.CENTER);
+    }
+
+    private boolean isMirrorScrollStrip(float rawX) {
+        return rawX >= 1150f;
+    }
+
+    private void updateMirrorCursorFromPad(float rawX, float rawY) {
+        float mainW = 1150f;
+        float nx = Math.max(0f, Math.min(1f, rawX / mainW));
+        float ny = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX));
+        mirrorCursorX = mirrorDstX + nx * mirrorDstW;
+        mirrorCursorY = mirrorDstY + ny * mirrorDstH;
+        mirrorCursorVisible = true;
+        if (mirrorCursorView != null) mirrorCursorView.invalidate();
+        handler.removeCallbacks(hideMirrorCursor);
+        handler.postDelayed(hideMirrorCursor, 3500);
+    }
+
+    private int[] mirrorNormCoords() {
+        float nx = mirrorDstW > 0 ? (mirrorCursorX - mirrorDstX) / (float) mirrorDstW : 0.5f;
+        float ny = mirrorDstH > 0 ? (mirrorCursorY - mirrorDstY) / (float) mirrorDstH : 0.5f;
+        int ix = Math.max(0, Math.min(10000, Math.round(nx * 10000f)));
+        int iy = Math.max(0, Math.min(10000, Math.round(ny * 10000f)));
+        return new int[] { ix, iy };
+    }
+
+    private boolean handleMirrorHover(MotionEvent event) {
+        int a = event.getActionMasked();
+        float rawX = event.getX();
+        float rawY = event.getY();
+        if (a == MotionEvent.ACTION_HOVER_EXIT) {
+            mirrorLastScrollY = -1f;
+            return true;
+        }
+        if (isMirrorScrollStrip(rawX)) {
+            if (a == MotionEvent.ACTION_HOVER_ENTER) {
+                mirrorLastScrollY = rawY;
+            } else if (a == MotionEvent.ACTION_HOVER_MOVE) {
+                if (mirrorLastScrollY >= 0f) {
+                    int dy = Math.round((rawY - mirrorLastScrollY) * 2.5f);
+                    if (Math.abs(dy) >= 8) {
+                        if (mirrorReceiver != null) mirrorReceiver.sendScroll(dy);
+                        mirrorLastScrollY = rawY;
+                    }
+                } else {
+                    mirrorLastScrollY = rawY;
+                }
+            }
+            return true;
+        }
+        mirrorLastScrollY = -1f;
+        if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
+            updateMirrorCursorFromPad(rawX, rawY);
+        }
+        return true;
+    }
+
+    private boolean handleMirrorTouch(MotionEvent event) {
+        int a = event.getActionMasked();
+        float rawX = event.getX();
+        float rawY = event.getY();
+        if (isMirrorScrollStrip(rawX)) {
+            if (a == MotionEvent.ACTION_DOWN) {
+                mirrorLastScrollY = rawY;
+            } else if (a == MotionEvent.ACTION_MOVE && mirrorLastScrollY >= 0f) {
+                int dy = Math.round((rawY - mirrorLastScrollY) * 2.5f);
+                if (Math.abs(dy) >= 8) {
+                    if (mirrorReceiver != null) mirrorReceiver.sendScroll(dy);
+                    mirrorLastScrollY = rawY;
+                }
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                mirrorLastScrollY = -1f;
+            }
+            return true;
+        }
+        updateMirrorCursorFromPad(rawX, rawY);
+        int[] norm = mirrorNormCoords();
+        if (a == MotionEvent.ACTION_DOWN) {
+            mirrorCursorPressed = true;
+            if (mirrorCursorView != null) mirrorCursorView.invalidate();
+            if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_DOWN, norm[0], norm[1]);
+        } else if (a == MotionEvent.ACTION_MOVE) {
+            if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_MOVE, norm[0], norm[1]);
+        } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            mirrorCursorPressed = false;
+            if (mirrorCursorView != null) mirrorCursorView.invalidate();
+            if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, norm[0], norm[1]);
+        }
+        return true;
+    }
+
+    private void applyMirrorLayout() {
+        if (mirrorTexture == null || mirrorVideoW <= 0 || mirrorVideoH <= 0) return;
+        mirrorTexture.setLayoutParams(computeMirrorLayoutParams(mirrorVideoW, mirrorVideoH, mirrorFill));
+    }
+
+    private void hideMirrorLayer() {
+        handler.removeCallbacks(hideMirrorBadge);
+        handler.removeCallbacks(hideMirrorCursor);
+        mirrorBadge = null;
+        mirrorCursorView = null;
+        mirrorCursorVisible = false;
+        mirrorCursorPressed = false;
+        mirrorLastScrollY = -1f;
+        mirrorBackHold.reset();
+        if (mirrorLayer != null && container != null) {
+            try { container.removeView(mirrorLayer); } catch (Exception ignored) { }
+        }
+        mirrorLayer = null;
+        mirrorTexture = null;
+        if (mirrorSurface != null) {
+            try { mirrorSurface.release(); } catch (Exception ignored) { }
+            mirrorSurface = null;
+        }
+    }
+
+    private void removeOverlay() {
+        stopMirrorReceiver();
+        teardownLauncherLayer();
+        releaseAbsoluteTouch("teardown");
+        absoluteTouch.reset();
+        touchCursor = null;
+        if (homeReceiverRegistered) {
+            try { unregisterReceiver(homeReceiver); } catch (IllegalArgumentException ignored) { }
+            homeReceiverRegistered = false;
+        }
+        if(volumeReceiverRegistered){
+            try{unregisterReceiver(volumeReceiver);}catch(IllegalArgumentException ignored){}
+            volumeReceiverRegistered=false;
+        }
+        volumeFeedback.reset();
+        if(volumeHud!=null)volumeHud.animate().cancel();
+        volumeHud=null;
+        removeRestoreButton();
+        restoreButton = null; // overlay teardown: drop the reference even if removal failed
+        homeToggle.reset();
+        backHold.reset();
+        overlayParams = null;
+        mediaButtons.reset();
+        nightKeyDown = -1;
+        if(focusCapture!=null){focusCapture.close();focusCapture=null;}
+        sendSelectTransition(selectPress.action(MotionEvent.ACTION_CANCEL),android.os.SystemClock.uptimeMillis());
+        handler.removeCallbacksAndMessages(null);
+        surfaceReady = false;
+        projection = null;
+        videoGeometry = null;
+        decodedWidth = decodedHeight = 0;
+        if (container != null) {
+            try {
+                wm.removeView(container);
+            } catch (Exception ignored) { }
+            container = null;
+            textureView = null;
+            diagnosticView = null;
+            Log.i(TAG, "Overlay removed");
+        }
+        if (videoSurface != null) {
+            videoSurface.release();
+            videoSurface = null;
+        }
+    }
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        return null;
+    }
+
+    @Override
+    public void onDestroy() {
+        destroyed = true;
+        removeOverlay();
+        instance = null;
+        Log.i(TAG, "AaOverlayService destroyed");
+        super.onDestroy();
+    }
+}

@@ -1,0 +1,355 @@
+package com.rdx.fullscreen.usbhelper;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
+import android.os.Handler;
+import android.os.Looper;
+import android.util.Log;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+
+import java.util.List;
+
+public final class PermissionClickService extends AccessibilityService {
+    private static final String TAG = "RDX.A11Y";
+    private static final String USB_PERM_CLASS = "com.android.systemui.usb.UsbPermissionActivity";
+    private static final String DIALOG_CLASS = "android.app.Dialog";
+    private static final String SYSTEMUI_PKG = "com.android.systemui";
+    private static final int MAX_RETRIES = 15;
+    /** T140: detector scans after connecting: every DETECTOR_SCAN_MS for 3 minutes, stopping once dismissed. */
+    static final int DETECTOR_SCANS = 90;
+    static final long DETECTOR_SCAN_MS = 2000;
+    private static final long RETRY_DELAY_MS = 150;
+
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private int retryCount;
+    // Honda's detector re-shows its warning after every boot (persistent history bit). Its Dismiss
+    // button only closes the dialog (no callback), so tapping it equals the user tapping it.
+    // Active only while persistent mode (T30 switch) is on.
+    static final String DETECTOR_PKG = "com.honda.maliciousdetector";
+    static final String DETECTOR_MESSAGE = "Non authorized by Honda";
+    static final String DISMISS = "Dismiss";
+    private int detectorRetries;
+    private final Runnable detectorRetry = new Runnable() { @Override public void run() { dismissDetectorWarning(); } };
+    private boolean clicked;
+
+    private final Runnable retryRunnable = new Runnable() {
+        @Override
+        public void run() {
+            attemptClick();
+        }
+    };
+
+    @Override
+    public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event.getEventType() != AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED) return;
+        CharSequence className = event.getClassName();
+        CharSequence pkgName = event.getPackageName();
+        if (className == null) return;
+
+        String cls = className.toString();
+        String pkg = pkgName != null ? pkgName.toString() : "";
+
+        if (DETECTOR_PKG.equals(pkg) && AppSettings.feature(this, AppSettings.AUTO_DISMISS)) {
+            Log.i(TAG, "DETECTOR_WINDOW class=" + cls);
+            handler.removeCallbacks(detectorRetry);
+            detectorRetries = 0;
+            dismissDetectorWarning();
+            return;
+        }
+
+        // Match either the actual activity class OR the Dialog class from SystemUI
+        // AlertActivity.dispatchPopulateAccessibilityEvent sets class to android.app.Dialog
+        boolean isPermDialog = USB_PERM_CLASS.equals(cls)
+                || (DIALOG_CLASS.equals(cls) && SYSTEMUI_PKG.equals(pkg));
+
+        if (isPermDialog) {
+            long t = android.os.SystemClock.elapsedRealtime();
+            Log.i(TAG, "Potential USB permission dialog: class=" + cls + " pkg=" + pkg + " at " + t + "ms");
+            handler.removeCallbacks(retryRunnable);
+            retryCount = 0;
+            clicked = false;
+            attemptClick();
+        }
+    }
+
+    private void attemptClick() {
+        if (clicked) return;
+        retryCount++;
+
+        // Try active window first (fastest path)
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root != null) {
+            try {
+                if (isUsbPermissionWindow(root) && tryClickInRoot(root)) return;
+            } finally {
+                root.recycle();
+            }
+        }
+
+        // Active window didn't match — scan SystemUI windows only (F2 fix).
+        List<AccessibilityWindowInfo> windows = null;
+        try {
+            windows = getWindows();
+            Log.d(TAG, "Scanning " + windows.size() + " windows (attempt " + retryCount + "/" + MAX_RETRIES + ")");
+            for (AccessibilityWindowInfo window : windows) {
+                AccessibilityNodeInfo wRoot = window.getRoot();
+                if (wRoot != null) {
+                    try {
+                        if (isUsbPermissionWindow(wRoot) && tryClickInRoot(wRoot)) return;
+                    } finally {
+                        wRoot.recycle();
+                    }
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "getWindows() failed: " + e.getMessage());
+        } finally {
+            if (windows != null) {
+                for (AccessibilityWindowInfo w : windows) {
+                    w.recycle();
+                }
+            }
+        }
+
+        if (retryCount < MAX_RETRIES) {
+            Log.d(TAG, "Not found (attempt " + retryCount + "), retry in " + RETRY_DELAY_MS + "ms");
+            handler.postDelayed(retryRunnable, RETRY_DELAY_MS);
+        } else {
+            Log.e(TAG, "FAILED after " + MAX_RETRIES + " attempts");
+            AccessibilityNodeInfo debugRoot = getRootInActiveWindow();
+            if (debugRoot != null) {
+                try {
+                    Log.e(TAG, "Final active window tree:");
+                    dumpTree(debugRoot, 0);
+                } finally {
+                    debugRoot.recycle();
+                }
+            }
+        }
+    }
+
+    private boolean isUsbPermissionWindow(AccessibilityNodeInfo root) {
+        // Verify this is a USB permission dialog, not some other SystemUI dialog.
+        // Look for "USB" text anywhere in the tree as content validation.
+        CharSequence pkg = root.getPackageName();
+        if (pkg == null || !SYSTEMUI_PKG.equals(pkg.toString())) return false;
+        List<AccessibilityNodeInfo> usbNodes = root.findAccessibilityNodeInfosByText("USB");
+        if (usbNodes == null || usbNodes.isEmpty()) return false;
+        for (AccessibilityNodeInfo n : usbNodes) n.recycle();
+        Log.i(TAG, "Confirmed USB permission dialog (SystemUI + USB text)");
+        return true;
+    }
+
+    private boolean tryClickInRoot(AccessibilityNodeInfo root) {
+        // T73 (switch): tick SystemUI's "Use by default for this USB device" first. Android then saves
+        // this phone (usb_device_manager.xml) and grants it without any popup on later plug-ins,
+        // even after a power-off with auto-accept off. Undo: Honda Settings > Apps > Hackura > Clear defaults.
+        // Only a dialog that names our app: Honda's own permission request (GalService) must never become the default.
+        if (AppSettings.feature(this, AppSettings.REMEMBER_PHONE)) {
+            if (namesOurApp(root)) tickUseByDefault(root, 0);
+            else Log.i(TAG, "REMEMBER_PHONE skipped: dialog does not name Hackura");
+        }
+        if (clickButton(root, "OK") || clickButton(root, "Allow")) {
+            long t = android.os.SystemClock.elapsedRealtime();
+            Log.i(TAG, "SUCCESS — clicked permission button on attempt " + retryCount + " at " + t + "ms");
+            clicked = true;
+            handler.removeCallbacks(retryRunnable);
+            return true;
+        }
+        return false;
+    }
+
+    /** The dialog text contains our app label (SystemUI writes the requesting app's label into the message). */
+    private boolean namesOurApp(AccessibilityNodeInfo root) {
+        String label = String.valueOf(getApplicationInfo().loadLabel(getPackageManager()));
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByText(label);
+        boolean found = nodes != null && !nodes.isEmpty();
+        if (nodes != null) for (AccessibilityNodeInfo n : nodes) n.recycle();
+        return found;
+    }
+
+    /** Ticks the dialog's CheckBox (the only one in the SystemUI USB dialogs) if it is not ticked yet. */
+    private boolean tickUseByDefault(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 12) return false;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                if ("android.widget.CheckBox".equals(String.valueOf(child.getClassName()))) {
+                    if (child.isChecked()) { Log.i(TAG, "REMEMBER_PHONE checkbox already ticked"); return true; }
+                    boolean ticked = child.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    Log.i(TAG, "REMEMBER_PHONE ticked 'use by default' result=" + ticked + " text=" + child.getText());
+                    return true;
+                }
+                if (tickUseByDefault(child, depth + 1)) return true;
+            } finally {
+                child.recycle();
+            }
+        }
+        if (depth == 0) Log.i(TAG, "REMEMBER_PHONE no checkbox in this dialog");
+        return false;
+    }
+
+    private boolean clickButton(AccessibilityNodeInfo root, String text) {
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByText(text);
+        if (nodes == null || nodes.isEmpty()) return false;
+        boolean success = false;
+        try {
+            for (AccessibilityNodeInfo node : nodes) {
+                if (success) continue; // still iterate to recycle all
+                if (node.isClickable()) {
+                    Log.i(TAG, "Found clickable: '" + node.getText() + "' class=" + node.getClassName());
+                    success = node.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    Log.i(TAG, "performAction(CLICK) returned " + success);
+                    continue;
+                }
+                AccessibilityNodeInfo parent = node.getParent();
+                if (parent != null) {
+                    try {
+                        if (parent.isClickable()) {
+                            Log.i(TAG, "Found clickable parent: class=" + parent.getClassName());
+                            success = parent.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            Log.i(TAG, "performAction(CLICK) on parent returned " + success);
+                        }
+                    } finally {
+                        parent.recycle();
+                    }
+                }
+            }
+        } finally {
+            for (AccessibilityNodeInfo node : nodes) node.recycle();
+        }
+        return success;
+    }
+
+    /** True only for the exact button label; "Remove all" can never match. */
+    static boolean isDismissLabel(CharSequence text) {
+        return text != null && DISMISS.equalsIgnoreCase(text.toString().trim());
+    }
+
+    private void dismissDetectorWarning() {
+        if (!AppSettings.feature(this, AppSettings.AUTO_DISMISS)) { Log.i(TAG, "DETECTOR_SKIPPED auto-dismiss off"); return; }
+        detectorRetries++;
+        List<AccessibilityWindowInfo> windows = null;
+        try {
+            windows = getWindows();
+            for (AccessibilityWindowInfo window : windows) {
+                AccessibilityNodeInfo root = window.getRoot();
+                if (root == null) continue;
+                try {
+                    CharSequence pkg = root.getPackageName();
+                    if (pkg == null || !DETECTOR_PKG.equals(pkg.toString())) continue;
+                    List<AccessibilityNodeInfo> message = root.findAccessibilityNodeInfosByText(DETECTOR_MESSAGE);
+                    boolean isWarning = message != null && !message.isEmpty();
+                    if (message != null) for (AccessibilityNodeInfo n : message) n.recycle();
+                    if (!isWarning) continue;
+                    if (clickExactDismiss(root)) { Log.i(TAG, "DETECTOR_WARNING_DISMISSED attempt=" + detectorRetries); return; }
+                } finally {
+                    root.recycle();
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "Detector scan failed: " + e.getClass().getSimpleName());
+        } finally {
+            if (windows != null) for (AccessibilityWindowInfo w : windows) w.recycle();
+        }
+        // T140: the warning appears about 10 s after boot, often after we connect; keep looking for 3 minutes.
+        if (detectorRetries < DETECTOR_SCANS) handler.postDelayed(detectorRetry, DETECTOR_SCAN_MS);
+        else Log.w(TAG, "DETECTOR_WARNING_NOT_SEEN after " + DETECTOR_SCANS + " scans");
+    }
+
+    private boolean clickExactDismiss(AccessibilityNodeInfo root) {
+        List<AccessibilityNodeInfo> nodes = root.findAccessibilityNodeInfosByText(DISMISS);
+        if (nodes == null) return false;
+        boolean done = false;
+        try {
+            for (AccessibilityNodeInfo node : nodes) {
+                if (done || !isDismissLabel(node.getText())) continue;
+                if (node.isClickable()) { done = node.performAction(AccessibilityNodeInfo.ACTION_CLICK); continue; }
+                AccessibilityNodeInfo parent = node.getParent();
+                if (parent != null) {
+                    try { if (parent.isClickable()) done = parent.performAction(AccessibilityNodeInfo.ACTION_CLICK); }
+                    finally { parent.recycle(); }
+                }
+            }
+        } finally {
+            for (AccessibilityNodeInfo node : nodes) node.recycle();
+        }
+        return done;
+    }
+
+    private void dumpTree(AccessibilityNodeInfo node, int depth) {
+        if (node == null) return;
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < depth; i++) sb.append("  ");
+        sb.append(node.getClassName());
+        sb.append(" pkg=").append(node.getPackageName());
+        sb.append(" text='").append(node.getText()).append("'");
+        sb.append(" click=").append(node.isClickable());
+        sb.append(" desc='").append(node.getContentDescription()).append("'");
+        Log.i(TAG, sb.toString());
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child != null) {
+                try {
+                    dumpTree(child, depth + 1);
+                } finally {
+                    child.recycle();
+                }
+            }
+        }
+    }
+
+    /** True while this service receives key events; the overlay reads Home/side panel itself otherwise (T80). */
+    static volatile boolean keysObserved;
+
+    private int keyLogs;
+    private final HomeToggle.SidePanel sidePanel = new HomeToggle.SidePanel();
+
+    /** Observe only: Home releases drive AA minimize/restore; every key is logged (bounded) to map buttons. */
+    @Override
+    protected boolean onKeyEvent(android.view.KeyEvent event) {
+        if (keyLogs < 400) { keyLogs++; Log.i(TAG, "A11Y_KEY code=" + event.getKeyCode() + " scan=" + event.getScanCode() + " action=" + event.getAction() + " repeat=" + event.getRepeatCount() + " source=" + event.getSource()); }
+        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_HOME && event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled())
+            AaOverlayService.onObservedHome();
+        // Side-panel button (Guide, also part of the Diagnostics three-button shortcut): observed, not consumed.
+        int panel = sidePanel.onKey(event.getKeyCode(), event.getAction(), event.getRepeatCount(), event.isCanceled(),
+            event.getEventTime() - event.getDownTime());
+        if (panel == HomeToggle.SidePanel.SHORT) AaOverlayService.onObservedSidePanel();
+        else if (panel == HomeToggle.SidePanel.LONG) AaOverlayService.openSettings(this);
+        return false; // never consume: Honda keeps every button
+    }
+
+    @Override
+    public void onInterrupt() {
+        Log.w(TAG, "AccessibilityService interrupted");
+    }
+
+    @Override
+    public void onDestroy() {
+        keysObserved = false;
+        handler.removeCallbacks(retryRunnable);
+        handler.removeCallbacks(detectorRetry);
+        super.onDestroy();
+    }
+
+    @Override
+    protected void onServiceConnected() {
+        super.onServiceConnected();
+        CarStart.watch(this);
+        AccessibilityServiceInfo info = new AccessibilityServiceInfo();
+        info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
+        info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
+        info.flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+                | AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
+        setServiceInfo(info);
+        keysObserved = true;
+        // Persistent mode: after boot the detector warning may already be showing when we connect.
+        detectorRetries = 0;
+        if (AppSettings.feature(this, AppSettings.AUTO_DISMISS)) handler.postDelayed(detectorRetry, 1000);
+        Log.i(TAG, "PermissionClickService connected — watching for USB permission dialogs");
+    }
+}
