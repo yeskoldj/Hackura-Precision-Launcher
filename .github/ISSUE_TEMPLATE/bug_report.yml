@@ -32,7 +32,7 @@ body:
     id: versions
     attributes:
       label: Installed Versions & Phone Model
-      placeholder: "e.g. Vehicle 0.9-T400-mirror24, Phone 4.9, Galaxy Z Fold 7 (Android 16)"
+      placeholder: "e.g. Vehicle 0.9-T400-mirror25, Phone 5.0, Galaxy Z Fold 7 (Android 16)"
     validations:
       required: true
   - type: textarea

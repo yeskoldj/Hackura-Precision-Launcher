@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rdx.fullscreen.usbhelper" android:versionCode="2" android:versionName="0.9-T400-mirror24">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rdx.fullscreen.usbhelper" android:versionCode="2" android:versionName="0.9-T400-mirror25">
  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="22"/>
  <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>

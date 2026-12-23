@@ -105,6 +105,8 @@ public final class CastService extends Service {
     private static final int TYPE_WELCOME = 10;
     private static final int TYPE_SPLIT = 11;
     public static final int CTRL_SPLIT = 0x20; // + 1 byte: bit 0 on, the rest the width / 16 on a 720 row screen (0x81: 1280, vehicle mirror24)
+    public static final int CTRL_COVER = 0x21; // + 1 byte: 0x80 | 1 while the car moves beside its map
+    private static final int TYPE_COVERED = 12; // the still card is on screen
     /** The vehicle shows its map beside the video. */
     private volatile int split; // columns the vehicle shows, 0 = all
 
@@ -912,6 +914,19 @@ public final class CastService extends Service {
                     mainHandler.post(new Runnable() { @Override public void run() {
                         CarBrowserPresentation p = browserCapable ? browserPresentation : null;
                         if (p != null) p.setSplit(split);
+                    } });
+                } else if (cmd == CTRL_COVER) {
+                    final boolean on = (in.readUnsignedByte() & 1) == 1;
+                    mainHandler.post(new Runnable() { @Override public void run() {
+                        CarBrowserPresentation p = browserCapable ? browserPresentation : null;
+                        if (p != null) p.setCovered(on, new Runnable() { @Override public void run() {
+                            // The picture may be held back to match the sound: the card gets there that much later.
+                            mainHandler.postDelayed(new Runnable() { @Override public void run() {
+                                new Thread(new Runnable() { @Override public void run() {
+                                    try { sendPacket(TYPE_COVERED, null); } catch (IOException ignored) { }
+                                } }, "HackuraCast-Covered").start();
+                            } }, videoDelayMs);
+                        } });
                     } });
                 } else if (cmd == CTRL_VOICE) {
                     if (browserCapable) mainHandler.post(new Runnable() { @Override public void run() { startVoiceOnMainThread(); } });

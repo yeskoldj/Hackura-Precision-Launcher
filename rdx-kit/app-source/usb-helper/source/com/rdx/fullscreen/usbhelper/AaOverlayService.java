@@ -122,7 +122,8 @@ public final class AaOverlayService extends Service {
             if (covered == splitCovered) return;
             splitCovered = covered;
             Log.i(TAG, "SPLIT_COVERED " + covered);
-            if (splitCover != null) splitCover.setVisibility(covered ? View.VISIBLE : View.GONE);
+            if (splitCover != null) splitCover.setVisibility(covered ? View.VISIBLE : View.GONE); // until the phone's card shows
+            if (mirrorReceiver != null) mirrorReceiver.sendCover(covered);
         }
         @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
         @Override public void onProviderEnabled(String provider) { }
@@ -1670,6 +1671,12 @@ public final class AaOverlayService extends Service {
             @Override public void onSplitToggle() {
                 handler.post(new Runnable() { @Override public void run() { toggleSplit(); } });
             }
+            @Override public void onCovered() {
+                handler.post(new Runnable() { @Override public void run() {
+                    if (splitCovered && splitCover != null) splitCover.setVisibility(View.GONE);
+                    Log.i(TAG, "SPLIT_CARD_SHOWN " + splitCovered);
+                } });
+            }
             @Override public void onMirrorFormat(final int width, final int height) {
                 handler.post(new Runnable() {
                     @Override public void run() {
@@ -1875,6 +1882,7 @@ public final class AaOverlayService extends Service {
             else gps.removeUpdates(splitSpeed);
         } catch (RuntimeException e) { Log.w(TAG, "SPLIT_SPEED_UNAVAILABLE " + e.getClass().getSimpleName()); return; }
         splitWatching = on;
+        if (!on && splitCovered && mirrorReceiver != null) mirrorReceiver.sendCover(false);
         if (!on) splitCovered = false;
         if (splitCover != null && !on) splitCover.setVisibility(View.GONE);
     }

@@ -818,6 +818,69 @@ public final class CarBrowserPresentation extends Presentation {
         pulseSurfaceFrames();
     }
 
+    private CoverCard cover;
+    private boolean covered;
+    private final Runnable coverRefresh = new Runnable() { @Override public void run() { refreshCover(); } };
+
+    /** The car moves beside its map: a still card takes the place of the picture and the sound goes on. shown runs once it is on screen. */
+    void setCovered(boolean on, final Runnable shown) {
+        if (root == null || on == covered) { if (on && covered && shown != null) shown.run(); return; }
+        covered = on;
+        uiHandler.removeCallbacks(coverRefresh);
+        if (cover != null) { root.removeView(cover); cover = null; }
+        pulseSurfaceFrames();
+        if (!on) return;
+        final int width = root.getWidth() > 0 ? root.getWidth() : displayW;
+        float unit = displayH / 720f;
+        final CoverCard card = cover = new CoverCard(getContext(), Math.round(width / unit), unit, new CoverCard.Keys() {
+            @Override public void press(int key) {
+                handleMediaKey(key);
+                uiHandler.removeCallbacks(coverRefresh);
+                uiHandler.postDelayed(coverRefresh, 400L);
+            }
+        });
+        stillFrame(card, width);
+        root.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        refreshCover();
+        pulseSurfaceFrames();
+        if (shown != null) card.postDelayed(shown, 400L);
+    }
+
+    /** One picture of what was on screen, for pages without a cover. */
+    private void stillFrame(final CoverCard card, int width) {
+        if (Build.VERSION.SDK_INT < 26 || getWindow() == null) return;
+        try {
+            final android.graphics.Bitmap b = android.graphics.Bitmap.createBitmap(width / 2, displayH / 2, android.graphics.Bitmap.Config.ARGB_8888);
+            android.view.PixelCopy.request(getWindow(), new android.graphics.Rect(0, 0, width, displayH), b, new android.view.PixelCopy.OnPixelCopyFinishedListener() {
+                @Override public void onPixelCopyFinished(int result) { if (result == android.view.PixelCopy.SUCCESS) card.still(b); }
+            }, uiHandler);
+        } catch (RuntimeException e) { Log.w(TAG, "COVER_STILL " + e.getClass().getSimpleName()); }
+    }
+
+    private static final String COVER_JS =
+        "(function(){var d=document,h=location.hostname,q=function(s,a){var e=d.querySelector(s);return e?(a?e.getAttribute(a):e.textContent)||'':'';};"
+        + "var vs=[].slice.call(d.querySelectorAll('video,audio')),v=vs.filter(function(x){return !x.paused&&!x.ended;})[0]||vs.filter(function(x){return x.duration>0;})[0];"
+        + "var yt=/(^|\\.)youtube\\.com$/.test(h),id=yt&&(/[?&]v=([\\w-]{11})/.exec(location.search)||/^\\/shorts\\/([\\w-]{11})/.exec(location.pathname)),m=d.getElementById('movie_player');"
+        + "var by='';try{by=(m&&m.getVideoData&&m.getVideoData().author)||'';}catch(e){}"
+        + "var art=id?['maxresdefault','hq720','mqdefault'].map(function(n){return 'https://i.ytimg.com/vi/'+id[1]+'/'+n+'.jpg';}).join(' '):(v&&v.poster)||q('meta[property=\"og:image\"]','content');"
+        + "return JSON.stringify({t:d.title.replace(/^\\(\\d+\\) /,'').replace(/ - YouTube( Music)?$/,''),b:by.trim(),p:!!v&&!v.paused,n:!!v&&(!yt||!!(m&&m.nextVideo)||h==='music.youtube.com'||location.pathname.indexOf('/shorts/')===0),a:art||''});})()";
+
+    private void refreshCover() {
+        final CoverCard card = cover;
+        if (card == null || webView == null) return;
+        webView.evaluateJavascript(COVER_JS, new android.webkit.ValueCallback<String>() {
+            @Override public void onReceiveValue(String val) {
+                if (card != cover) return;
+                try {
+                    org.json.JSONObject o = new org.json.JSONObject((String) new org.json.JSONTokener(val).nextValue());
+                    card.show(o.getString("t"), o.getString("b"), o.getBoolean("p"), o.getBoolean("n"), o.getString("a"));
+                } catch (Exception e) { Log.w(TAG, "COVER_INFO " + e.getClass().getSimpleName()); }
+            }
+        });
+        uiHandler.removeCallbacks(coverRefresh);
+        uiHandler.postDelayed(coverRefresh, 2000L);
+    }
+
     public void injectTouch(int ctrlType, int normX, int normY) {
         if (root == null) return;
         int w = !split && root.getWidth() > 0 ? root.getWidth() : displayW; // the vehicle sends positions over the whole picture

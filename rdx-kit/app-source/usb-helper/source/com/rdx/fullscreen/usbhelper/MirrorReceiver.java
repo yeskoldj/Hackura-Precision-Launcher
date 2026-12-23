@@ -83,6 +83,10 @@ public final class MirrorReceiver {
     /** + 1 byte: 0x80 | 1 when only the first 1280 columns of the picture are visible. */
     public static final int CTRL_SPLIT = 0x20;
 
+    /** + 1 byte: 0x80 | 1 while the car moves. The phone draws a still card and answers TYPE_COVERED once it shows. */
+    public static final int CTRL_COVER = 0x21;
+    public static final int TYPE_COVERED = 12;
+
     private static final int MAX_PACKET_BYTES = 2 * 1024 * 1024;
     private static final String TAG = "RDX.MIRROR";
 
@@ -96,6 +100,7 @@ public final class MirrorReceiver {
         void onMirrorStop(boolean keepLauncherOpen);
         void onMirrorFormat(int width, int height);
         void onSplitToggle();
+        void onCovered();
     }
 
     public interface SurfaceCallback {
@@ -246,6 +251,10 @@ public final class MirrorReceiver {
 
     public void sendSplit(boolean on, int width) {
         enqueueControl(new byte[] { (byte) CTRL_SPLIT, (byte) CockpitLogic.splitByte(on, width) });
+    }
+
+    public void sendCover(boolean on) {
+        enqueueControl(new byte[] { (byte) CTRL_COVER, (byte) (0x80 | (on ? 1 : 0)) });
     }
 
     public void sendBack() {
@@ -548,6 +557,10 @@ public final class MirrorReceiver {
                     int style = askedWelcome;
                     askedWelcome = 0;
                     if (style != 0 && !hostStreaming && !stopping) host.saveWelcome(style, payload);
+                    continue;
+                }
+                if (type == TYPE_COVERED) {
+                    if (hostStreaming) host.onCovered();
                     continue;
                 }
                 if (type == TYPE_SPLIT) {

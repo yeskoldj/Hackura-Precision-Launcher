@@ -1325,7 +1325,8 @@ public final class CarLauncherView extends FrameLayout {
 
     /** Shown once, on the first start after an update. Update it with every vehicle version. */
     private static final String WHATS_NEW =
-        "\u2022  Split screen: the video takes one of Android Auto's two cards, large or small, and the pad reaches both sides. Use Map in the video toolbar, or Cockpit Menu, Video & Audio.\n"
+        "\u2022  Beside Android Auto, while the car moves, the video turns into a music card with its cover, title and large buttons. It needs phone app 5.0.\n"
+        + "\u2022  Split screen: the video takes one of Android Auto's two cards, large or small, and the pad reaches both sides. Use Map in the video toolbar, or Cockpit Menu, Video & Audio.\n"
         + "\u2022  Side-panel button: goes through Android Auto, the launcher and the video you left open.\n"
         + "\u2022  Message alerts: cleaner sound while a video or music plays.\n"
         + "\u2022  Welcome animation: no longer gives up when the car starts slowly. About shows the last result.\n"
@@ -1674,7 +1675,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             options(panel,"Video size","split_small",setting("split_small",0),"Large","Small");
             note(panel,"The video takes one of Android Auto's two cards. If you see one app, tap the layout button below its icons.");
             note(panel,"Also: Map in the video toolbar. On full-screen videos, touch the picture and Map shows at the top.");
-            note(panel,"Beside Android Auto, the video is covered while the car moves. The sound goes on.");
+            note(panel,"Beside Android Auto, the video turns into a music card while the car moves. The sound goes on.");
             options(panel,"Stream audio","gain",setting("gain",4),"Mute","25%","50%","75%","100%");
             note(panel,"Applies only to audio streamed from Hackura Launcher on this display.");
             note(panel,"Android Auto, Bluetooth playback and the vehicle volume are unchanged.");

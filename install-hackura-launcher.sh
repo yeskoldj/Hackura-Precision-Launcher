@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hackura Precision Edition (0.9-T400-mirror24 + Hackura Launcher v4.9) - Linux CLI Installer
+# Hackura Precision Edition (0.9-T400-mirror25 + Hackura Launcher v5.0) - Linux CLI Installer
 # Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 # Core Hackura by bustinjon: https://github.com/bustinjon/RDX-ReverseEngineering-public
 # Precision Launcher, Hackura Launcher & Linux/Windows CLI by: Yeremi Rosa (@yeskoldj)
@@ -30,7 +30,7 @@ ensure_toolchain() {
 }
 
 install_rdx() {
-  echo "=== [Acura RDX / TLX] Installing Hackura Precision Launcher 0.9-T400-mirror24 (Check -> Compat -> Build -> Install) ==="
+  echo "=== [Acura RDX / TLX] Installing Hackura Precision Launcher 0.9-T400-mirror25 (Check -> Compat -> Build -> Install) ==="
   "$RDX_SCRIPT" auto "$@"
 }
 
@@ -116,7 +116,7 @@ install_phone() {
     return 1
   fi
 
-  echo "=== [Phone] Installing Hackura Launcher v4.9 onto your Android phone ==="
+  echo "=== [Phone] Installing Hackura Launcher v5.0 onto your Android phone ==="
   "$adb" start-server >/dev/null 2>&1 || true
 
   local serial=""
@@ -139,7 +139,7 @@ install_phone() {
   model="$("$adb" -s "$serial" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
   android_ver="$("$adb" -s "$serial" shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')"
   echo "[OK]   Phone detected: ${model:-Android} (Android ${android_ver:-?}, serial ...${serial: -4})"
-  echo "[STEP] Installing Hackura Launcher v4.9..."
+  echo "[STEP] Installing Hackura Launcher v5.0..."
   local install_out
   if ! install_out="$("$adb" -s "$serial" install -r "$PHONE_APK" 2>&1)"; then
     echo "[ERROR] adb install failed:" >&2
@@ -148,7 +148,7 @@ install_phone() {
   fi
 
   if "$adb" -s "$serial" shell pm path "$PHONE_PKG" 2>/dev/null | grep -q "^package:"; then
-    echo "[OK]   Hackura Launcher v4.9 ($PHONE_PKG) installed and verified on ${model:-your phone}."
+    echo "[OK]   Hackura Launcher v5.0 ($PHONE_PKG) installed and verified on ${model:-your phone}."
   else
     echo "[ERROR] Install finished but $PHONE_PKG was not found on the phone." >&2
     return 1
@@ -160,8 +160,8 @@ run_full_auto() {
   echo " Hackura Precision Edition — Full Guided Install (RDX/TLX + Phone)"
   echo "================================================================="
   echo "Stage 1/3: Verify Linux toolchain (pwsh, JDK 17, Android SDK)"
-  echo "Stage 2/3: Install Hackura 0.9-T400-mirror24 on Acura RDX / TLX (ADB mode)"
-  echo "Stage 3/3: Install Hackura Launcher v4.9 on your Android phone"
+  echo "Stage 2/3: Install Hackura 0.9-T400-mirror25 on Acura RDX / TLX (ADB mode)"
+  echo "Stage 3/3: Install Hackura Launcher v5.0 on your Android phone"
   echo
 
   echo ">>> [Stage 1/3] Checking toolchain..."
@@ -171,7 +171,7 @@ run_full_auto() {
   fi
 
   echo
-  echo ">>> [Stage 2/3] Acura RDX / TLX Head Unit (0.9-T400-mirror24)"
+  echo ">>> [Stage 2/3] Acura RDX / TLX Head Unit (0.9-T400-mirror25)"
   echo "Make sure the car is parked, phone UNPLUGGED, USB Mode = ADB, and laptop connected to the car."
   read -rp "Press Enter when the laptop is connected to the vehicle..." _
   if ! install_rdx "$@"; then
@@ -180,7 +180,7 @@ run_full_auto() {
   fi
 
   echo
-  echo ">>> [Stage 3/3] Android Phone (Hackura Launcher v4.9)"
+  echo ">>> [Stage 3/3] Android Phone (Hackura Launcher v5.0)"
   echo "1. Unplug the laptop from the car (and switch car USB Mode back from ADB to CARPLAY)."
   echo "2. Plug your Android phone into this laptop with USB debugging enabled."
   read -rp "Press Enter when your Android phone is connected..." _
@@ -191,7 +191,7 @@ run_full_auto() {
 
   echo
   echo "================================================================="
-  echo " ALL DONE! Acura RDX/TLX (0.9-T400-mirror24) & Phone (Hackura Launcher v4.9) are ready."
+  echo " ALL DONE! Acura RDX/TLX (0.9-T400-mirror25) & Phone (Hackura Launcher v5.0) are ready."
   echo "================================================================="
   echo "Next steps in the car:"
   echo "  1. Confirm car USB Mode is back on CARPLAY, then power the car off and back on."
@@ -202,7 +202,7 @@ run_full_auto() {
 
 usage() {
   cat <<'EOF'
-Hackura Precision Edition (0.9-T400-mirror24 + Hackura Launcher v4.9) - Linux Installer
+Hackura Precision Edition (0.9-T400-mirror25 + Hackura Launcher v5.0) - Linux Installer
 Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 Upstream: https://github.com/bustinjon/RDX-ReverseEngineering-public
 
@@ -210,7 +210,7 @@ Usage:
   ./install-hackura-launcher.sh auto           Full guided install: Toolchain -> RDX/TLX -> Phone
   ./install-hackura-launcher.sh vehicle        Guarded RDX/TLX install: Check -> Compat -> Build -> Install
                                                (aliases: car, rdx, tlx)
-  ./install-hackura-launcher.sh phone          Install Hackura Launcher v4.9 onto connected Android phone
+  ./install-hackura-launcher.sh phone          Install Hackura Launcher v5.0 onto connected Android phone
   ./install-hackura-launcher.sh build-phone    Rebuild HackuraLauncher.apk from phone-app/ source
   ./install-hackura-launcher.sh setup          Download & verify Linux prerequisites into rdx-kit/prereqs/
   ./install-hackura-launcher.sh vehicle-menu   Open RDX/TLX tools menu (Check/Compat/Uninstall/Logs/etc.)
@@ -223,9 +223,9 @@ if [[ $# -eq 0 ]]; then
   while true; do
     echo
     echo "=== Hackura Precision Edition (Acura RDX / TLX + Phone) ==="
-    echo "1) Full Auto Install       (Toolchain -> RDX/TLX 0.9-T400-mirror24 -> Phone v4.9)"
+    echo "1) Full Auto Install       (Toolchain -> RDX/TLX 0.9-T400-mirror25 -> Phone v5.0)"
     echo "2) Install Vehicle Only    (Check -> Compat -> Build -> Install on Acura RDX / TLX)"
-    echo "3) Install Phone Only      (Install Hackura Launcher v4.9 on Android phone via ADB)"
+    echo "3) Install Phone Only      (Install Hackura Launcher v5.0 on Android phone via ADB)"
     echo "4) Rebuild Phone APK       (Compile & sign HackuraLauncher.apk from source)"
     echo "5) Setup Toolchain         (Check/download pwsh, JDK 17, Android SDK)"
     echo "6) Vehicle Tools Menu      (Check, Compat, Uninstall, Car Logs, Devices)"

@@ -2,6 +2,11 @@
 
 All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura Launcher** (Android phone) are documented here.
 
+## [Phone 5.0 / Vehicle mirror25] - Unreleased
+
+### Changed
+- **Vehicle + Phone:** beside Android Auto, while the car moves, the video turns into a music card: the still cover, the title, the channel and large previous, pause and next buttons. The sound goes on and the video comes back when the car stops. With an older phone app the plain cover shows instead.
+
 ## [Phone 4.9 / Vehicle mirror24] - Unreleased
 
 ### Added
