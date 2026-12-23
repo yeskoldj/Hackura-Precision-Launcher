@@ -308,10 +308,7 @@ public final class CarLauncherView extends FrameLayout {
         return setting("side", 0) == 1 ? 1 : 0;
     }
 
-    /** Android Auto beside the phone's video (saved per driver). */
-    boolean splitOn() { return setting("split", 0) == 1; }
-    void setSplit(boolean on) { prefs.edit().putInt(key("split"), on ? 1 : 0).apply(); }
-    /** The video takes Android Auto's small card instead of the large one. */
+    /** The video takes Android Auto's small card instead of the large one when in split screen. */
     boolean splitSmall() { return setting("split_small", 0) == 1; }
 
     /** With a song on, the clock moves to the top and the music card gets the remaining height. */
@@ -1671,11 +1668,9 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             note(panel,"The pad uses absolute positions. Response changes movement near the center.");
             break;
         case 5:
-            options(panel,"Beside Android Auto","split",setting("split",0),"Off","On");
             options(panel,"Video size","split_small",setting("split_small",0),"Large","Small");
-            note(panel,"The video takes one of Android Auto's two cards. If you see one app, tap the layout button below its icons.");
-            note(panel,"Also: Map in the video toolbar. On full-screen videos, touch the picture and Map shows at the top.");
-            note(panel,"Beside Android Auto, the video turns into a music card while the car moves. The sound goes on.");
+            note(panel,"Side-panel button cycles Android Auto, your open app, split screen, and Launcher.");
+            note(panel,"In split screen, the video takes one of Android Auto's two cards. Map in the video toolbar also toggles split screen.");
             options(panel,"Stream audio","gain",setting("gain",4),"Mute","25%","50%","75%","100%");
             note(panel,"Applies only to audio streamed from Hackura Launcher on this display.");
             note(panel,"Android Auto, Bluetooth playback and the vehicle volume are unchanged.");

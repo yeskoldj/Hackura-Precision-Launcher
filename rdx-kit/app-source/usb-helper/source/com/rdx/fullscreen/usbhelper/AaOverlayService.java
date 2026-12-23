@@ -17,9 +17,7 @@ import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.SurfaceTexture;
 import android.location.Location;
-import android.location.LocationListener;
 import android.location.LocationManager;
-import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.SystemClock;
@@ -110,24 +108,13 @@ public final class AaOverlayService extends Service {
     private int splitX = 116, splitW = 1184;
     /** Which side the pad is on. It never changes during a press. */
     private boolean padOnAa, padPressed;
+    /** Live split-screen view mode (apps always open full screen; side-panel button or Map enters split). */
+    private boolean splitMode;
+    /** Auto-switch AA from single-app fullscreen to its 2-card dashboard once per split-screen entry: 0 idle, 1 HOME sent, 2 done. */
+    private boolean splitActive;
+    private int splitAutoStep;
     private final Runnable checkCards = new Runnable() {
         public void run() { if (mirrorLayer != null && splitOn() && !padPressed && findCards()) applySplit(); }
-    };
-    private View splitCover;
-    private boolean splitCovered, splitWatching;
-    private final LocationListener splitSpeed = new LocationListener() {
-        @Override public void onLocationChanged(Location location) {
-            if (!splitWatching || location == null || !location.hasSpeed()) return;
-            boolean covered = CockpitLogic.splitCovered(splitCovered, location.getSpeed());
-            if (covered == splitCovered) return;
-            splitCovered = covered;
-            Log.i(TAG, "SPLIT_COVERED " + covered);
-            if (splitCover != null) splitCover.setVisibility(covered ? View.VISIBLE : View.GONE); // until the phone's card shows
-            if (mirrorReceiver != null) mirrorReceiver.sendCover(covered);
-        }
-        @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
-        @Override public void onProviderEnabled(String provider) { }
-        @Override public void onProviderDisabled(String provider) { }
     };
     private final HomeToggle.BackHold mirrorBackHold = new HomeToggle.BackHold();
     private final Runnable hideMirrorBadge = new Runnable() {
@@ -1373,7 +1360,7 @@ public final class AaOverlayService extends Service {
         try {
             Location last = ((LocationManager) getSystemService(LOCATION_SERVICE)).getLastKnownLocation(LocationManager.GPS_PROVIDER);
             return last != null && last.hasSpeed() && SystemClock.elapsedRealtimeNanos() - last.getElapsedRealtimeNanos() < 10000000000L
-                && CockpitLogic.splitCovered(false, last.getSpeed());
+                && CockpitLogic.carMoving(last.getSpeed());
         } catch (RuntimeException e) { return false; }
     }
 
@@ -1433,6 +1420,7 @@ public final class AaOverlayService extends Service {
             }
             @Override public void onSelectApp(CarLauncherView.AppItem app) {
                 if (mirrorReceiver != null && mirrorReceiver.isPhoneConnected()) {
+                    splitMode = false; // always open a streaming app full screen on its own
                     showLauncherToast("Opening " + app.name + "...");
                     mirrorReceiver.sendOpenApp(app.url);
                 } else {
@@ -1540,18 +1528,25 @@ public final class AaOverlayService extends Service {
 
     private void toggleLauncherFromSidePanel() {
         if (container == null || testMode || destroyed) return;
-        int now = mirrorLayer != null ? CockpitLogic.SCREEN_VIDEO
+        int now = mirrorLayer != null ? (splitMode ? CockpitLogic.SCREEN_SPLIT : CockpitLogic.SCREEN_VIDEO)
             : isLauncherVisible() ? CockpitLogic.SCREEN_LAUNCHER : CockpitLogic.SCREEN_AUTO;
         int next = CockpitLogic.nextScreen(now, carAppOpen && mirrorReceiver != null && mirrorReceiver.isPhoneConnected());
         Log.i(TAG, "SIDE_PANEL " + now + " -> " + next);
-        if (now == CockpitLogic.SCREEN_VIDEO) {
+        if (now == CockpitLogic.SCREEN_VIDEO && next == CockpitLogic.SCREEN_SPLIT) {
+            splitMode = true;
+            applySplit();
+            return;
+        }
+        if (now == CockpitLogic.SCREEN_VIDEO || now == CockpitLogic.SCREEN_SPLIT) {
+            splitMode = false;
             if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
             hideMirrorLayer();
         }
         if (next == CockpitLogic.SCREEN_VIDEO) {
-            carAppOpen = false; // true again when the picture arrives; if it never does, the next press goes to Android Auto
-            showLauncherToast("Back to your video...");
-            mirrorReceiver.sendResumeApp(); // the launcher stays until the picture arrives
+            splitMode = false;
+            carAppOpen = false; // true again when the picture arrives; if it never does, the next press goes to Launcher
+            if (isLauncherVisible()) showLauncherToast("Back to your video...");
+            mirrorReceiver.sendResumeApp();
         } else if (next == CockpitLogic.SCREEN_LAUNCHER) showLauncherLayer();
         else hideLauncherLayer();
     }
@@ -1624,6 +1619,7 @@ public final class AaOverlayService extends Service {
             @Override public void onPhoneConnectionChanged(final boolean connected) {
                 handler.post(new Runnable() {
                     @Override public void run() {
+                        if (!connected) { carAppOpen = false; splitMode = false; }
                         if (launcherView != null) launcherView.setPhoneConnected(connected);
                     }
                 });
@@ -1663,6 +1659,7 @@ public final class AaOverlayService extends Service {
             @Override public void onMirrorStop(final boolean keepLauncherOpen) {
                 handler.post(new Runnable() {
                     @Override public void run() {
+                        splitMode = false;
                         hideMirrorLayer();
                         if (keepLauncherOpen) showLauncherLayer();
                     }
@@ -1670,12 +1667,6 @@ public final class AaOverlayService extends Service {
             }
             @Override public void onSplitToggle() {
                 handler.post(new Runnable() { @Override public void run() { toggleSplit(); } });
-            }
-            @Override public void onCovered() {
-                handler.post(new Runnable() { @Override public void run() {
-                    if (splitCovered && splitCover != null) splitCover.setVisibility(View.GONE);
-                    Log.i(TAG, "SPLIT_CARD_SHOWN " + splitCovered);
-                } });
             }
             @Override public void onMirrorFormat(final int width, final int height) {
                 handler.post(new Runnable() {
@@ -1730,17 +1721,6 @@ public final class AaOverlayService extends Service {
 
         layer.addView(tv, computeMirrorLayoutParams(width, height, fill));
 
-        TextView cover = new TextView(this);
-        cover.setText("Video hidden while driving\nThe sound goes on");
-        cover.setTextColor(0xFFB9C7DA);
-        cover.setTextSize(28f);
-        cover.setGravity(Gravity.CENTER);
-        cover.setBackgroundColor(0xFF0C0D11);
-        cover.setVisibility(View.GONE);
-        layer.addView(cover, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        splitCover = cover;
-
         View cursorView = new View(this) {
             private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1782,37 +1762,82 @@ public final class AaOverlayService extends Service {
         Log.i(TAG, "MIRROR_LAYER_SHOWN " + width + "x" + height + " fill=" + fill);
     }
 
-    private boolean splitOn() { return launcherView != null && launcherView.splitOn(); }
+    private boolean splitOn() { return splitMode; }
 
     private void toggleSplit() {
-        if (mirrorLayer == null || launcherView == null) return;
-        launcherView.setSplit(!launcherView.splitOn());
+        if (mirrorLayer == null) return;
+        splitMode = !splitMode;
         applySplit();
     }
 
     /** Looks for Android Auto's cards in its own picture. True if they are not where we had them. */
     private boolean findCards() {
         if (textureView == null || !textureView.isAvailable()) return false;
-        int[] found = null;
+        int[] argb = null;
         try {
             Bitmap shot = textureView.getBitmap(OVERLAY_W, 72);
             if (shot == null) return false;
-            int[] argb = new int[OVERLAY_W * 72];
+            argb = new int[OVERLAY_W * 72];
             shot.getPixels(argb, 0, OVERLAY_W, 0, 0, OVERLAY_W, 72);
             shot.recycle();
-            found = CockpitLogic.aaCards(argb, OVERLAY_W, 72);
         } catch (RuntimeException | OutOfMemoryError e) { Log.w(TAG, "SPLIT_CARDS_UNREADABLE " + e.getClass().getSimpleName()); }
+        if (argb == null) return false;
+        int[] found = CockpitLogic.aaCards(argb, OVERLAY_W, 72);
         Log.i(TAG, "SPLIT_CARDS " + (found == null ? "not found" : java.util.Arrays.toString(found)));
-        if (found == null) return false;
+        if (found == null) {
+            maybeAutoDashboard(CockpitLogic.aaSingleCardLeft(argb, OVERLAY_W, 72));
+            return false;
+        }
+        splitAutoStep = 2;
         boolean moved = false;
         for (int i = 0; i < 4; i++) moved |= Math.abs(found[i] - aaCards[i]) > 4;
         if (moved) aaCards = found;
         return moved;
     }
 
+    /**
+     * When split screen starts over a single full-width Android Auto app, ask Android Auto once to switch
+     * to its 2-card dashboard: first via KEYCODE_HOME (layout-independent), then fallback to tapping the
+     * bottom-left dashboard button in absolute mode if AA stayed in single-app view.
+     */
+    private void maybeAutoDashboard(int railEdge) {
+        if (railEdge <= 0 || touchListener == null || splitAutoStep >= 2) return;
+        final TouchListener tl = touchListener;
+        if (splitAutoStep == 0) {
+            splitAutoStep = 1;
+            long now = SystemClock.uptimeMillis();
+            Log.i(TAG, "SPLIT_AUTO_DASHBOARD step=home rail=" + railEdge);
+            tl.onAaKey(KeyEvent.KEYCODE_HOME, true, now);
+            handler.postDelayed(new Runnable() {
+                public void run() { tl.onAaKey(KeyEvent.KEYCODE_HOME, false, SystemClock.uptimeMillis()); }
+            }, 60);
+            handler.removeCallbacks(checkCards);
+            handler.postDelayed(checkCards, 600);
+        } else if (splitAutoStep == 1) {
+            splitAutoStep = 2;
+            if (!absoluteMode()) return;
+            int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
+            int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
+            final int fx = AbsoluteTouch.frameX(railEdge / 2f, activeW, AbsoluteTouch.FRAME_W);
+            final int fy = touchFrameY(activeH * 0.90f, activeH);
+            long now = SystemClock.uptimeMillis();
+            Log.i(TAG, "SPLIT_AUTO_DASHBOARD step=tap rail=" + railEdge + " fx=" + fx + " fy=" + fy);
+            tl.onAaTouchscreen(MotionEvent.ACTION_DOWN, fx, fy, now);
+            handler.postDelayed(new Runnable() {
+                public void run() { tl.onAaTouchscreen(MotionEvent.ACTION_UP, fx, fy, SystemClock.uptimeMillis()); }
+            }, 60);
+            handler.removeCallbacks(checkCards);
+            handler.postDelayed(checkCards, 600);
+        }
+    }
+
     /** Places the video for the current choice. Android Auto is not moved, resized or reconnected. */
     private void applySplit() {
         boolean on = mirrorLayer != null && splitOn();
+        boolean wasActive = splitActive;
+        boolean entered = on && !wasActive;
+        splitActive = on;
+        if (!on || entered) splitAutoStep = 0;
         releaseAbsoluteTouch("split");
         if (mirrorCursorPressed && mirrorReceiver != null) {
             int[] at = mirrorNormCoords();
@@ -1822,11 +1847,13 @@ public final class AaOverlayService extends Service {
         padOnAa = false;
         if (touchCursor != null) touchCursor.setVisibility(View.INVISIBLE);
         scrollStrip.anyPane(on);
-        watchSplitSpeed(on);
         handler.removeCallbacks(checkCards);
-        if (mirrorLayer == null) return;
+        if (mirrorLayer == null) {
+            if (wasActive && mirrorReceiver != null) mirrorReceiver.sendSplit(false, 0);
+            return;
+        }
         if (on) {
-            int[] at = CockpitLogic.splitVideo(aaCards, launcherView.splitSmall());
+            int[] at = CockpitLogic.splitVideo(aaCards, launcherView != null && launcherView.splitSmall());
             splitX = at[0];
             splitW = at[1];
             handler.postDelayed(checkCards, 300);
@@ -1870,21 +1897,6 @@ public final class AaOverlayService extends Service {
             }
         }
         return padOnAa;
-    }
-
-    /** Without a GPS fix the speed is unknown and the video stays, as it does in full screen. */
-    private void watchSplitSpeed(boolean on) {
-        if (on == splitWatching) return;
-        LocationManager gps = (LocationManager) getSystemService(LOCATION_SERVICE);
-        if (gps == null) return;
-        try {
-            if (on) gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, splitSpeed, handler.getLooper());
-            else gps.removeUpdates(splitSpeed);
-        } catch (RuntimeException e) { Log.w(TAG, "SPLIT_SPEED_UNAVAILABLE " + e.getClass().getSimpleName()); return; }
-        splitWatching = on;
-        if (!on && splitCovered && mirrorReceiver != null) mirrorReceiver.sendCover(false);
-        if (!on) splitCovered = false;
-        if (splitCover != null && !on) splitCover.setVisibility(View.GONE);
     }
 
     private FrameLayout.LayoutParams computeMirrorLayoutParams(int w, int h, boolean fill) {
@@ -2037,7 +2049,6 @@ public final class AaOverlayService extends Service {
         }
         mirrorLayer = null;
         mirrorTexture = null;
-        splitCover = null;
         applySplit();
         if (mirrorSurface != null) {
             try { mirrorSurface.release(); } catch (Exception ignored) { }

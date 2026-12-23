@@ -1,4 +1,4 @@
-# Hackura Precision Edition (0.9-T400-mirror25 + Hackura Launcher v5.0) - Windows PowerShell CLI Installer
+# Hackura Precision Edition (0.9-T400-mirror25 + Hackura Launcher v5.1) - Windows PowerShell CLI Installer
 # Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 # Core Hackura by bustinjon: https://github.com/bustinjon/RDX-ReverseEngineering-public
 # Precision Launcher, Hackura Launcher & Windows CLI by: Yeremi Rosa (@yeskoldj)
@@ -298,7 +298,7 @@ function Install-Phone {
         return $false
     }
 
-    Write-Host '=== [Phone] Installing Hackura Launcher v5.0 onto your Android phone ==='
+    Write-Host '=== [Phone] Installing Hackura Launcher v5.1 onto your Android phone ==='
     & $adb start-server 2>$null | Out-Null
 
     $serial = Find-PhoneSerial -Adb $adb
@@ -321,7 +321,7 @@ function Install-Phone {
     $androidVer = ((& $adb -s $serial shell getprop ro.build.version.release 2>$null) -join '').Trim()
     $tail = if ($serial.Length -gt 4) { $serial.Substring($serial.Length - 4) } else { $serial }
     Write-Host ("[OK]   Phone detected: {0} (Android {1}, serial ...{2})" -f $(if ($model) { $model } else { 'Android' }), $(if ($androidVer) { $androidVer } else { '?' }), $tail)
-    Write-Host '[STEP] Installing Hackura Launcher v5.0...'
+    Write-Host '[STEP] Installing Hackura Launcher v5.1...'
     $installOut = (& $adb -s $serial install -r $PhoneApk 2>&1) -join "`n"
     if ($LASTEXITCODE -ne 0) {
         Write-Host '[ERROR] adb install failed:' -ForegroundColor Red
@@ -331,7 +331,7 @@ function Install-Phone {
 
     $pkgCheck = (& $adb -s $serial shell pm path $PhonePkg 2>$null) -join "`n"
     if ($pkgCheck -match '^package:') {
-        Write-Host ("[OK]   Hackura Launcher v5.0 ({0}) installed and verified on {1}." -f $PhonePkg, $(if ($model) { $model } else { 'your phone' })) -ForegroundColor Green
+        Write-Host ("[OK]   Hackura Launcher v5.1 ({0}) installed and verified on {1}." -f $PhonePkg, $(if ($model) { $model } else { 'your phone' })) -ForegroundColor Green
         return $true
     }
     Write-Host "[ERROR] Install finished but $PhonePkg was not found on the phone." -ForegroundColor Red
@@ -343,7 +343,7 @@ function Invoke-FullAuto {
     Write-Host ' Hackura Precision Edition - Full Guided Install (RDX/TLX + Phone)'
     Write-Host '================================================================='
     Write-Host 'Stage 1/2: Install Hackura 0.9-T400-mirror25 on Acura RDX / TLX (ADB mode)'
-    Write-Host 'Stage 2/2: Install Hackura Launcher v5.0 on your Android phone'
+    Write-Host 'Stage 2/2: Install Hackura Launcher v5.1 on your Android phone'
     Write-Host ''
 
     Write-Host '>>> [Stage 1/2] Acura RDX / TLX Head Unit (0.9-T400-mirror25)'
@@ -355,7 +355,7 @@ function Invoke-FullAuto {
     }
 
     Write-Host ''
-    Write-Host '>>> [Stage 2/2] Android Phone (Hackura Launcher v5.0)'
+    Write-Host '>>> [Stage 2/2] Android Phone (Hackura Launcher v5.1)'
     Write-Host '1. Unplug your PC from the car (and switch car USB Mode back from ADB to CARPLAY).'
     Write-Host '2. Plug your Android phone into this PC with USB debugging enabled.'
     Read-Host 'Press Enter when your Android phone is connected' | Out-Null
@@ -366,7 +366,7 @@ function Invoke-FullAuto {
 
     Write-Host ''
     Write-Host '================================================================='
-    Write-Host ' ALL DONE! Acura RDX/TLX (0.9-T400-mirror25) & Phone (v5.0) are ready.'
+    Write-Host ' ALL DONE! Acura RDX/TLX (0.9-T400-mirror25) & Phone (v5.1) are ready.'
     Write-Host '================================================================='
     Write-Host 'Next steps in the car:'
     Write-Host '  1. Confirm car USB Mode is back on CARPLAY, then power the car off and back on.'
@@ -408,7 +408,7 @@ function Show-VehicleToolsMenu {
 
 function Show-Usage {
     Write-Host @'
-Hackura Precision Edition (0.9-T400-mirror25 + Hackura Launcher v5.0) - Windows PowerShell CLI
+Hackura Precision Edition (0.9-T400-mirror25 + Hackura Launcher v5.1) - Windows PowerShell CLI
 Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 Upstream: https://github.com/bustinjon/RDX-ReverseEngineering-public
 
@@ -416,7 +416,7 @@ Usage:
   .\install-hackura-launcher.ps1 auto           Full guided install: Acura RDX/TLX -> Android Phone
   .\install-hackura-launcher.ps1 vehicle        Guarded RDX/TLX install: Check -> Compat -> Build -> Install
                                                 (aliases: car, rdx, tlx)
-  .\install-hackura-launcher.ps1 phone          Install Hackura Launcher v5.0 onto connected Android phone
+  .\install-hackura-launcher.ps1 phone          Install Hackura Launcher v5.1 onto connected Android phone
   .\install-hackura-launcher.ps1 build-phone    Rebuild HackuraLauncher.apk from phone-app\ source
   .\install-hackura-launcher.ps1 vehicle-menu   Open RDX/TLX console tools menu (Check/Compat/Uninstall/Logs)
                                                 (alias: rdx-menu)
@@ -431,9 +431,9 @@ if (-not $Command) {
     while ($true) {
         Write-Host ''
         Write-Host '=== Hackura Precision Edition (Acura RDX / TLX + Phone) - Windows CLI ==='
-        Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror25 -> Phone v5.0)'
+        Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror25 -> Phone v5.1)'
         Write-Host '2) Install Vehicle Only    (Check -> Compat -> Build -> Install on Acura RDX / TLX)'
-        Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.0 on Android phone via ADB)'
+        Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.1 on Android phone via ADB)'
         Write-Host '4) Rebuild Phone APK       (Compile & sign HackuraLauncher.apk from source)'
         Write-Host '5) Vehicle Tools Menu      (Check, Compat, Uninstall, Car Logs, Devices)'
         Write-Host '0) Exit'

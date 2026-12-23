@@ -68,8 +68,8 @@ public class CheckCockpit {
         // another boot, a wake-up or a long pause; never off, moving or right after the last one
         expect(CockpitLogic.welcomeDue(1,"b","a",0,0,0,false) && CockpitLogic.welcomeDue(1,"b","b",9000,600000,60000,false) && CockpitLogic.welcomeDue(2,"b","b",9000,0,300000,false) && CockpitLogic.welcomeDue(1,"","",9000,0,300000,false));
         expect(!CockpitLogic.welcomeDue(1,"b","b",9000,0,299999,false) && !CockpitLogic.welcomeDue(0,"b","a",0,0,900000,false) && !CockpitLogic.welcomeDue(1,"b","a",0,0,900000,true) && !CockpitLogic.welcomeDue(1,"","b",9000,0,1000,false));
-        expect(CockpitLogic.nextScreen(0,true)==1 && CockpitLogic.nextScreen(1,true)==2 && CockpitLogic.nextScreen(2,true)==0);
-        expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0);
+        expect(CockpitLogic.nextScreen(0,true)==2 && CockpitLogic.nextScreen(2,true)==3 && CockpitLogic.nextScreen(3,true)==1 && CockpitLogic.nextScreen(1,true)==0);
+        expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0 && CockpitLogic.nextScreen(3,false)==0);
         // split screen: the video sits on one Android Auto card and leaves the other one free
         int[] def=CockpitLogic.AA_CARDS, big=CockpitLogic.splitVideo(def,false), little=CockpitLogic.splitVideo(def,true);
         expect(Math.abs(big[0]-def[0])<=8 && Math.abs(big[0]+big[1]-def[1])<=8 && Math.abs(little[0]-def[2])<=8 && little[0]+little[1]<=1920);
@@ -84,10 +84,15 @@ public class CheckCockpit {
         int[] shot=new int[1920*72];
         for(int y=0;y<72;y++) for(int x=0;x<1920;x++) shot[y*1920+x]= x<30||x>=80&&x<120||x>=1300&&x<1312||x>=1900 ? 0xFF050505 : 0xFF808080;
         expect(java.util.Arrays.equals(CockpitLogic.aaCards(shot,1920,72),new int[]{120,1300,1312,1900}));
+        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==-1);
         for(int y=0;y<72;y++) for(int x=1300;x<1312;x++) shot[y*1920+x]=0xFF808080;
         expect(CockpitLogic.aaCards(shot,1920,72)==null);
+        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==120);
         expect(CockpitLogic.aaCards(new int[1920*72],1920,72)==null);
-        expect(!CockpitLogic.splitCovered(false,2f) && CockpitLogic.splitCovered(false,2.3f) && CockpitLogic.splitCovered(true,1.5f) && !CockpitLogic.splitCovered(true,0.5f));
+        expect(CockpitLogic.aaSingleCardLeft(new int[1920*72],1920,72)==-1);
+        // KEYCODE_HOME (3) is registered for auto-dashboard, never hijacked from hardware keys
+        expect(InputEvents.key(3) && !InputEvents.dispatchKey(3,0,new InputEvents.KeyConsumer(){public void send(int c,boolean d){throw new AssertionError();}}));
+        expect(!CockpitLogic.carMoving(2f) && CockpitLogic.carMoving(2.2f) && CockpitLogic.carMoving(2.3f));
         expect(CockpitLogic.normalizeClockStyle(-1)==0 && CockpitLogic.normalizeClockStyle(0)==0 && CockpitLogic.normalizeClockStyle(6)==6 && CockpitLogic.normalizeClockStyle(7)==0);
         expect(CockpitLogic.normalizeWidgetMode(-1)==0 && CockpitLogic.normalizeWidgetMode(0)==0 && CockpitLogic.normalizeWidgetMode(3)==3 && CockpitLogic.normalizeWidgetMode(9)==0);
         expect(CockpitLogic.formatDriveTime(-5000).equals("00:00") && CockpitLogic.formatDriveTime(65000).equals("01:05") && CockpitLogic.formatDriveTime(3840000).equals("1h 04m"));
@@ -102,5 +107,5 @@ with tempfile.TemporaryDirectory() as work:
     launcher=(src/'CarLauncherView.java').read_text()
     method=launcher[launcher.index('    private List<AppItem> arranged'):launcher.index('    private void buildInCarMenuOverlay')]
     f.write_text(test.replace('/* arrange_method */',method))
-    subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',f],check=True)
+    subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',src/'InputEvents.java',f],check=True)
     subprocess.run([jdk/'java','-cp',work,'com.rdx.fullscreen.usbhelper.CheckCockpit'],check=True)

@@ -2,16 +2,17 @@
 
 All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura Launcher** (Android phone) are documented here.
 
-## [Phone 5.0 / Vehicle mirror25] - Unreleased
+## [Phone 5.1 / Vehicle mirror25] - Unreleased
 
 ### Changed
-- **Vehicle + Phone:** beside Android Auto, while the car moves, the video turns into a music card: the still cover, the title, the channel and large previous, pause and next buttons. The sound goes on and the video comes back when the car stops. With an older phone app the plain cover shows instead.
+- **Vehicle + Phone:** opening a streaming app from the Launcher always starts full screen (not stuck in split screen). With an app open, the side-panel button cycles: Android Auto → active app (full screen) → split screen (Android Auto + active app) → Launcher → Android Auto. Opening a different app replaces the active app in the cycle. Without an app open, it alternates Android Auto ↔ Launcher.
+- **Vehicle + Phone:** in split screen beside Android Auto, the video stays visible at all times (removed the motion cover/music card) and removed the floating *Map* pill over full-screen videos.
+- **Vehicle:** when opening split screen while Android Auto is showing a single full-width app, Hackura automatically switches Android Auto to its two-card dashboard (via `KEYCODE_HOME`, with a one-time fallback tap on the bottom-left layout button) and aligns the video to the card.
 
 ## [Phone 4.9 / Vehicle mirror24] - Unreleased
 
 ### Added
-- **Vehicle + Phone:** split screen. The video takes the place of one of Android Auto's two cards, *Large* or *Small*, and Android Auto stays whole around it: nothing is cropped, resized or reconnected. The pad moves over the whole screen and touches whichever side is under the pointer. Turn it on with *Map* in the video toolbar or in *Cockpit Menu → Video & Audio*. On a full-screen video, *Map* shows at the top for four seconds after each touch. Both apps must be updated.
-- **Vehicle:** beside Android Auto, the video is covered while the car moves and the sound goes on. It needs the head unit's GPS; without a fix the video stays.
+- **Vehicle + Phone:** split screen. The video takes the place of one of Android Auto's two cards, *Large* or *Small*, and Android Auto stays whole around it: nothing is cropped, resized or reconnected. The pad moves over the whole screen and touches whichever side is under the pointer. Turn it on with *Map* in the video toolbar or in *Cockpit Menu → Video & Audio*. Both apps must be updated.
 
 ### Removed
 - **Vehicle:** two-finger gestures and their setting. The RDX pad reports one touch at a time, so they could never work.

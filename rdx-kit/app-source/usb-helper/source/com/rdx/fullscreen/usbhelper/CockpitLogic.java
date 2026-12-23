@@ -62,12 +62,19 @@ final class CockpitLogic {
         return (mode < 0 || mode > 5) ? 2 : mode;
     }
 
-    static final int SCREEN_AUTO = 0, SCREEN_LAUNCHER = 1, SCREEN_VIDEO = 2;
+    static final int SCREEN_AUTO = 0, SCREEN_LAUNCHER = 1, SCREEN_VIDEO = 2, SCREEN_SPLIT = 3;
 
-    /** Side-panel button: Android Auto, launcher and, if a car app is open on the phone, that app. */
+    /**
+     * Side-panel button cycle:
+     * - No streaming app open: Android Auto <-> Launcher.
+     * - Streaming app open: Android Auto -> App (full screen) -> Split (AA + App) -> Launcher -> Android Auto.
+     */
     static int nextScreen(int now, boolean appOpen) {
-        if (now == SCREEN_AUTO) return SCREEN_LAUNCHER;
-        return now == SCREEN_LAUNCHER && appOpen ? SCREEN_VIDEO : SCREEN_AUTO;
+        if (!appOpen) return now == SCREEN_AUTO ? SCREEN_LAUNCHER : SCREEN_AUTO;
+        if (now == SCREEN_AUTO) return SCREEN_VIDEO;
+        if (now == SCREEN_VIDEO) return SCREEN_SPLIT;
+        if (now == SCREEN_SPLIT) return SCREEN_LAUNCHER;
+        return SCREEN_AUTO;
     }
 
     /** Android Auto's two cards on the 1920 columns: left and right edge of the first and of the second (car photos, 2026-12-23). */
@@ -98,6 +105,27 @@ final class CockpitLogic {
         return new int[]{left, gapStart, gapEnd, right};
     }
 
+    /**
+     * Left edge of a single full-width Android Auto app when the two-card dashboard is not showing.
+     * Returns the card's left column (60..260) if the side rail and one app fill the screen, or -1 otherwise.
+     */
+    static int aaSingleCardLeft(int[] argb, int w, int h) {
+        if (aaCards(argb, w, h) != null) return -1;
+        int left = -1, right = -1, lit = 0, run = 0;
+        for (int x = 0; x <= w; x++) {
+            boolean black = x < w;
+            for (int y = h / 5; black && y < h * 4 / 5; y++) {
+                int c = argb[y * w + x];
+                black = (c >> 16 & 255) <= 20 && (c >> 8 & 255) <= 20 && (c & 255) <= 20;
+            }
+            if (black) { run++; continue; }
+            if (run > 0 && x >= 60 && x <= 260) left = x;
+            if (x < w) { right = x + 1; lit++; }
+            run = 0;
+        }
+        return (left > 0 && right >= w * 9 / 10 && lit >= w / 2) ? left : -1;
+    }
+
     /** Where the video goes: {x, width} over the large or the small card. The width is a multiple of 16, as it is sent to the phone. */
     static int[] splitVideo(int[] cards, boolean small) {
         boolean first = (cards[1] - cards[0] >= cards[3] - cards[2]) != small;
@@ -109,9 +137,9 @@ final class CockpitLogic {
     /** Message byte: bit 0 on, the rest the width / 16. Phone app 4.8 reads only bit 0. */
     static int splitByte(boolean on, int width) { return on ? (width / 16 << 1 | 1) & 0xFF : 0x80; }
 
-    /** Video next to the map is covered from 5 mph and comes back below 2 mph. Between the two nothing changes. */
-    static boolean splitCovered(boolean covered, float metersPerSecond) {
-        return covered ? metersPerSecond > 0.9f : metersPerSecond >= 2.2f;
+    /** Used only to skip the welcome animation if the car is already moving (>= 5 mph). */
+    static boolean carMoving(float metersPerSecond) {
+        return metersPerSecond >= 2.2f;
     }
 
     static final int WELCOME_OFF = 0, WELCOME_PRECISION = 1, WELCOME_SPORT = 2;

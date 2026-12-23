@@ -3,11 +3,12 @@ package com.ysk.hackuracast;
 /** What changed in each version, shown once after an update and on demand from the Updates card. Newest first. */
 final class WhatsNew {
     private static final String[][] NOTES = {
-        {"5.0",
-            "Beside Android Auto, while the car moves, the video turns into a music card: cover, title and large buttons. The sound goes on and the video comes back when you stop. Needs vehicle mirror25."},
+        {"5.1",
+            "Opening a car app always starts full screen. The side-panel button cycles Android Auto, your open app, split screen (both together), and Launcher.",
+            "Split screen keeps the video visible beside Android Auto without covering it, and removes the floating Map button over full-screen videos. Needs vehicle mirror25."},
         {"4.9",
             "Split screen in the car (vehicle mirror24): your video takes one of Android Auto's two cards, large or small, and Android Auto stays whole. The pad reaches both sides.",
-            "Turn it on with Map in the video toolbar. On full-screen videos, touch the picture and Map shows at the top."},
+            "Turn it on with Map in the video toolbar or in Cockpit Menu \u2192 Video & Audio."},
         {"4.7",
             "Connects by itself when you start the car, also with wireless Android Auto adapters.",
             "Comes back on its own after the car is turned off and on.",
