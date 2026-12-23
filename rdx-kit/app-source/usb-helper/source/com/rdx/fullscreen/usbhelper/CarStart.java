@@ -59,6 +59,7 @@ final class CarStart {
     private static void started(String why, long at) {
         startedAt = at;
         reason = why;
+        AaOverlayService.onCarStart();
         Log.i("RDX.START", "CAR_START by=" + why);
     }
 }

@@ -65,12 +65,17 @@ public class CheckCockpit {
         expect(CockpitLogic.normalizeEntrance(-1)==2 && CockpitLogic.normalizeEntrance(0)==0 && CockpitLogic.normalizeEntrance(5)==5 && CockpitLogic.normalizeEntrance(9)==2);
         expect(CockpitLogic.welcomeClip(1).equals("welcome_rdx_precision") && CockpitLogic.welcomeClip(2).equals("welcome_rdx_sport") && CockpitLogic.welcomeClip(9).equals("welcome_rdx_precision"));
         expect(CockpitLogic.normalizeWelcome(7)==1 && CockpitLogic.normalizeWelcome(0)==0 && CockpitLogic.normalizeWelcome(2)==2);
-        expect(CockpitLogic.welcomeDue(1,"b","a",0,0,20000) && !CockpitLogic.welcomeDue(1,"b","b",9000,0,20000) && !CockpitLogic.welcomeDue(0,"b","a",0,0,20000));
+        // another boot, a wake-up or a long pause; never off, moving or right after the last one
+        expect(CockpitLogic.welcomeDue(1,"b","a",0,0,0,false) && CockpitLogic.welcomeDue(1,"b","b",9000,600000,60000,false) && CockpitLogic.welcomeDue(2,"b","b",9000,0,300000,false) && CockpitLogic.welcomeDue(1,"","",9000,0,300000,false));
+        expect(!CockpitLogic.welcomeDue(1,"b","b",9000,0,299999,false) && !CockpitLogic.welcomeDue(0,"b","a",0,0,900000,false) && !CockpitLogic.welcomeDue(1,"b","a",0,0,900000,true) && !CockpitLogic.welcomeDue(1,"","b",9000,0,1000,false));
         expect(CockpitLogic.nextScreen(0,true)==1 && CockpitLogic.nextScreen(1,true)==2 && CockpitLogic.nextScreen(2,true)==0);
         expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0);
-        // same boot: only a wake-up after the last play counts as a new start
-        expect(CockpitLogic.welcomeDue(1,"b","b",9000,600000,620000) && !CockpitLogic.welcomeDue(1,"b","b",610000,600000,620000) && !CockpitLogic.welcomeDue(1,"b","b",9000,600000,780001));
-        expect(!CockpitLogic.welcomeDue(2,"b","a",0,0,180001) && !CockpitLogic.welcomeDue(2,"","a",0,0,20000) && !CockpitLogic.welcomeDue(2,null,"",0,0,20000));
+        // split screen: the video and the map fill 1920 columns and the map gap is always inside the Android Auto picture
+        for(int side=0;side<2;side++) for(int part=0;part<3;part++) {
+            int gap=side==1?1280:0, shift=CockpitLogic.splitMapShift(side,part);
+            expect(CockpitLogic.splitVideoX(side)==(side==1?0:640) && shift<=gap && shift+1920>=gap+640 && gap-shift==part*640);
+        }
+        expect(!CockpitLogic.splitCovered(false,2f) && CockpitLogic.splitCovered(false,2.3f) && CockpitLogic.splitCovered(true,1.5f) && !CockpitLogic.splitCovered(true,0.5f));
         expect(CockpitLogic.normalizeClockStyle(-1)==0 && CockpitLogic.normalizeClockStyle(0)==0 && CockpitLogic.normalizeClockStyle(6)==6 && CockpitLogic.normalizeClockStyle(7)==0);
         expect(CockpitLogic.normalizeWidgetMode(-1)==0 && CockpitLogic.normalizeWidgetMode(0)==0 && CockpitLogic.normalizeWidgetMode(3)==3 && CockpitLogic.normalizeWidgetMode(9)==0);
         expect(CockpitLogic.formatDriveTime(-5000).equals("00:00") && CockpitLogic.formatDriveTime(65000).equals("01:05") && CockpitLogic.formatDriveTime(3840000).equals("1h 04m"));

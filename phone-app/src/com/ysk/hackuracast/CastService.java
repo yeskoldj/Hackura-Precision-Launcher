@@ -103,6 +103,10 @@ public final class CastService extends Service {
     public static final int CTRL_ASK_WELCOME = 0x1e; // + 1 byte: style the vehicle is missing
     public static final int CTRL_CAR_VERSION = 0x1f; // + 1 byte: 0x80 | mirror version
     private static final int TYPE_WELCOME = 10;
+    private static final int TYPE_SPLIT = 11;
+    public static final int CTRL_SPLIT = 0x20; // + 1 byte: 0x80 | 1 when the vehicle shows only the first 1280 columns
+    /** The vehicle shows its map beside the video. */
+    private volatile boolean split;
 
     private static final String TAG = "HackuraCast";
     private static final String CHANNEL_ID = "hackura_cast_channel";
@@ -584,12 +588,18 @@ public final class CastService extends Service {
                                             broadcastState(true, MODE_BROWSER, "Car Browser: " + newUrl);
                                         }
                                     }
+                                    @Override public void onSplitRequest() {
+                                        new Thread(new Runnable() { @Override public void run() {
+                                            try { sendPacket(TYPE_SPLIT, null); } catch (IOException ignored) { }
+                                        } }, "HackuraCast-Split").start();
+                                    }
                                     @Override public void onVoiceRequest() {
                                         startVoiceOnMainThread();
                                     }
                                 });
                             p.show();
                             browserPresentation = p;
+                            p.setSplit(split);
                         } catch (Exception e) {
                             presErr[0] = e;
                         } finally {
@@ -896,6 +906,12 @@ public final class CastService extends Service {
                 } else if (cmd == CTRL_ASK_WELCOME) {
                     final int style = in.readUnsignedByte();
                     if (browserCapable && activeMode == MODE_STANDBY) new Thread(new Runnable() { @Override public void run() { sendWelcome(style); } }, "HackuraCast-Welcome").start();
+                } else if (cmd == CTRL_SPLIT) {
+                    split = (in.readUnsignedByte() & 1) != 0;
+                    mainHandler.post(new Runnable() { @Override public void run() {
+                        CarBrowserPresentation p = browserCapable ? browserPresentation : null;
+                        if (p != null) p.setSplit(split);
+                    } });
                 } else if (cmd == CTRL_VOICE) {
                     if (browserCapable) mainHandler.post(new Runnable() { @Override public void run() { startVoiceOnMainThread(); } });
                 } else if (cmd == CTRL_BACK) {

@@ -59,6 +59,7 @@ public final class CarBrowserPresentation extends Presentation {
         void onExitToAa();
         void onUrlChanged(String url);
         void onVoiceRequest();
+        void onSplitRequest();
     }
 
     private final int displayW;
@@ -209,6 +210,15 @@ public final class CarBrowserPresentation extends Presentation {
                 if (callbacks != null) callbacks.onVoiceRequest();
             }
         }));
+
+        if (getContext().getSharedPreferences("hackura_cast_prefs", Context.MODE_PRIVATE).getInt("car_version", 0) >= 23) {
+            toolbar.addView(makeBarBtn("Map", 0xFF166534, 0x44FFFFFF, new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    showToolbarTemporarily();
+                    if (callbacks != null) callbacks.onSplitRequest();
+                }
+            }));
+        }
 
         urlTitle = new TextView(getContext());
         urlTitle.setTextColor(0xFFCBD5E1);
@@ -761,9 +771,22 @@ public final class CarBrowserPresentation extends Presentation {
         openOrSwitchApp(raw, false);
     }
 
+    private boolean split;
+    /** Beside the vehicle's map only a 16:9 part of the picture is visible: draw everything there. */
+    void setSplit(boolean on) {
+        split = on;
+        if (root == null) return;
+        ViewGroup.LayoutParams lp = root.getLayoutParams();
+        int width = on ? Math.min(displayW, displayH * 16 / 9) : ViewGroup.LayoutParams.MATCH_PARENT;
+        if (lp == null || lp.width == width) return;
+        lp.width = width;
+        root.setLayoutParams(lp);
+        pulseSurfaceFrames();
+    }
+
     public void injectTouch(int ctrlType, int normX, int normY) {
         if (root == null) return;
-        int w = root.getWidth() > 0 ? root.getWidth() : displayW;
+        int w = !split && root.getWidth() > 0 ? root.getWidth() : displayW; // the vehicle sends positions over the whole picture
         int h = root.getHeight() > 0 ? root.getHeight() : displayH;
         float px = (normX / 10000f) * w;
         float py = (normY / 10000f) * h;

@@ -70,10 +70,23 @@ final class CockpitLogic {
         return now == SCREEN_LAUNCHER && appOpen ? SCREEN_VIDEO : SCREEN_AUTO;
     }
 
-    static final int WELCOME_OFF = 0, WELCOME_PRECISION = 1, WELCOME_SPORT = 2;
-    /** The car has just started: later than this the welcome is skipped, because the car could be moving and nothing here can tell. */
-    static final long WELCOME_WINDOW_MS = 180000L;
+    /** Split screen: the video keeps its exact 16:9 shape (1280 x 720) and Android Auto shows through the other 640. */
+    static final int SPLIT_VIDEO_W = 1280, SPLIT_MAP_W = 640;
 
+    static int splitVideoX(int mapSide) { return mapSide == 1 ? 0 : SPLIT_MAP_W; }
+
+    /** How far the full-width Android Auto picture moves so the chosen part (0 left, 1 center, 2 right) falls in the gap. */
+    static int splitMapShift(int mapSide, int part) {
+        int crop = part == 1 ? 640 : part == 2 ? 1280 : 0;
+        return (mapSide == 1 ? SPLIT_VIDEO_W : 0) - crop;
+    }
+
+    /** Video next to the map is covered from 5 mph and comes back below 2 mph. Between the two nothing changes. */
+    static boolean splitCovered(boolean covered, float metersPerSecond) {
+        return covered ? metersPerSecond > 0.9f : metersPerSecond >= 2.2f;
+    }
+
+    static final int WELCOME_OFF = 0, WELCOME_PRECISION = 1, WELCOME_SPORT = 2;
     /** 21 from "0.9-T400-mirror21"; 0 if it is not there. */
     static int mirrorVersion(String name) {
         int at = name == null ? -1 : name.lastIndexOf("mirror");
@@ -96,15 +109,17 @@ final class CockpitLogic {
     /** Off for less than this is not a new start. */
     static final long WELCOME_MIN_OFF_MS = 15000L;
 
+    /** A new connection this long after the last animation counts as a new trip. */
+    static final long WELCOME_REPEAT_MS = 300000L;
+
     /**
-     * Once per car start, only right after it. The head unit does not always reboot between two starts: it can sleep or
-     * only turn its screen off, so a start is also a wake-up. Times are elapsedRealtime; startedAt is 0 for the boot itself.
-     * An unknown boot counts as already played.
+     * Asked each time Android Auto connects, and when the car wakes up. The head unit does not tell apps about the
+     * ignition, so any one of these is enough: another boot, a wake-up after the last animation, or a long pause.
      */
-    static boolean welcomeDue(int mode, String boot, String playedBoot, long playedAt, long startedAt, long now) {
-        if (mode == WELCOME_OFF || boot == null || boot.isEmpty()) return false;
-        boolean newStart = !boot.equals(playedBoot) || startedAt > playedAt;
-        return newStart && now >= startedAt && now - startedAt <= WELCOME_WINDOW_MS;
+    static boolean welcomeDue(int mode, String boot, String playedBoot, long playedAt, long startedAt, long pauseMs, boolean moving) {
+        if (mode == WELCOME_OFF || moving) return false;
+        boolean otherBoot = boot != null && !boot.isEmpty() && !boot.equals(playedBoot);
+        return otherBoot || startedAt > playedAt || pauseMs >= WELCOME_REPEAT_MS;
     }
 
     static int normalizeClockStyle(int mode) {

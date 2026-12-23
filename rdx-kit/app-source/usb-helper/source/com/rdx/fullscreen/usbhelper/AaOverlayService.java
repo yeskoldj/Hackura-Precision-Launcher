@@ -16,6 +16,10 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.PixelFormat;
 import android.graphics.SurfaceTexture;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.SystemClock;
@@ -101,6 +105,22 @@ public final class AaOverlayService extends Service {
     private int mirrorVideoW, mirrorVideoH;
     private int mirrorDstX, mirrorDstY, mirrorDstW = OVERLAY_W, mirrorDstH = OVERLAY_H;
     private boolean mirrorFill;
+    /** Split screen: the video covers 1280 of the 1920 columns and Android Auto, still running below, shows in the rest. */
+    private View splitCover;
+    private boolean splitCovered, splitWatching, splitGesture;
+    private final LocationListener splitSpeed = new LocationListener() {
+        @Override public void onLocationChanged(Location location) {
+            if (!splitWatching || location == null || !location.hasSpeed()) return;
+            boolean covered = CockpitLogic.splitCovered(splitCovered, location.getSpeed());
+            if (covered == splitCovered) return;
+            splitCovered = covered;
+            Log.i(TAG, "SPLIT_COVERED " + covered);
+            if (splitCover != null) splitCover.setVisibility(covered ? View.VISIBLE : View.GONE);
+        }
+        @Override public void onStatusChanged(String provider, int status, Bundle extras) { }
+        @Override public void onProviderEnabled(String provider) { }
+        @Override public void onProviderDisabled(String provider) { }
+    };
     private final HomeToggle.BackHold mirrorBackHold = new HomeToggle.BackHold();
     private final Runnable hideMirrorBadge = new Runnable() {
         public void run() {
@@ -1322,11 +1342,29 @@ public final class AaOverlayService extends Service {
         return true;
     }
 
-    /** Right after the car starts, once. Anything the driver does ends it. */
-    private void playWelcome() {
-        if (launcherLayer == null || launcherView == null || !isLauncherVisible()) return;
+    /** The car woke up with Android Auto still connected: no new connection will ask for the animation. */
+    static void onCarStart() {
+        final AaOverlayService s = instance;
+        if (s != null && s.handler != null) s.handler.postDelayed(new Runnable() { public void run() { s.playWelcome(); } }, 1500);
+    }
+
+    private boolean carMoving() {
         try {
-            welcome = launcherView.welcomeIfDue();
+            Location last = ((LocationManager) getSystemService(LOCATION_SERVICE)).getLastKnownLocation(LocationManager.GPS_PROVIDER);
+            return last != null && last.hasSpeed() && SystemClock.elapsedRealtimeNanos() - last.getElapsedRealtimeNanos() < 10000000000L
+                && CockpitLogic.splitCovered(false, last.getSpeed());
+        } catch (RuntimeException e) { return false; }
+    }
+
+    /** Once per trip. Anything the driver does ends it. */
+    private void playWelcome() {
+        if (destroyed || launcherView == null || (welcome != null && welcome.active())) return;
+        if (!isLauncherVisible()) {
+            if (warmupMask == null) launcherView.welcomeNote("skipped, launcher not on screen");
+            return;
+        }
+        try {
+            welcome = launcherView.welcomeIfDue(carMoving());
             if (welcome != null) launcherLayer.addView(welcome, new FrameLayout.LayoutParams(-1, -1));
         } catch (RuntimeException e) {
             Log.w(TAG, "WELCOME skipped", e);
@@ -1368,6 +1406,7 @@ public final class AaOverlayService extends Service {
             @Override public void onCastGain(float gain) {
                 if(mirrorReceiver!=null) mirrorReceiver.setCastGain(gain);
             }
+            @Override public void onSplitChanged() { applySplit(); }
             @Override public void onSelectAndroidAuto() {
                 hideLauncherLayer();
             }
@@ -1625,6 +1664,9 @@ public final class AaOverlayService extends Service {
                     }
                 });
             }
+            @Override public void onSplitToggle() {
+                handler.post(new Runnable() { @Override public void run() { toggleSplit(); } });
+            }
             @Override public void onMirrorFormat(final int width, final int height) {
                 handler.post(new Runnable() {
                     @Override public void run() {
@@ -1678,6 +1720,17 @@ public final class AaOverlayService extends Service {
 
         layer.addView(tv, computeMirrorLayoutParams(width, height, fill));
 
+        TextView cover = new TextView(this);
+        cover.setText("Video hidden while driving\nThe sound goes on");
+        cover.setTextColor(0xFFB9C7DA);
+        cover.setTextSize(28f);
+        cover.setGravity(Gravity.CENTER);
+        cover.setBackgroundColor(0xFF0C0D11);
+        cover.setVisibility(View.GONE);
+        layer.addView(cover, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        splitCover = cover;
+
         View cursorView = new View(this) {
             private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -1714,11 +1767,62 @@ public final class AaOverlayService extends Service {
         mirrorCursorVisible = false;
         mirrorCursorPressed = false;
         handler.removeCallbacks(hideMirrorBadge);
+        applySplit();
         if (homeToggle.minimized()) restoreOverlay("mirror");
         Log.i(TAG, "MIRROR_LAYER_SHOWN " + width + "x" + height + " fill=" + fill);
     }
 
+    private boolean splitOn() { return launcherView != null && launcherView.splitOn(); }
+
+    private void toggleSplit() {
+        if (mirrorLayer == null || launcherView == null) return;
+        launcherView.setSplit(!launcherView.splitOn());
+        applySplit();
+    }
+
+    /** Places the video and Android Auto for the current choice. Nothing is resized or reconnected. */
+    private void applySplit() {
+        boolean on = mirrorLayer != null && splitOn();
+        if (textureView != null) textureView.setTranslationX(on
+            ? CockpitLogic.splitMapShift(launcherView.splitMapSide(), launcherView.splitMapPart()) : 0f);
+        watchSplitSpeed(on);
+        if (mirrorLayer == null) return;
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            on ? CockpitLogic.SPLIT_VIDEO_W : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT);
+        lp.leftMargin = on ? CockpitLogic.splitVideoX(launcherView.splitMapSide()) : 0;
+        mirrorLayer.setLayoutParams(lp);
+        applyMirrorLayout();
+        mirrorCursorVisible = false;
+        if (mirrorCursorView != null) mirrorCursorView.invalidate();
+        if (mirrorReceiver != null) mirrorReceiver.sendSplit(on);
+        Log.i(TAG, "SPLIT on=" + on);
+    }
+
+    /** Without a GPS fix the speed is unknown and the video stays, as it does in full screen. */
+    private void watchSplitSpeed(boolean on) {
+        if (on == splitWatching) return;
+        LocationManager gps = (LocationManager) getSystemService(LOCATION_SERVICE);
+        if (gps == null) return;
+        try {
+            if (on) gps.requestLocationUpdates(LocationManager.GPS_PROVIDER, 1000L, 0f, splitSpeed, handler.getLooper());
+            else gps.removeUpdates(splitSpeed);
+        } catch (RuntimeException e) { Log.w(TAG, "SPLIT_SPEED_UNAVAILABLE " + e.getClass().getSimpleName()); return; }
+        splitWatching = on;
+        if (!on) splitCovered = false;
+        if (splitCover != null && !on) splitCover.setVisibility(View.GONE);
+    }
+
     private FrameLayout.LayoutParams computeMirrorLayoutParams(int w, int h, boolean fill) {
+        if (splitOn() && w > 0 && h > 0) {
+            // Full height, no stretching. A wider picture shows its first 1280 columns: the phone draws only there.
+            mirrorDstW = Math.max(1, Math.round(w * (float) OVERLAY_H / h));
+            mirrorDstH = OVERLAY_H;
+            mirrorDstX = Math.max(0, (CockpitLogic.SPLIT_VIDEO_W - mirrorDstW) / 2);
+            mirrorDstY = 0;
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(mirrorDstW, mirrorDstH, Gravity.TOP | Gravity.LEFT);
+            lp.leftMargin = mirrorDstX;
+            return lp;
+        }
         if (fill || w <= 0 || h <= 0) {
             mirrorDstX = 0; mirrorDstY = 0; mirrorDstW = OVERLAY_W; mirrorDstH = OVERLAY_H;
             return new FrameLayout.LayoutParams(
@@ -1742,7 +1846,7 @@ public final class AaOverlayService extends Service {
         float mainW = 1150f;
         float nx = Math.max(0f, Math.min(1f, rawX / mainW));
         float ny = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX));
-        mirrorCursorX = mirrorDstX + nx * mirrorDstW;
+        mirrorCursorX = mirrorDstX + nx * (splitOn() ? Math.min(mirrorDstW, CockpitLogic.SPLIT_VIDEO_W) : mirrorDstW);
         mirrorCursorY = mirrorDstY + ny * mirrorDstH;
         mirrorCursorVisible = true;
         if (mirrorCursorView != null) mirrorCursorView.invalidate();
@@ -1791,6 +1895,19 @@ public final class AaOverlayService extends Service {
 
     private boolean handleMirrorTouch(MotionEvent event) {
         int a = event.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN) splitGesture = false;
+        if (splitGesture) return true;
+        if (a == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2 && launcherView != null && launcherView.twoFinger()) {
+            splitGesture = true;
+            if (mirrorCursorPressed && mirrorReceiver != null) {
+                int[] at = mirrorNormCoords();
+                mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, at[0], at[1]);
+            }
+            mirrorCursorPressed = false;
+            mirrorLastScrollY = -1f;
+            toggleSplit();
+            return true;
+        }
         float rawX = event.getX();
         float rawY = event.getY();
         if (isMirrorScrollStrip(rawX)) {
@@ -1842,6 +1959,8 @@ public final class AaOverlayService extends Service {
         }
         mirrorLayer = null;
         mirrorTexture = null;
+        splitCover = null;
+        applySplit();
         if (mirrorSurface != null) {
             try { mirrorSurface.release(); } catch (Exception ignored) { }
             mirrorSurface = null;
