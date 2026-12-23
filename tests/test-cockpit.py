@@ -4,6 +4,9 @@ import tempfile
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
+# The installer label and the version inside the vehicle app must be the same.
+label = __import__('json').loads((root / 'rdx-kit/installer/build-config.json').read_text(encoding='utf-8-sig'))['label']
+assert f'versionName="0.9-{label}"' in (root / 'rdx-kit/app-source/usb-helper/AndroidManifest.xml').read_text(encoding='utf-8'), label
 src = root / 'rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper'
 jdk = root / 'rdx-kit/prereqs/jdk17/bin'
 test = """
