@@ -283,7 +283,7 @@ Signing in on a car touchpad is tedious, so **Hackura Launcher** includes a buil
 |---|---|---|
 | **Precision Launcher** | Slide touchpad | Move cursor + live frosted-glass card hover glow |
 | **Precision Launcher** | Press touchpad | Launch Android Auto or selected Car App |
-| **Precision Launcher** | Two-finger tap *(if supported)* or **Cockpit Menu** button | Open / close Cockpit Menu |
+| **Precision Launcher** | **Cockpit Menu** button | Open / close Cockpit Menu |
 | **Precision Launcher** | Hold **Back** | Minimize to stock Acura Home |
 | **Anywhere** | Press **Side-Panel button** | Next screen: Android Auto → Precision Launcher → the video or app you left open → Android Auto. With no app open, only the first two |
 | **Inside any Car App** | Slide / Press | Move cursor / click & drag |

@@ -114,7 +114,7 @@ public final class AaOverlayService extends Service {
         public void run() { if (mirrorLayer != null && splitOn() && !padPressed && findCards()) applySplit(); }
     };
     private View splitCover;
-    private boolean splitCovered, splitWatching, splitGesture;
+    private boolean splitCovered, splitWatching;
     private final LocationListener splitSpeed = new LocationListener() {
         @Override public void onLocationChanged(Location location) {
             if (!splitWatching || location == null || !location.hasSpeed()) return;
@@ -1587,28 +1587,11 @@ public final class AaOverlayService extends Service {
         return true;
     }
 
-    private boolean menuGesture;
     private boolean handleLauncherTouch(MotionEvent event) {
         int a = event.getActionMasked();
         if (endWelcome("touch")) welcomeTouch = true;
         else if (a == MotionEvent.ACTION_DOWN) welcomeTouch = false;
         if (welcomeTouch) return true; // this press only ends the animation, it must not open the app underneath
-        if (a == MotionEvent.ACTION_DOWN) menuGesture = false;
-        if (menuGesture) return true;
-        if (a == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2 && launcherView != null) {
-            menuGesture = true;
-            MotionEvent cancel = MotionEvent.obtain(event.getDownTime(), event.getEventTime(),
-                MotionEvent.ACTION_CANCEL, mirrorCursorX, mirrorCursorY, 0);
-            launcherView.dispatchTouchEvent(cancel);
-            cancel.recycle();
-            mirrorCursorPressed = false;
-            if (launcherCursorView != null) launcherCursorView.invalidate();
-            if (launcherView.twoFinger()) {
-                if (launcherView.isMenuOpen()) launcherView.closeMenu();
-                else launcherView.openMenu();
-            }
-            return true;
-        }
         float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
         float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
         mirrorCursorX = launcherView.pad(nx) * OVERLAY_W;
@@ -1988,15 +1971,8 @@ public final class AaOverlayService extends Service {
         int a = event.getActionMasked();
         boolean lifted = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL;
         boolean aa = onAaSide(event);
-        if (a == MotionEvent.ACTION_DOWN) { splitGesture = false; padPressed = true; }
+        if (a == MotionEvent.ACTION_DOWN) padPressed = true;
         else if (lifted) padPressed = false;
-        if (splitGesture) return true;
-        if (a == MotionEvent.ACTION_POINTER_DOWN && event.getPointerCount() == 2 && launcherView != null && launcherView.twoFinger()) {
-            splitGesture = true;
-            mirrorLastScrollY = -1f;
-            toggleSplit();
-            return true;
-        }
         if (aa) {
             if (lifted) handler.postDelayed(checkCards, 1200); // the tap may have changed Android Auto's layout
             return aaPress(event);
