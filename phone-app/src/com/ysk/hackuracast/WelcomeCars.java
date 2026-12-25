@@ -9,10 +9,13 @@ import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-/** Cars for the welcome animation that travel inside this app. The RDX ships with the vehicle app and is not listed. */
+/** Cars for the welcome animation that travel inside this app. Vehicles older than MIN_VEHICLE play the RDX they were installed with. */
 final class WelcomeCars {
     /** First vehicle version that accepts animations from the phone. */
     static final int MIN_VEHICLE = 21;
+
+    /** Used until the driver picks a car. */
+    private static final String DEFAULT = "rdxs";
 
     static final class Car {
         final String id, name;
@@ -33,7 +36,8 @@ final class WelcomeCars {
     }
 
     static Car find(Context c, String id) {
-        for (Car car : list(c)) if (car.id.equals(id)) return car;
+        String wanted = id == null || id.isEmpty() ? DEFAULT : id;
+        for (Car car : list(c)) if (car.id.equals(wanted)) return car;
         return null;
     }
 

@@ -78,7 +78,7 @@ public final class AppCatalog {
 
     public static final class State {
         public int welcomeAnim = 1;
-        public String welcomeCar = ""; // empty = the RDX of the vehicle app
+        public String welcomeCar = ""; // empty = the default car of WelcomeCars
         public String themeId = "acura_precision";
         public boolean startInLauncher = true;
         public int entranceAnim = 2; // 0=Instant, 1=Fade, 2=Glide, 3=Zoom, 4=Cascade, 5=Horizon
@@ -141,6 +141,7 @@ public final class AppCatalog {
             JSONObject obj = new JSONObject();
             obj.put("theme", st.themeId);
             obj.put("startInLauncher", st.startInLauncher);
+            obj.put("vehicleLatest", AppUpdater.latestVehicle(ctx));
             obj.put("welcomeAnim", st.welcomeAnim);
             WelcomeCars.Car car = WelcomeCars.find(ctx, st.welcomeCar);
             obj.put("welcomeCar", car == null ? "" : car.id);

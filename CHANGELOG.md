@@ -2,6 +2,34 @@
 
 All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura Launcher** (Android phone) are documented here.
 
+**What each version asks you to update**
+
+| Version | Phone app | Vehicle |
+|---|---|---|
+| **5.2** | Update from the app | Nothing to do if you have mirror22 |
+| **4.7** | Update from the app | **Yes: mirror22**, with a computer |
+| **4.6** | Update from the app | Nothing to do |
+| **4.5** | Update from the app | **Yes: mirror21**, with a computer |
+| **4.0** | First version | **Yes: mirror16**, with a computer |
+
+The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.2] - 2026-12-24 - phone app only
+
+The vehicle stays on **mirror22**. If yours is older, update it to get everything listed here.
+
+### Added
+- **Phone:** new welcome animations, **Acura RDX** and **Acura TLX**, both in Type S style, in *Settings*. The phone sends your car to the vehicle once (mirror21 or newer) and it shows on the next start. The new RDX replaces the first one by itself.
+- **Phone:** *What's new* keeps every version and says which ones need a vehicle update. A first install also shows everything the app can do.
+- **Phone:** when the connected vehicle runs an older version, the app says so once and lists what does not work until you update it. It is also in the *Updates* card.
+
+### Changed
+- **Phone:** the Hackura logo in the welcome animation is sharp white on black, without glow.
+
+### Fixed
+- **Phone:** in Screen Mirror, the phone could stay on a dead connection for minutes after the car was turned off. It now notices within about 15 seconds.
+- **Phone:** auto-connect declares the Android permissions to start from the background, so it is more reliable with the phone locked or the app closed.
+
 ## [Phone 4.7 / Vehicle mirror22] - 2026-12-23
 
 ### Added

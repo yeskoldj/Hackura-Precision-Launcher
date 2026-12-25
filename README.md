@@ -39,8 +39,8 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 - **Video and web apps on the car display:** YouTube, Plex, Spotify, Netflix, Crunchyroll and any website, while the phone stays free.
 - **Hands-free:** the phone connects by itself when the car starts.
 - **One button for everything:** the side-panel button goes through Android Auto, the launcher and the video you left open.
-- **Welcome animation** with your name each time you start the car.
-- **Updates from the phone app,** with a list of what is new.
+- **Welcome animation** with your car (RDX or TLX, Type S style) and your name each time you start it.
+- **Updates from the phone app,** with every version's changes, everything the app can do, and a notice when your vehicle needs an update.
 
 ### Cockpit Menu
 ![Cockpit Menu on the car display](docs/media/cockpit-menu.png)
@@ -184,7 +184,7 @@ Updating keeps **all of your settings, themes, clocks, wallpapers, your name, pa
 
 ### Updating the Phone App (`Hackura Launcher`) — No Laptop Required
 Most future improvements (web app fixes, new streaming sites, Standby & voice improvements) ship in the phone app alone and remain backwards-compatible with your vehicle:
-- **From the app (fastest):** open **Hackura Launcher → Updates → Check for updates**. Android asks you to confirm the first time. When you open the new version, it shows what changed.
+- **From the app (fastest):** open **Hackura Launcher → Updates → Check for updates**. Android asks you to confirm the first time. When you open the new version, it shows what changed. The [changelog](CHANGELOG.md) says which versions also need the vehicle updated; the app tells you too when it connects to an older vehicle version.
 - **By hand:** download the latest `HackuraLauncher-*.apk` from [Releases](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) on the phone and tap it.
 - **Or via Laptop CLI:** Pull/download the latest release and run `./install-hackura-launcher.sh phone` (Linux) or `.\install-hackura-launcher.ps1 phone` (Windows).
 
@@ -412,4 +412,5 @@ Host verification tests:
 python3 tests/test-connection.py
 python3 tests/test-cockpit.py
 python3 tests/test-frame-delay.py
+python3 tests/test-whats-new.py
 ```

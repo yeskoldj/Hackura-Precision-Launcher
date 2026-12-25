@@ -103,6 +103,11 @@ public final class CastService extends Service {
     public static final int CTRL_ASK_WELCOME = 0x1e; // + 1 byte: style the vehicle is missing
     public static final int CTRL_CAR_VERSION = 0x1f; // + 1 byte: 0x80 | mirror version
     private static final int TYPE_WELCOME = 10;
+    private static final int TYPE_SPLIT = 11;
+    public static final int CTRL_SPLIT = 0x20; // + 1 byte: bit 0 on, the rest the width / 16 on a 720 row screen (0x81: 1280, vehicle mirror24)
+    public static final int CTRL_COVER = 0x21; // legacy (+ 1 byte), ignored so video always stays visible
+    /** The vehicle shows its map beside the video. */
+    private volatile int split; // columns the vehicle shows, 0 = all
 
     private static final String TAG = "HackuraCast";
     private static final String CHANNEL_ID = "hackura_cast_channel";
@@ -584,12 +589,18 @@ public final class CastService extends Service {
                                             broadcastState(true, MODE_BROWSER, "Car Browser: " + newUrl);
                                         }
                                     }
+                                    @Override public void onSplitRequest() {
+                                        new Thread(new Runnable() { @Override public void run() {
+                                            try { sendPacket(TYPE_SPLIT, null); } catch (IOException ignored) { }
+                                        } }, "HackuraCast-Split").start();
+                                    }
                                     @Override public void onVoiceRequest() {
                                         startVoiceOnMainThread();
                                     }
                                 });
                             p.show();
                             browserPresentation = p;
+                            p.setSplit(split);
                         } catch (Exception e) {
                             presErr[0] = e;
                         } finally {
@@ -738,6 +749,7 @@ public final class CastService extends Service {
         try {
             acquireWakeLock();
             Socket s = connectOverLocalWifi(cfgHost, cfgPort);
+            detectDeadLink(s);
             socket = s;
             outStream = new DataOutputStream(new BufferedOutputStream(s.getOutputStream(), 65536));
 
@@ -896,6 +908,15 @@ public final class CastService extends Service {
                 } else if (cmd == CTRL_ASK_WELCOME) {
                     final int style = in.readUnsignedByte();
                     if (browserCapable && activeMode == MODE_STANDBY) new Thread(new Runnable() { @Override public void run() { sendWelcome(style); } }, "HackuraCast-Welcome").start();
+                } else if (cmd == CTRL_SPLIT) {
+                    int b = in.readUnsignedByte();
+                    split = (b & 1) == 0 ? 0 : b == 0x81 ? 1280 : (b >> 1) * 16;
+                    mainHandler.post(new Runnable() { @Override public void run() {
+                        CarBrowserPresentation p = browserCapable ? browserPresentation : null;
+                        if (p != null) p.setSplit(split);
+                    } });
+                } else if (cmd == CTRL_COVER) {
+                    in.readUnsignedByte(); // ignored: keep video visible in split screen at all times
                 } else if (cmd == CTRL_VOICE) {
                     if (browserCapable) mainHandler.post(new Runnable() { @Override public void run() { startVoiceOnMainThread(); } });
                 } else if (cmd == CTRL_BACK) {
@@ -936,12 +957,12 @@ public final class CastService extends Service {
 
     /** The vehicle asks once for each animation it does not have yet and keeps it. */
     private void sendWelcome(int style) {
-        String car = AppCatalog.load(this).welcomeCar;
-        if ((style != 1 && style != 2) || WelcomeCars.find(this, car) == null) return;
+        WelcomeCars.Car car = WelcomeCars.find(this, AppCatalog.load(this).welcomeCar);
+        if ((style != 1 && style != 2) || car == null) return;
         try {
-            byte[] pack = WelcomeCars.pack(this, car, style);
+            byte[] pack = WelcomeCars.pack(this, car.id, style);
             sendPacket(TYPE_WELCOME, pack);
-            Log.i(TAG, "WELCOME_SENT " + car + " style=" + style + " bytes=" + pack.length);
+            Log.i(TAG, "WELCOME_SENT " + car.id + " style=" + style + " bytes=" + pack.length);
         } catch (IOException e) { Log.w(TAG, "WELCOME_SEND_ERR " + e); }
     }
 

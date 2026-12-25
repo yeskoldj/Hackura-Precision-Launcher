@@ -1,1 +1,12 @@
-[]
+[
+ {
+  "id": "rdxs",
+  "name": "Acura RDX (Type S style)",
+  "rev": 1
+ },
+ {
+  "id": "tlxs",
+  "name": "Acura TLX Type S",
+  "rev": 1
+ }
+]

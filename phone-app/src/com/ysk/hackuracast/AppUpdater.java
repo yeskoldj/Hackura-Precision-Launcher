@@ -35,6 +35,8 @@ final class AppUpdater {
     private static final String API = "https://api.github.com/repos/yeskoldj/Hackura-Precision-Launcher/releases/latest";
     private static final String FILES = "https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/download/";
     private static final Pattern APK = Pattern.compile("HackuraLauncher-v?(\\d+(?:\\.\\d+){0,3})\\.apk");
+    /** A release is named after both apps, for example v5.2-mirror22. */
+    private static final Pattern VEHICLE = Pattern.compile("mirror(\\d{1,3})");
     private static final long DAY_MS = 86400000L;
     private static final int MAX_BYTES = 60 * 1024 * 1024;
 
@@ -83,8 +85,12 @@ final class AppUpdater {
         if (asked) say(c, "Checking GitHub\u2026");
         new Thread(new Runnable() { @Override public void run() {
             try {
-                Release found = parse(new String(read(API, 1024 * 1024, null), "UTF-8"));
-                c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis()).apply();
+                String json = new String(read(API, 1024 * 1024, null), "UTF-8");
+                Release found = parse(json);
+                SharedPreferences.Editor saved = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis());
+                int vehicle = vehicle(new JSONObject(json).optString("tag_name"));
+                if (vehicle > 0) saved.putInt("vehicle", vehicle);
+                saved.apply();
                 available = found != null && newer(found.version, installed(c)) ? found : null;
                 busy = false;
                 say(c, available != null ? "Version " + available.version + " is available." : asked ? "You have the latest version." : "");
@@ -94,6 +100,17 @@ final class AppUpdater {
                 say(c, asked ? "Could not reach GitHub. Check your internet connection." : "");
             }
         } }, "Hackura-update-check").start();
+    }
+
+    /** The vehicle version in a release tag, or 0. */
+    static int vehicle(String tag) {
+        Matcher m = VEHICLE.matcher(tag);
+        return m.find() ? Integer.parseInt(m.group(1)) : 0;
+    }
+
+    /** Newest published vehicle version this phone knows about. */
+    static int latestVehicle(Context c) {
+        return Math.max(WhatsNew.LATEST_VEHICLE, c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE).getInt("vehicle", 0));
     }
 
     static Release parse(String json) throws org.json.JSONException {

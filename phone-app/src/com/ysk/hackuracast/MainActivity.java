@@ -74,7 +74,9 @@ public final class MainActivity extends Activity {
     private TextView statusView;
     private TextView photoLabel;
     private WallpaperPicker wallpaper;
-    private TextView updateLabel;
+    private TextView updateLabel, vehicleLabel;
+    private Button vehicleBtn;
+    private boolean resumed;
     private Button updateBtn;
     private TextView carBtStatusView;
     private TextView a11yStatusView;
@@ -385,9 +387,29 @@ public final class MainActivity extends Activity {
         String now = AppUpdater.installed(this), seen = sp.getString("whats_new_seen", "");
         if (now.equals(seen)) return;
         sp.edit().putString("whats_new_seen", now).apply();
-        if (!sp.getBoolean("safety_disclaimer_v1_accepted", false)) return; // first install: nothing is "new"
-        String notes = WhatsNew.since(seen.isEmpty() ? "4.6" : seen, now); // versions before 4.7 did not save it
-        if (!notes.isEmpty()) showInfoDialog("What\u2019s new", notes);
+        if (!sp.getBoolean("safety_disclaimer_v1_accepted", false)) return; // first install: showEverything() follows the notice
+        String notes = WhatsNew.since(seen.isEmpty() ? "4.6" : seen, now, carVersion()); // versions before 4.7 did not save it
+        if (notes.isEmpty()) return;
+        new AlertDialog.Builder(this).setTitle("What\u2019s new").setMessage(notes)
+            .setPositiveButton("OK", null)
+            .setNeutralButton("Everything it does", (d, w) -> showEverything()).show();
+    }
+
+    private int carVersion() { return getSharedPreferences(PREFS, MODE_PRIVATE).getInt("car_version", 0); }
+
+    private void showEverything() {
+        showInfoDialog("Features and versions", WhatsNew.everything(AppUpdater.installed(this), carVersion()));
+    }
+
+    /** Once per vehicle version: the phone is up to date but the vehicle is not. */
+    private void showVehicleNoticeOnce() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        int car = carVersion(), latest = AppUpdater.latestVehicle(this);
+        String key = car + "/" + latest;
+        if (!resumed || !WhatsNew.vehicleBehind(car, latest) || key.equals(sp.getString("vehicle_notice", ""))
+            || !sp.getBoolean("safety_disclaimer_v1_accepted", false)) return;
+        sp.edit().putString("vehicle_notice", key).apply();
+        showInfoDialog("Update your vehicle", WhatsNew.vehicleNotice(car, latest));
     }
 
     private void showSafetyDisclaimerIfNeeded(boolean forceShow) {
@@ -440,6 +462,7 @@ public final class MainActivity extends Activity {
                 .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
                 .apply();
             dlg.dismiss();
+            if (!forceShow) showEverything();
         });
     }
 
@@ -912,6 +935,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onResume() {
         super.onResume();
+        resumed = true;
         AppUpdater.listener = this::paintUpdate;
         paintUpdate();
         AppUpdater.checkOncePerDay(this);
@@ -926,6 +950,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onPause() {
         super.onPause();
+        resumed = false;
         AppUpdater.listener = null;
         try { unregisterReceiver(stateReceiver); } catch (Exception ignored) { }
     }
@@ -1203,22 +1228,23 @@ public final class MainActivity extends Activity {
         }
         paintWelcomeBtns.run();
         panel.addView(welcomeRow, marginBottom(16));
-        final String[] pickedCar = new String[] { WelcomeCars.find(this, catalogState.welcomeCar) == null ? "" : catalogState.welcomeCar };
+        WelcomeCars.Car currentCar = WelcomeCars.find(this, catalogState.welcomeCar);
+        final String[] pickedCar = new String[] { currentCar == null ? "" : currentCar.id };
         final java.util.List<WelcomeCars.Car> cars = WelcomeCars.list(this);
         if (!cars.isEmpty()) {
             android.widget.RadioGroup carGroup = new android.widget.RadioGroup(this);
-            for (int i = -1; i < cars.size(); i++) {
-                final String id = i < 0 ? "" : cars.get(i).id;
+            for (WelcomeCars.Car car : cars) {
+                final String id = car.id;
                 android.widget.RadioButton one = new android.widget.RadioButton(this);
                 one.setId(View.generateViewId());
-                one.setText(i < 0 ? "Acura RDX" : cars.get(i).name);
+                one.setText(car.name);
                 one.setTextColor(0xFFE2E8F0);
                 carGroup.addView(one);
                 if (id.equals(pickedCar[0])) carGroup.check(one.getId());
                 one.setOnClickListener(v -> pickedCar[0] = id);
             }
             panel.addView(carGroup, marginBottom(4));
-            panel.addView(makeText("Other cars need vehicle version mirror" + WelcomeCars.MIN_VEHICLE + " or newer. They are sent once and show on the next start.", 12, TEXT_MUTED, false), marginBottom(16));
+            panel.addView(makeText("The phone sends your car once and it shows on the next start. Needs vehicle version mirror" + WelcomeCars.MIN_VEHICLE + " or newer.", 12, TEXT_MUTED, false), marginBottom(16));
         }
 
         panel.addView(makeText("Launcher entrance animation", 15, Color.WHITE, true), marginBottom(6));
@@ -1439,18 +1465,28 @@ public final class MainActivity extends Activity {
         card.addView(makeSectionLabel("UPDATES"), marginBottom(10));
         updateLabel = makeText("", 13, 0xFFCBD5E1, false);
         card.addView(updateLabel, marginBottom(10));
+        vehicleLabel = makeText("", 13, 0xFFFBBF24, true);
+        card.addView(vehicleLabel, marginBottom(10));
+        vehicleBtn = makeRowBtn("What my vehicle is missing", 0xFF1E293B, BORDER_SUBTLE,
+            v -> showInfoDialog("Update your vehicle", WhatsNew.vehicleNotice(carVersion(), AppUpdater.latestVehicle(this))));
+        card.addView(vehicleBtn, marginBottom(8));
         updateBtn = makeRowBtn("Check for updates", 0xFF1E293B, BORDER_SUBTLE, v -> {
             if (AppUpdater.available != null) AppUpdater.install(this); else AppUpdater.check(this, true);
         });
         card.addView(updateBtn, marginBottom(8));
-        card.addView(makeRowBtn("What\u2019s new", 0xFF1E293B, BORDER_SUBTLE, v -> showInfoDialog("What\u2019s new", WhatsNew.since("0", AppUpdater.installed(this)))));
+        card.addView(makeRowBtn("Features and versions", 0xFF1E293B, BORDER_SUBTLE, v -> showEverything()));
         paintUpdate();
         return card;
     }
 
     private void paintUpdate() {
         if (updateLabel == null || isDestroyed()) return;
-        int car = getSharedPreferences(PREFS, MODE_PRIVATE).getInt("car_version", 0);
+        int car = carVersion(), latest = AppUpdater.latestVehicle(this);
+        boolean behind = WhatsNew.vehicleBehind(car, latest);
+        vehicleLabel.setText("Vehicle update available: mirror" + latest + ". It needs a computer.");
+        vehicleLabel.setVisibility(behind ? View.VISIBLE : View.GONE);
+        vehicleBtn.setVisibility(behind ? View.VISIBLE : View.GONE);
+        showVehicleNoticeOnce();
         String text = "Phone app " + AppUpdater.installed(this) + "  \u00B7  Vehicle " + (car == 0 ? "version not reported yet" : "mirror" + car);
         updateLabel.setText(AppUpdater.status.isEmpty() ? text : text + "\n" + AppUpdater.status);
         updateBtn.setEnabled(!AppUpdater.busy);

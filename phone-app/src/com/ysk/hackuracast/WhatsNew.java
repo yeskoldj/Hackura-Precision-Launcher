@@ -1,33 +1,125 @@
 package com.ysk.hackuracast;
 
-/** What changed in each version, shown once after an update and on demand from the Updates card. Newest first. */
+/**
+ * What changed in every version and everything the app can do. Newest first.
+ * "22|text" needs vehicle mirror22 or newer; "|text" works with any vehicle version.
+ */
 final class WhatsNew {
+    /** Newest vehicle version published when this app was built. */
+    static final int LATEST_VEHICLE = 22;
+
+    /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
-        {"4.7",
-            "Connects by itself when you start the car, also with wireless Android Auto adapters.",
-            "Comes back on its own after the car is turned off and on.",
-            "Audio sync starts at 180 ms, so picture and sound match from the first video. You can still change it on the main screen.",
-            "Side-panel button: goes through Android Auto, the launcher and the video you left open (vehicle mirror22).",
-            "This list, after every update."},
-        {"4.6", "The app has its own icon."},
-        {"4.5",
-            "Updates from this app, without a laptop.",
-            "Welcome animation in the car, with your name.",
-            "Steering-wheel buttons control the video on the car screen.",
-            "Audio keeps playing when you leave a car app."},
+        {"5.2", "",
+            "21|New welcome animations: Acura RDX with Type S look and Acura TLX Type S. Pick your car in Settings; the phone sends it and it shows on the next start.",
+            "21|The Hackura logo in the welcome animation is sharp white on black, without glow.",
+            "|This list now keeps every version and starts with everything the app can do.",
+            "|If your vehicle runs an older version, the app tells you and lists what you are missing.",
+            "|Screen Mirror: the phone notices within seconds when the car turns off, instead of staying connected.",
+            "|Connecting by itself is more reliable while the phone is locked or the app is closed."},
+        {"5.1", "",
+            "24|Opening a car app always starts full screen, and the side-panel button also goes through split screen."},
+        {"4.7", "22",
+            "|Connects by itself when you start the car, also with wireless Android Auto adapters.",
+            "|Comes back on its own after the car is turned off and on.",
+            "|Audio sync starts at 180 ms, so picture and sound match from the first video.",
+            "22|Side-panel button: goes through Android Auto, the launcher and the video you left open.",
+            "22|Message alerts sound cleaner while a video or music plays.",
+            "|This list, after every update."},
+        {"4.6", "", "|The app has its own icon."},
+        {"4.5", "21",
+            "|Updates from this app, without a laptop.",
+            "21|Welcome animation in the car, with your name.",
+            "21|Steering-wheel buttons control the video on the car screen.",
+            "|Audio sync: the picture waits for the car's sound.",
+            "|Audio keeps playing when you leave a car app.",
+            "21|Sport look, larger music card, panel on the left or right, and black and white or color icons.",
+            "21|Your own wallpaper stays after the car is turned off and on."},
+        {"4.0", "16",
+            "|First Precision Launcher: car apps on the vehicle screen, themes, seven clocks, entrance animations and wallpapers from the phone."},
+    };
+
+    /** needs, title, explanation. Written for someone who installs the app for the first time. */
+    private static final String[][] FEATURES = {
+        {"", "Car apps", "YouTube, YouTube Music, Netflix, Spotify, Plex, a browser and the sites you add, on the vehicle screen. Up to four stay open, so you can switch between them."},
+        {"", "Sign in on the phone", "Use App Accounts here instead of typing passwords in the car."},
+        {"", "Audio sync", "Car sound arrives a little late over Bluetooth or Android Auto, so lips and voice may not match. The picture waits for it. It starts at 180 ms; change it on the main screen while a video plays."},
+        {"", "Background audio", "The sound goes on when you leave a car app for Android Auto or the launcher. You can turn it off in this app."},
+        {"", "Connects by itself", "Link your car's Bluetooth once and turn on auto-connect. The app connects when you start the car."},
+        {"22", "Side-panel button", "Goes through Android Auto, the launcher and the app you left open."},
+        {"24", "Split screen", "Your video and Android Auto side by side."},
+        {"21", "Steering-wheel buttons", "Next, previous and pause control the video on the car screen."},
+        {"21", "Voice search", "The talk button searches inside the open app, YouTube for example. The phone's microphone listens."},
+        {"21", "Welcome animation", "Your car and your name when you start it: 3 seconds, 5 seconds or off. Acura RDX or Acura TLX, both in Type S style. Pick yours in Settings."},
+        {"", "Themes and wallpaper", "Choose the color of the launcher here and send your own photo as wallpaper."},
+        {"16", "Cockpit Menu", "In the car: clock design, panel side, icon style, app order, touchpad and audio."},
+        {"", "Screen Mirror", "Shows the whole phone screen in the car, for apps that only exist on the phone."},
+        {"", "Updates", "This app updates itself from GitHub. The vehicle app is updated from a computer."},
     };
 
     private WhatsNew() { }
 
+    private static int needs(String mark) { return mark.isEmpty() ? 0 : Integer.parseInt(mark); }
+
+    /** Something for a vehicle version that is not published yet only shows if this car already has it. */
+    private static boolean show(int needs, int car) { return needs <= LATEST_VEHICLE || needs <= car; }
+
     /** Notes for every version after "seen", up to "installed". Empty if there is nothing to tell. */
-    static String since(String seen, String installed) {
+    static String since(String seen, String installed, int car) {
         StringBuilder out = new StringBuilder();
         for (String[] version : NOTES) {
             if (!AppUpdater.newer(version[0], seen) || AppUpdater.newer(version[0], installed)) continue;
+            StringBuilder lines = new StringBuilder();
+            for (int i = 2; i < version.length; i++) {
+                int bar = version[i].indexOf('|'), needs = needs(version[i].substring(0, bar));
+                if (!show(needs, car)) continue;
+                lines.append("\n\u2022  ").append(version[i].substring(bar + 1));
+                if (needs > 0 && car > 0 && car < needs) lines.append(" (needs vehicle mirror").append(needs).append(')');
+            }
+            if (lines.length() == 0) continue;
             if (out.length() > 0) out.append("\n\n");
-            out.append("Version ").append(version[0]);
-            for (int i = 1; i < version.length; i++) out.append("\n\u2022  ").append(version[i]);
+            out.append("Version ").append(version[0]).append("  \u00B7  ")
+                .append(version[1].isEmpty() ? "phone app only" : "phone app and vehicle mirror" + version[1]).append(lines);
         }
         return out.toString();
+    }
+
+    /** Everything the app does, for a first install and for the Updates card. */
+    static String features(int car) {
+        StringBuilder out = new StringBuilder("WHAT YOU CAN DO");
+        for (String[] f : FEATURES) {
+            int needs = needs(f[0]);
+            if (!show(needs, car)) continue;
+            out.append("\n\n").append(f[1]);
+            if (needs > 0 && car > 0 && car < needs) out.append(" (needs vehicle mirror").append(needs).append(')');
+            out.append("\n").append(f[2]);
+        }
+        return out.toString();
+    }
+
+    static String everything(String installed, int car) {
+        return features(car) + "\n\n\nALL VERSIONS\n\n" + since("0", installed, car);
+    }
+
+    /** True when the connected vehicle runs an older version than the newest published one. */
+    static boolean vehicleBehind(int car, int latest) { return car > 0 && car < latest; }
+
+    /** What to do and what does not work until the vehicle is updated. */
+    static String vehicleNotice(int car, int latest) {
+        StringBuilder missing = new StringBuilder();
+        for (String[] f : FEATURES) {
+            int needs = needs(f[0]);
+            if (needs > car && needs <= Math.min(latest, LATEST_VEHICLE)) missing.append("\n\u2022  ").append(f[1]);
+        }
+        for (String[] version : NOTES) for (int i = 2; i < version.length; i++) {
+            int bar = version[i].indexOf('|'), needs = needs(version[i].substring(0, bar));
+            boolean listed = false; // as a feature, above
+            for (String[] f : FEATURES) listed |= needs(f[0]) > car && version[i].startsWith(f[1], bar + 1);
+            if (!listed && needs > car && needs <= Math.min(latest, LATEST_VEHICLE)) missing.append("\n\u2022  ").append(version[i].substring(bar + 1));
+        }
+        String text = "Your vehicle has mirror" + car + ". mirror" + latest + " is available.\n\n"
+            + "Update it when you can, with the car parked and a computer: download the project from GitHub and run the installer. Your settings are kept. "
+            + "Everything else in this app keeps working.";
+        return missing.length() == 0 ? text : text + "\n\nUntil then you will not have:" + missing;
     }
 }
