@@ -38,7 +38,9 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 - **Launcher for the car screen:** apps, clock, music and your name, with 5 themes, 7 clocks and your own wallpaper.
 - **Video and web apps on the car display:** YouTube, Plex, Spotify, Netflix, Crunchyroll and any website, while the phone stays free.
 - **Hands-free:** the phone connects by itself when the car starts.
-- **Split screen with Android Auto:** watch video in one of Android Auto's two cards while maps and navigation stay visible beside it, with touchpad control on both sides.
+- **Split screen with Android Auto:** watch video in one of Android Auto's two cards while maps and navigation stay visible beside it — works with Coolwalk, Android Auto 18.3+ (Cielo edge-to-edge), Dark & Light Mode, with touchpad control on both sides.
+- **Optional Trackpad pointer mode & precision edge scroll:** keep the default 1:1 `Direct` touchpad or switch to relative laptop-style `Trackpad` mode in *Cockpit Menu → Touchpad*, paired with an overhauled right-edge scroll strip.
+- **Car App Now Playing on Gauge Cluster & Launcher:** what is playing in YouTube, Spotify, Plex, or Netflix appears on the Launcher's Now Playing card and forwards to the Acura speedometer MID / HUD.
 - **One button for everything:** the side-panel button cycles Android Auto, your open app, split screen and the launcher.
 - **Welcome animation** with your car (RDX or TLX, Type S style) and your name each time you start it.
 - **Updates from the phone app,** with every version's changes, everything the app can do, and a notice when your vehicle needs an update.
@@ -287,8 +289,8 @@ Signing in on a car touchpad is tedious, so **Hackura Launcher** includes a buil
 | **Precision Launcher** | **Cockpit Menu** button | Open / close Cockpit Menu |
 | **Precision Launcher** | Hold **Back** | Minimize to stock Acura Home |
 | **Anywhere** | Press **Side-Panel button** | Next screen: Android Auto → active app (full screen) → split screen (Android Auto + active app) → Precision Launcher → Android Auto. With no app open, alternates Android Auto ↔ Precision Launcher |
-| **Inside any Car App** | Slide / Press | Move cursor / click & drag |
-| **Inside any Car App** | Slide right edge | Scroll page up / down |
+| **Inside any Car App** | Slide / Press | Move cursor / click & drag (supports `Direct` default or optional `Trackpad` relative mode in *Cockpit Menu → Touchpad*) |
+| **Inside any Car App** | Slide right edge | Precision proportional scroll up / down |
 | **Inside any Car App** | Short **Back** | Browser Back (at first page, exits directly to Precision Launcher) |
 | **Inside any Car App** | Hold **Back** or tap **`Launcher`** in floating HUD | Minimize app to warm Standby and return to Precision Launcher |
 

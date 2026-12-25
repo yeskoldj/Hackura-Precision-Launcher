@@ -16,21 +16,27 @@ public class CheckNews {
     static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
     public static void main(String[] a) {
         String now = a[0];
-        String update = WhatsNew.since("5.2", now, 25);
-        has(update, "Version " + now); not(update, "Version 5.2"); not(update, "needs vehicle");
+        String update = WhatsNew.since("5.3", now, 26);
+        has(update, "Version " + now); not(update, "Version 5.3"); not(update, "needs vehicle");
+        has(WhatsNew.since("5.3", now, 25), "(needs vehicle mirror26)");
         has(WhatsNew.since("5.2", now, 22), "(needs vehicle mirror25)");
-        expect(WhatsNew.since(now, now, 25).isEmpty());
+        expect(WhatsNew.since(now, now, 26).isEmpty());
         String first = WhatsNew.everything(now, 0);
-        for (String v : new String[] {now, "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
-        has(first, "Audio sync"); has(first, "phone app only"); has(first, "phone app and vehicle mirror25"); has(first, "phone app and vehicle mirror22");
-        has(first, "Split screen");
+        for (String v : new String[] {now, "5.3", "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
+        has(first, "Audio sync"); has(first, "phone app only"); has(first, "phone app and vehicle mirror26"); has(first, "phone app and vehicle mirror25"); has(first, "phone app and vehicle mirror22");
+        has(first, "Split screen"); has(first, "Trackpad pointer mode"); has(first, "Cluster & HUD Now Playing");
+        has(WhatsNew.features(25), "(needs vehicle mirror26)");
         has(WhatsNew.features(22), "(needs vehicle mirror25)");
         has(WhatsNew.features(16), "(needs vehicle mirror22)");
         int latest = WhatsNew.LATEST_VEHICLE;
-        expect(latest == 25);
-        expect(!WhatsNew.vehicleBehind(0, latest) && !WhatsNew.vehicleBehind(latest, latest) && !WhatsNew.vehicleBehind(26, latest) && WhatsNew.vehicleBehind(22, latest) && WhatsNew.vehicleBehind(21, latest));
+        expect(latest == 26);
+        expect(!WhatsNew.vehicleBehind(0, latest) && !WhatsNew.vehicleBehind(latest, latest) && !WhatsNew.vehicleBehind(27, latest) && WhatsNew.vehicleBehind(25, latest) && WhatsNew.vehicleBehind(22, latest) && WhatsNew.vehicleBehind(21, latest));
+        String behind25 = WhatsNew.vehicleNotice(25, latest);
+        has(behind25, "mirror25"); has(behind25, "mirror26"); has(behind25, "Trackpad pointer mode"); has(behind25, "Cluster & HUD Now Playing"); not(behind25, "\u2022  Split screen"); not(behind25, "Side-panel button");
+        expect(behind25.indexOf("Trackpad pointer mode") == behind25.lastIndexOf("Trackpad pointer mode"));
+        expect(behind25.indexOf("Cluster & HUD Now Playing") == behind25.lastIndexOf("Cluster & HUD Now Playing"));
         String behind22 = WhatsNew.vehicleNotice(22, latest);
-        has(behind22, "mirror22"); has(behind22, "mirror25"); has(behind22, "Split screen"); not(behind22, "Side-panel button");
+        has(behind22, "mirror22"); has(behind22, "mirror26"); has(behind22, "Split screen"); has(behind22, "Trackpad pointer mode"); not(behind22, "Side-panel button");
         String old = WhatsNew.vehicleNotice(21, latest);
         has(old, "mirror21"); has(old, "Side-panel button"); has(old, "Split screen"); not(old, "Steering-wheel"); expect(old.indexOf("Side-panel button") == old.lastIndexOf("Side-panel button"));
         has(WhatsNew.vehicleNotice(16, latest), "Steering-wheel");

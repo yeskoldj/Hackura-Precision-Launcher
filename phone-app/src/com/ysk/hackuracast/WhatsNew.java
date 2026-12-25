@@ -6,10 +6,16 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 25;
+    static final int LATEST_VEHICLE = 26;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.4", "26",
+            "26|Trackpad pointer mode: optional relative laptop-style cursor that stays where you leave it (Direct remains the default; switch in Cockpit Menu \u2192 Touchpad).",
+            "26|Side-edge touchpad scroll overhauled: deadzone, continuous proportional accumulation, velocity scaling, and smoother scrolling across Android Auto and Car Apps.",
+            "26|Android Auto 18.3+ (Cielo edge-to-edge) and Light Mode auto-detection in split-screen mode without stray taps.",
+            "26|Cluster & HUD Now Playing: active media from Car Apps (YouTube, Spotify, Plex, Netflix, etc.) shows on the Launcher card and forwards to the Acura speedometer MID / HUD.",
+            "26|Stability fixes: cleaner Trackpad clicks and drags in Android Auto, no scroll-strip jump on right-pane re-grab, better WebView wheel targeting, and muted preview filtering."},
         {"5.3", "25",
             "25|Split screen: your video takes one of Android Auto's two cards (Large or Small), stays visible at all times, and the touchpad reaches both sides. Turn it on with Map in the video toolbar or Cockpit Menu \u2192 Video & Audio.",
             "25|Opening a car app always starts full screen. The side-panel button cycles Android Auto, your open app, split screen, and the launcher.",
@@ -52,7 +58,9 @@ final class WhatsNew {
         {"", "Background audio", "The sound goes on when you leave a car app for Android Auto or the launcher. You can turn it off in this app."},
         {"", "Connects by itself", "Link your car's Bluetooth once and turn on auto-connect. The app connects when you start the car."},
         {"22", "Side-panel button", "Goes through Android Auto, the app you left open, split screen (mirror25) and the launcher."},
-        {"25", "Split screen", "Your video and Android Auto side by side, with touchpad control on both sides."},
+        {"25", "Split screen", "Your video and Android Auto side by side (Coolwalk, AA 18.3 Cielo, Dark & Light Mode), with touchpad control on both sides."},
+        {"26", "Trackpad pointer mode", "Optional relative laptop-style cursor (Direct by default, switch anytime in Cockpit Menu \u2192 Touchpad) plus smoother side-edge scrolling."},
+        {"26", "Cluster & HUD Now Playing", "What is playing in your Car Apps (YouTube, Spotify, Plex, etc.) shows on the Launcher card and the Acura speedometer MID / HUD."},
         {"21", "Steering-wheel buttons", "Next, previous and pause control the video on the car screen."},
         {"21", "Voice search", "The talk button searches inside the open app, YouTube for example. The phone's microphone listens."},
         {"21", "Welcome animation", "Your car and your name when you start it: 3 seconds, 5 seconds or off. Acura RDX or Acura TLX, both in Type S style. Pick yours in Settings."},

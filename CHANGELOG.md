@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.4** | Update from the app | **Yes: mirror26**, with a computer |
 | **5.3** | Update from the app | **Yes: mirror25**, with a computer |
 | **5.2** | Update from the app | Nothing to do if you have mirror22 |
 | **4.7** | Update from the app | **Yes: mirror22**, with a computer |
@@ -14,6 +15,26 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.4 / Vehicle mirror26] - 2026-12-25
+
+Adds optional relative **Trackpad** pointer mode, a precision overhaul of the right-edge scroll strip, Android Auto 18.3 ("Cielo") & Light Mode split-screen compatibility, and Car Browser **Now Playing** forwarding to the Acura speedometer MID/HUD and Launcher card. Both apps should be updated to get every new feature; older vehicle versions continue to work for prior features.
+
+### Added
+- **Vehicle:** optional **Pointer mode (`Direct` / `Trackpad`)** in *Cockpit Menu → Touchpad*. `Direct` remains the default (1:1 absolute mapping). `Trackpad` gives a relative laptop-style cursor that stays where you leave it across the Launcher, Car Apps / Mirror (including Split Screen), and Android Auto.
+- **Vehicle + Phone:** **Car Browser Now Playing → Cluster / HUD & Launcher.** Active media metadata (title, channel/artist, playback state) from YouTube, YouTube Music, Spotify, Plex, Netflix, and other Car Apps is sent over the ordered mirror link to the Launcher's **Now Playing** card and the Acura speedometer MID / HUD (`AaMediaSourceService`), with muted homepage hover previews filtered out.
+- **Vehicle:** **Android Auto 18.3+ ("Cielo") edge-to-edge & Light Mode** auto-detection in Split Screen alongside Coolwalk (Dark & Light Mode), preventing stray dashboard-toggle taps on newer Android Auto builds.
+- **Tools:** read-only ADB cluster & navigation framework inspection helper (`tools/inspect-honda-cluster.sh`, writes only to local gitignored `rdx-cluster-inspect/`).
+
+### Changed
+- **Vehicle + Phone:** overhauled the **right-edge touchpad scroll strip** (`ScrollStrip` + `ScrollStrip.Wheel` + WebView scroll injection) with initial deadzone, continuous proportional accumulation, velocity scaling, adaptive anchor re-grab, and safe content-area wheel targeting inside Car Apps.
+
+### Fixed
+- **Vehicle:** automatically disabled `AbsoluteTouch.steady` while `Trackpad` mode is active (avoiding double smoothing lag, click rewind, and double drag deadzone) and suppressed stray `ACTION_MOVE` events during non-dragging clicks.
+- **Vehicle:** cleanly released active `ScrollStrip` drags when sliding from the right strip back onto the main pad in Split Screen + Trackpad mode.
+- **Vehicle:** eliminated a ~144 px pointer jump during `ScrollStrip` edge re-grab when the cursor sits in the right pane (`!anchorInPane()`).
+- **Vehicle:** added null guards on `launcherView` in hover/touch handlers and cleaned up overlay/scroll state on mirror teardown.
+- **Phone:** ordered `TYPE_MEDIA_META` framing on the cast socket and added a JS epoch guard in `CarBrowserPresentation` so stale media callbacks cannot overwrite current playback state.
 
 ## [Phone 5.3 / Vehicle mirror25] - 2026-12-25
 
