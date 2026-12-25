@@ -257,6 +257,7 @@ public final class CarBrowserPresentation extends Presentation {
     };
 
     private long touchDownTime = 0L;
+    private float lastTouchPx = -1f, lastTouchPy = -1f;
 
     public CarBrowserPresentation(Context outerContext, Display display, int width, int height,
             String initialUrl, Callbacks callbacks) {
@@ -912,6 +913,8 @@ public final class CarBrowserPresentation extends Presentation {
         int h = root.getHeight() > 0 ? root.getHeight() : displayH;
         float px = (normX / 10000f) * w;
         float py = (normY / 10000f) * h;
+        lastTouchPx = px;
+        lastTouchPy = py;
         long now = SystemClock.uptimeMillis();
         int action;
         if (ctrlType == CastService.CTRL_TOUCH_DOWN) {
@@ -934,9 +937,29 @@ public final class CarBrowserPresentation extends Presentation {
     }
 
     public void injectScroll(int dy) {
-        if (webView == null) return;
+        if (webView == null || dy == 0) return;
         if (customView != null) return;
-        webView.scrollBy(0, dy);
+        try {
+            int w = webView.getWidth() > 0 ? webView.getWidth() : displayW;
+            int h = webView.getHeight() > 0 ? webView.getHeight() : displayH;
+            float px = lastTouchPx >= 0f && lastTouchPx < w ? lastTouchPx : w * 0.5f;
+            float py = lastTouchPy >= 0f && lastTouchPy < h ? lastTouchPy : h * 0.5f;
+            long now = SystemClock.uptimeMillis();
+            MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[] { new MotionEvent.PointerProperties() };
+            props[0].id = 0;
+            props[0].toolType = MotionEvent.TOOL_TYPE_MOUSE;
+            MotionEvent.PointerCoords[] coords = new MotionEvent.PointerCoords[] { new MotionEvent.PointerCoords() };
+            coords[0].x = px;
+            coords[0].y = py;
+            coords[0].setAxisValue(MotionEvent.AXIS_VSCROLL, -dy / 48f);
+            MotionEvent wheel = MotionEvent.obtain(now, now, MotionEvent.ACTION_SCROLL, 1, props, coords,
+                0, 0, 1f, 1f, 0, 0, android.view.InputDevice.SOURCE_MOUSE, 0);
+            boolean handled = false;
+            try { handled = webView.dispatchGenericMotionEvent(wheel); } finally { wheel.recycle(); }
+            if (!handled) webView.scrollBy(0, dy);
+        } catch (Exception e) {
+            webView.scrollBy(0, dy);
+        }
     }
 
     private LinearLayout buildKeyboardPanel() {

@@ -46,7 +46,7 @@ public class CheckCockpit {
         expect(CockpitLogic.cursorDelay(0)==1800 && CockpitLogic.cursorDelay(2)==6000);
         Set<String> keys = new HashSet<String>();
         for(int i=0;i<3;i++) {
-            for(String key:Arrays.asList("wall","dim","entrance","analog","clock_style","widget","side","icons","hours","date","response","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
+            for(String key:Arrays.asList("wall","dim","entrance","analog","clock_style","widget","side","icons","hours","date","response","pointer_mode","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
                 expect(keys.add(CockpitLogic.key(i,key)));
             float previous=-1;
             for(int j=0;j<=1000;j++){
@@ -113,6 +113,62 @@ public class CheckCockpit {
         expect(CockpitLogic.aaCards(new int[1920*72],1920,72)==null);
         expect(CockpitLogic.aaSingleCardLeft(new int[1920*72],1920,72)==-1);
         expect(!CockpitLogic.isCieloEdgeToEdge(new int[1920*72],1920,72));
+        // Trackpad (relative) pointer mode: cursor stays where left, click-roll protected, drag works past DRAG_START
+        TrackpadPointer tp = new TrackpadPointer();
+        tp.bounds(1920f, 720f);
+        tp.setPosition(500f, 300f);
+        tp.move(100f, 100f, 1); // first touch anchors without jumping
+        expect(tp.x() == 500f && tp.y() == 300f);
+        tp.move(200f, 150f, 1); // relative move right & down
+        float movedX = tp.x(), movedY = tp.y();
+        expect(movedX > 650f && movedY > 360f);
+        tp.lift(); // lifting finger keeps cursor right where it was left
+        expect(tp.x() == movedX && tp.y() == movedY);
+        tp.move(900f, 600f, 1); // placing finger on opposite corner does NOT jump cursor
+        expect(tp.x() == movedX && tp.y() == movedY);
+        tp.pressDown(900f, 600f);
+        tp.move(918f, 610f, 1); // small press roll (< 40 raw units) keeps cursor frozen for clean tap
+        expect(!tp.isDragging() && tp.x() == movedX && tp.y() == movedY);
+        tp.move(960f, 640f, 1); // deliberate drag (> 40 raw units) enters drag and moves cursor
+        expect(tp.isDragging() && tp.x() > movedX && tp.y() > movedY);
+        tp.pressUp();
+        float beforeGlitch = tp.x();
+        tp.move(100f, 100f, 1); // > 400 raw jump glitch ignored
+        expect(tp.x() == beforeGlitch);
+        expect(TrackpadPointer.gainFor(0) < TrackpadPointer.gainFor(1) && TrackpadPointer.gainFor(1) < TrackpadPointer.gainFor(2));
+
+        // Side touchpad ScrollStrip (AA) & ScrollStrip.Wheel (Car Browser): deadzone, smoothing, mid-screen re-grab
+        final java.util.List<String> stripEvents = new java.util.ArrayList<String>();
+        ScrollStrip ss = new ScrollStrip(new ScrollStrip.Sink() {
+            public void touch(int action, float x, float y) { stripEvents.add(action + ":" + Math.round(x) + ":" + Math.round(y)); }
+        });
+        ss.geometry(1920f, 720f);
+        ss.anchor(400f, 360f);
+        expect(ScrollStrip.isStrip(1500f) && ScrollStrip.isStrip(1723f) && !ScrollStrip.isStrip(1325f));
+        ss.point(300f);
+        ss.point(310f); // below threshold: no events sent yet
+        expect(stripEvents.isEmpty());
+        for (int s = 1; s <= 25; s++) ss.point(300f + s * 16f); // long downward slide hits edge and re-grabs cleanly
+        expect(stripEvents.size() >= 4 && stripEvents.get(0).startsWith("0:400:"));
+        int upCount = 0;
+        for (String e : stripEvents) if (e.startsWith("1:")) upCount++;
+        expect(upCount >= 1); // cleanly released and re-grabbed at edge
+        ss.leave();
+        expect(stripEvents.get(stripEvents.size() - 1).startsWith("1:"));
+
+        ScrollStrip.Wheel wheel = new ScrollStrip.Wheel();
+        expect(wheel.move(300f) == 0 && wheel.move(308f) == 0); // entry deadzone
+        int totalWheel = 0;
+        for (int s = 1; s <= 15; s++) {
+            int d = wheel.move(300f + s * 12f);
+            expect(Math.abs(d) <= ScrollStrip.Wheel.MAX_STEP);
+            totalWheel += d;
+        }
+        expect(totalWheel > 100);
+        expect(wheel.move(10f) == 0); // huge glitch spike dropped
+        wheel.reset();
+        expect(wheel.move(200f) == 0);
+
         // KEYCODE_HOME (3) is registered for auto-dashboard, never hijacked from hardware keys
         expect(InputEvents.key(3) && !InputEvents.dispatchKey(3,0,new InputEvents.KeyConsumer(){public void send(int c,boolean d){throw new AssertionError();}}));
         expect(!CockpitLogic.carMoving(2f) && CockpitLogic.carMoving(2.2f) && CockpitLogic.carMoving(2.3f));
@@ -130,5 +186,5 @@ with tempfile.TemporaryDirectory() as work:
     launcher=(src/'CarLauncherView.java').read_text()
     method=launcher[launcher.index('    private List<AppItem> arranged'):launcher.index('    private void buildInCarMenuOverlay')]
     f.write_text(test.replace('/* arrange_method */',method))
-    subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',src/'InputEvents.java',f],check=True)
+    subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',src/'InputEvents.java',src/'TrackpadPointer.java',src/'ScrollStrip.java',f],check=True)
     subprocess.run([jdk/'java','-cp',work,'com.rdx.fullscreen.usbhelper.CheckCockpit'],check=True)

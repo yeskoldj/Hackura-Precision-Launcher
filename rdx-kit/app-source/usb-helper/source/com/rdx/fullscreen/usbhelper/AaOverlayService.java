@@ -99,7 +99,8 @@ public final class AaOverlayService extends Service {
     private float mirrorCursorY = OVERLAY_H / 2f;
     private boolean mirrorCursorVisible;
     private boolean mirrorCursorPressed;
-    private float mirrorLastScrollY = -1f;
+    private final TrackpadPointer trackpad = new TrackpadPointer();
+    private final ScrollStrip.Wheel mirrorScrollWheel = new ScrollStrip.Wheel();
     private int mirrorVideoW, mirrorVideoH;
     private int mirrorDstX, mirrorDstY, mirrorDstW = OVERLAY_W, mirrorDstH = OVERLAY_H;
     private boolean mirrorFill;
@@ -831,6 +832,19 @@ public final class AaOverlayService extends Service {
         finally { mapped.recycle(); }
     }
 
+    private boolean trackpadMode() { return launcherView != null && launcherView.trackpadMode(); }
+    private int padResponse() { return launcherView != null ? launcherView.padResponse() : 1; }
+
+    /** Syncs Android Auto's absolute cursor & ring from the shared TrackpadPointer (no extra raw move). */
+    private void applyTrackpadToAa(long nowMs) {
+        int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
+        int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
+        float ax = Math.max(0f, Math.min(activeW - 1, trackpad.x() * activeW / OVERLAY_W));
+        float ay = Math.max(0f, Math.min(activeH - 1, trackpad.y() * activeH / OVERLAY_H));
+        absoluteTouch.hover(ax, ay, nowMs);
+        moveTouchCursor(trackpad.x(), trackpad.y());
+    }
+
     /** The pad pressed down, for Android Auto. */
     private boolean aaPress(MotionEvent event) {
         int action=event.getActionMasked();
@@ -842,13 +856,20 @@ public final class AaOverlayService extends Service {
                 if(action==MotionEvent.ACTION_UP || action==MotionEvent.ACTION_CANCEL)scrollStrip.leave(); // never leave a drag held
                 return true;
             }
-            if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_MOVE){
-                absoluteTouch.hover(p[0],p[1],SystemClock.uptimeMillis());
+            long now = SystemClock.uptimeMillis();
+            if (trackpadMode()) {
+                trackpad.bounds(OVERLAY_W, OVERLAY_H);
+                if (action == MotionEvent.ACTION_DOWN) trackpad.pressDown(event.getX(), event.getY());
+                else if (action == MotionEvent.ACTION_MOVE) trackpad.move(event.getX(), event.getY(), padResponse());
+                else if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) trackpad.pressUp();
+                if (action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) applyTrackpadToAa(now);
+            } else if(action==MotionEvent.ACTION_DOWN || action==MotionEvent.ACTION_MOVE){
+                absoluteTouch.hover(p[0],p[1],now);
                 // T140: the ring stays where the tap will land while pressed, until it becomes a drag.
                 if(!absoluteTouch.isSteady() || !absoluteTouch.isPressed() || absoluteTouch.isDragging())
                     moveTouchCursor(event.getX()*OVERLAY_W/TOUCHPAD_X_MAX,event.getY()*OVERLAY_H/TOUCHPAD_Y_MAX);
             }
-            int touch=absoluteTouch.press(action,SystemClock.uptimeMillis());
+            int touch=absoluteTouch.press(action,now);
             if(touch>=0 && touchListener!=null){
                 int activeW=videoGeometry!=null?videoGeometry.activeWidth:VIDEO_W;
                 int activeH=videoGeometry!=null?videoGeometry.activeHeight:VIDEO_H;
@@ -910,8 +931,22 @@ public final class AaOverlayService extends Service {
             boolean wasStrip = scrollStrip.active();
             boolean strip = lifted ? (sideScroll(rawX, rawY, true) || wasStrip) : sideScroll(rawX, rawY, false);
             if (!strip) {
-                absoluteTouch.hover(aaX, aaY, SystemClock.uptimeMillis());
-                moveTouchCursor(rawX * OVERLAY_W / TOUCHPAD_X_MAX, rawY * OVERLAY_H / TOUCHPAD_Y_MAX);
+                if (trackpadMode()) {
+                    trackpad.bounds(OVERLAY_W, OVERLAY_H);
+                    if (lifted) {
+                        trackpad.lift();
+                    } else {
+                        if (act == MotionEvent.ACTION_DOWN) trackpad.lift();
+                        trackpad.move(rawX, rawY, padResponse());
+                        applyTrackpadToAa(SystemClock.uptimeMillis());
+                    }
+                } else {
+                    absoluteTouch.hover(aaX, aaY, SystemClock.uptimeMillis());
+                    float cx = rawX * OVERLAY_W / TOUCHPAD_X_MAX;
+                    float cy = rawY * OVERLAY_H / TOUCHPAD_Y_MAX;
+                    trackpad.setPosition(cx, cy);
+                    moveTouchCursor(cx, cy);
+                }
             }
         }
         if (touchListener != null) {
@@ -1596,11 +1631,25 @@ public final class AaOverlayService extends Service {
     private boolean handleLauncherHover(MotionEvent event) {
         endWelcome("touchpad");
         int a = event.getActionMasked();
+        if (a == MotionEvent.ACTION_HOVER_EXIT) {
+            if (trackpadMode()) trackpad.lift();
+            return true;
+        }
+        if (ScrollStrip.isStrip(event.getX())) return true; // ignore dedicated side strip so cursor never jumps to right edge
         if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
-            float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
-            float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
-            mirrorCursorX = launcherView.pad(nx) * OVERLAY_W;
-            mirrorCursorY = launcherView.pad(ny) * OVERLAY_H;
+            if (trackpadMode()) {
+                trackpad.bounds(OVERLAY_W, OVERLAY_H);
+                if (a == MotionEvent.ACTION_HOVER_ENTER) trackpad.lift();
+                trackpad.move(event.getX(), event.getY(), padResponse());
+                mirrorCursorX = trackpad.x();
+                mirrorCursorY = trackpad.y();
+            } else {
+                float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
+                float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
+                mirrorCursorX = launcherView.pad(nx) * OVERLAY_W;
+                mirrorCursorY = launcherView.pad(ny) * OVERLAY_H;
+                trackpad.setPosition(mirrorCursorX, mirrorCursorY);
+            }
             mirrorCursorVisible = true;
             if (launcherView != null) launcherView.onCursorMove(mirrorCursorX, mirrorCursorY);
             if (launcherCursorView != null) launcherCursorView.invalidate();
@@ -1615,10 +1664,21 @@ public final class AaOverlayService extends Service {
         if (endWelcome("touch")) welcomeTouch = true;
         else if (a == MotionEvent.ACTION_DOWN) welcomeTouch = false;
         if (welcomeTouch) return true; // this press only ends the animation, it must not open the app underneath
-        float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
-        float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
-        mirrorCursorX = launcherView.pad(nx) * OVERLAY_W;
-        mirrorCursorY = launcherView.pad(ny) * OVERLAY_H;
+        if (ScrollStrip.isStrip(event.getX())) return true;
+        if (trackpadMode()) {
+            trackpad.bounds(OVERLAY_W, OVERLAY_H);
+            if (a == MotionEvent.ACTION_DOWN) trackpad.pressDown(event.getX(), event.getY());
+            else if (a == MotionEvent.ACTION_MOVE) trackpad.move(event.getX(), event.getY(), padResponse());
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) trackpad.pressUp();
+            mirrorCursorX = trackpad.x();
+            mirrorCursorY = trackpad.y();
+        } else {
+            float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
+            float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
+            mirrorCursorX = launcherView.pad(nx) * OVERLAY_W;
+            mirrorCursorY = launcherView.pad(ny) * OVERLAY_H;
+            trackpad.setPosition(mirrorCursorX, mirrorCursorY);
+        }
         mirrorCursorVisible = true;
         if (a == MotionEvent.ACTION_DOWN) {
             mirrorCursorPressed = true;
@@ -1840,7 +1900,7 @@ public final class AaOverlayService extends Service {
         mirrorCursorView = cursorView;
         mirrorBadge = null;
         mirrorBackHold.reset();
-        mirrorLastScrollY = -1f;
+        mirrorScrollWheel.reset();
         mirrorCursorVisible = false;
         mirrorCursorPressed = false;
         handler.removeCallbacks(hideMirrorBadge);
@@ -1961,27 +2021,29 @@ public final class AaOverlayService extends Service {
         Log.i(TAG, "SPLIT on=" + on + " x=" + splitX + " w=" + splitW);
     }
 
-    /** Split screen: true when the pad is over Android Auto. A press and the scroll strip stay on the side where the finger was. */
+    /** Split screen: true when the pointer is over Android Auto. A press and the scroll strip stay on the active side. */
     private boolean onAaSide(MotionEvent event) {
         if (!splitOn()) return false;
         int a = event.getActionMasked();
         boolean down = a == MotionEvent.ACTION_DOWN;
         if (!padPressed && !ScrollStrip.isStrip(event.getX())
                 && (down || a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE)) {
-            float x = event.getX() * OVERLAY_W / TOUCHPAD_X_MAX;
+            float x = trackpadMode() ? trackpad.x() : event.getX() * OVERLAY_W / TOUCHPAD_X_MAX;
             boolean aa = x < splitX || x >= splitX + splitW;
             // Pressing rolls the finger a little: near the edge the press stays where the pointer was.
             boolean near = Math.min(Math.abs(x - splitX), Math.abs(x - splitX - splitW)) < 40f;
             if (aa != padOnAa && !(down && near)) {
                 padOnAa = aa;
                 if (aa) {
-                    mirrorLastScrollY = -1f;
+                    mirrorScrollWheel.reset();
                     mirrorCursorVisible = false;
                     if (mirrorCursorView != null) mirrorCursorView.invalidate();
-                    if (a == MotionEvent.ACTION_HOVER_MOVE && hoverContact.action(MotionEvent.ACTION_HOVER_ENTER) >= 0) aaHoverAs(event, MotionEvent.ACTION_DOWN);
+                    if (!trackpadMode() && a == MotionEvent.ACTION_HOVER_MOVE && hoverContact.action(MotionEvent.ACTION_HOVER_ENTER) >= 0) aaHoverAs(event, MotionEvent.ACTION_DOWN);
                 } else {
-                    hoverContact.action(MotionEvent.ACTION_HOVER_EXIT);
-                    aaHoverAs(event, MotionEvent.ACTION_UP);
+                    if (!trackpadMode()) {
+                        hoverContact.action(MotionEvent.ACTION_HOVER_EXIT);
+                        aaHoverAs(event, MotionEvent.ACTION_UP);
+                    }
                     releaseAbsoluteTouch("split side");
                     absoluteTouch.reset(); // coming back, a quick tap must not land where the pointer was before
                     if (touchCursor != null) touchCursor.setVisibility(View.INVISIBLE);
@@ -2021,22 +2083,39 @@ public final class AaOverlayService extends Service {
     }
 
     private boolean isMirrorScrollStrip(float rawX) {
-        return splitOn() ? ScrollStrip.isStrip(rawX) : rawX >= 1150f;
+        return ScrollStrip.isStrip(rawX); // always use the dedicated physical side touchpad (rawX >= 1500), never steal the main pad
     }
 
-    private void updateMirrorCursorFromPad(float rawX, float rawY) {
-        float mainW = 1150f;
-        float nx = Math.max(0f, Math.min(1f, rawX / mainW));
-        float ny = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX));
-        if (splitOn()) { // the pad covers the whole screen, with the video on its own part
-            float x = rawX * OVERLAY_W / TOUCHPAD_X_MAX - splitX;
+    private void updateMirrorCursorFromOverlay(float overlayX, float overlayY) {
+        if (splitOn()) {
+            float x = overlayX - splitX;
             mirrorCursorX = Math.max(mirrorDstX, Math.min(mirrorDstX + Math.min(mirrorDstW, splitW) - 1, x));
-        } else mirrorCursorX = mirrorDstX + nx * mirrorDstW;
-        mirrorCursorY = mirrorDstY + ny * mirrorDstH;
+        } else {
+            mirrorCursorX = Math.max(mirrorDstX, Math.min(mirrorDstX + mirrorDstW - 1, overlayX));
+        }
+        mirrorCursorY = Math.max(mirrorDstY, Math.min(mirrorDstY + mirrorDstH - 1, overlayY));
         mirrorCursorVisible = true;
         if (mirrorCursorView != null) mirrorCursorView.invalidate();
         handler.removeCallbacks(hideMirrorCursor);
-        handler.postDelayed(hideMirrorCursor, 3500);
+        handler.postDelayed(hideMirrorCursor, launcherView != null ? launcherView.cursorDelay() : 3500);
+    }
+
+    private void updateMirrorCursorFromPad(float rawX, float rawY) {
+        float nx = Math.max(0f, Math.min(1f, rawX / TOUCHPAD_X_MAX));
+        float ny = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX));
+        float ox = nx * OVERLAY_W;
+        float oy = ny * OVERLAY_H;
+        trackpad.setPosition(ox, oy);
+        if (splitOn()) {
+            updateMirrorCursorFromOverlay(ox, oy);
+        } else {
+            mirrorCursorX = mirrorDstX + nx * mirrorDstW;
+            mirrorCursorY = mirrorDstY + ny * mirrorDstH;
+            mirrorCursorVisible = true;
+            if (mirrorCursorView != null) mirrorCursorView.invalidate();
+            handler.removeCallbacks(hideMirrorCursor);
+            handler.postDelayed(hideMirrorCursor, launcherView != null ? launcherView.cursorDelay() : 3500);
+        }
     }
 
     private int[] mirrorNormCoords() {
@@ -2048,31 +2127,38 @@ public final class AaOverlayService extends Service {
     }
 
     private boolean handleMirrorHover(MotionEvent event) {
-        if (onAaSide(event)) { aaHover(event); return true; }
         int a = event.getActionMasked();
         float rawX = event.getX();
         float rawY = event.getY();
         if (a == MotionEvent.ACTION_HOVER_EXIT) {
-            mirrorLastScrollY = -1f;
+            mirrorScrollWheel.reset();
+            if (scrollStrip.active()) scrollStrip.leave();
+            if (trackpadMode()) trackpad.lift();
+            if (padOnAa) aaHover(event);
             return true;
         }
         if (isMirrorScrollStrip(rawX)) {
-            if (a == MotionEvent.ACTION_HOVER_ENTER) {
-                mirrorLastScrollY = rawY;
-            } else if (a == MotionEvent.ACTION_HOVER_MOVE) {
-                if (mirrorLastScrollY >= 0f) {
-                    int dy = Math.round((rawY - mirrorLastScrollY) * 2.5f);
-                    if (Math.abs(dy) >= 8) {
-                        if (mirrorReceiver != null) mirrorReceiver.sendScroll(dy);
-                        mirrorLastScrollY = rawY;
-                    }
-                } else {
-                    mirrorLastScrollY = rawY;
-                }
-            }
+            if (splitOn() && padOnAa) { aaHover(event); return true; }
+            if (a == MotionEvent.ACTION_HOVER_ENTER) mirrorScrollWheel.reset();
+            int dy = mirrorScrollWheel.move(rawY);
+            if (dy != 0 && mirrorReceiver != null) mirrorReceiver.sendScroll(dy);
             return true;
         }
-        mirrorLastScrollY = -1f;
+        mirrorScrollWheel.reset();
+        if (trackpadMode()) {
+            if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
+                trackpad.bounds(OVERLAY_W, OVERLAY_H);
+                if (a == MotionEvent.ACTION_HOVER_ENTER) trackpad.lift();
+                trackpad.move(rawX, rawY, padResponse());
+            }
+            if (onAaSide(event)) {
+                applyTrackpadToAa(SystemClock.uptimeMillis());
+                return true;
+            }
+            updateMirrorCursorFromOverlay(trackpad.x(), trackpad.y());
+            return true;
+        }
+        if (onAaSide(event)) { aaHover(event); return true; }
         if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
             updateMirrorCursorFromPad(rawX, rawY);
         }
@@ -2082,6 +2168,21 @@ public final class AaOverlayService extends Service {
     private boolean handleMirrorTouch(MotionEvent event) {
         int a = event.getActionMasked();
         boolean lifted = a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL;
+        float rawX = event.getX();
+        float rawY = event.getY();
+        if (isMirrorScrollStrip(rawX)) {
+            if (splitOn() && padOnAa) return aaPress(event);
+            if (a == MotionEvent.ACTION_DOWN) {
+                mirrorScrollWheel.reset();
+                mirrorScrollWheel.move(rawY);
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                int dy = mirrorScrollWheel.move(rawY);
+                if (dy != 0 && mirrorReceiver != null) mirrorReceiver.sendScroll(dy);
+            } else if (lifted) {
+                mirrorScrollWheel.reset();
+            }
+            return true;
+        }
         boolean aa = onAaSide(event);
         if (a == MotionEvent.ACTION_DOWN) padPressed = true;
         else if (lifted) padPressed = false;
@@ -2089,31 +2190,25 @@ public final class AaOverlayService extends Service {
             if (lifted) handler.postDelayed(checkCards, 1200); // the tap may have changed Android Auto's layout
             return aaPress(event);
         }
-        float rawX = event.getX();
-        float rawY = event.getY();
-        if (isMirrorScrollStrip(rawX)) {
-            if (a == MotionEvent.ACTION_DOWN) {
-                mirrorLastScrollY = rawY;
-            } else if (a == MotionEvent.ACTION_MOVE && mirrorLastScrollY >= 0f) {
-                int dy = Math.round((rawY - mirrorLastScrollY) * 2.5f);
-                if (Math.abs(dy) >= 8) {
-                    if (mirrorReceiver != null) mirrorReceiver.sendScroll(dy);
-                    mirrorLastScrollY = rawY;
-                }
-            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
-                mirrorLastScrollY = -1f;
-            }
-            return true;
+        if (trackpadMode()) {
+            trackpad.bounds(OVERLAY_W, OVERLAY_H);
+            if (a == MotionEvent.ACTION_DOWN) trackpad.pressDown(rawX, rawY);
+            else if (a == MotionEvent.ACTION_MOVE) trackpad.move(rawX, rawY, padResponse());
+            else if (lifted) trackpad.pressUp();
+            updateMirrorCursorFromOverlay(trackpad.x(), trackpad.y());
+        } else {
+            updateMirrorCursorFromPad(rawX, rawY);
         }
-        updateMirrorCursorFromPad(rawX, rawY);
         int[] norm = mirrorNormCoords();
         if (a == MotionEvent.ACTION_DOWN) {
             mirrorCursorPressed = true;
             if (mirrorCursorView != null) mirrorCursorView.invalidate();
             if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_DOWN, norm[0], norm[1]);
         } else if (a == MotionEvent.ACTION_MOVE) {
-            if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_MOVE, norm[0], norm[1]);
-        } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+            if (!trackpadMode() || trackpad.isDragging()) {
+                if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_MOVE, norm[0], norm[1]);
+            }
+        } else if (lifted) {
             mirrorCursorPressed = false;
             if (mirrorCursorView != null) mirrorCursorView.invalidate();
             if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, norm[0], norm[1]);
@@ -2134,7 +2229,7 @@ public final class AaOverlayService extends Service {
         mirrorCursorView = null;
         mirrorCursorVisible = false;
         mirrorCursorPressed = false;
-        mirrorLastScrollY = -1f;
+        mirrorScrollWheel.reset();
         mirrorBackHold.reset();
         if (mirrorLayer != null && container != null) {
             try { container.removeView(mirrorLayer); } catch (Exception ignored) { }

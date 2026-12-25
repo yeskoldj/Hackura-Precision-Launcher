@@ -1497,6 +1497,8 @@ public final class CarLauncherView extends FrameLayout {
     private String key(String name) { return CockpitLogic.key(driver, name); }
     private int setting(String name, int fallback) { return prefs.getInt(key(name), fallback); }
     float pad(float value) { return CockpitLogic.map(value, setting("response", 1)); }
+    int padResponse() { return setting("response", 1); }
+    boolean trackpadMode() { return setting("pointer_mode", 0) == 1; }
     int cursorDelay() { return CockpitLogic.cursorDelay(setting("cursor",1)); }
     float castGain() { return setting("gain",4) / 4f; }
 
@@ -1678,9 +1680,12 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             note(panel,connectionNote);
             break;
         case 4:
+            options(panel,"Pointer mode","pointer_mode",setting("pointer_mode",0),"Direct","Trackpad");
             options(panel,"Pad response","response",setting("response",1),"Precise","Normal","Fast");
             options(panel,"Hide cursor","cursor",setting("cursor",1),"1.8 s","3.5 s","6 s");
-            note(panel,"The pad uses absolute positions. Response changes movement near the center.");
+            note(panel,trackpadMode()
+                ? "Trackpad keeps the cursor where you left it. Slide anywhere on the main pad; press anywhere to click."
+                : "Direct maps each spot on the pad to the same spot on screen. Response changes movement near the center.");
             break;
         case 5:
             options(panel,"Video size","split_small",setting("split_small",0),"Large","Small");
