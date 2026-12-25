@@ -37,9 +37,13 @@ final class ScrollStrip {
 
     boolean active() { return inStrip; }
 
+    /** Split screen: the video covers one card, so the drag starts under the ring wherever it is. */
+    void anyPane(boolean on) { anyPane = on; }
+    private boolean anyPane;
+
     /** T160: the anchor column, always inside the large pane. */
     float ax() { return anchorInPane() ? anchorX : activeW * LARGE_PANE_CENTRE; }
-    private boolean anchorInPane() { return anchorX >= 0 && anchorX < activeW * LARGE_PANE_END; }
+    private boolean anchorInPane() { return anchorX >= 0 && (anyPane || anchorX < activeW * LARGE_PANE_END); }
     private float ay() { return anchorInPane() && anchorY >= 0 ? clamp(anchorY) : activeH / 2f; }
     private float clamp(float y) { return Math.max(EDGE, Math.min(activeH - EDGE, y)); }
 

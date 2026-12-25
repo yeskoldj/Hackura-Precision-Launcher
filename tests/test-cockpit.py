@@ -46,7 +46,7 @@ public class CheckCockpit {
         expect(CockpitLogic.cursorDelay(0)==1800 && CockpitLogic.cursorDelay(2)==6000);
         Set<String> keys = new HashSet<String>();
         for(int i=0;i<3;i++) {
-            for(String key:Arrays.asList("wall","dim","entrance","analog","clock_style","widget","side","icons","hours","date","response","cursor","gesture","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
+            for(String key:Arrays.asList("wall","dim","entrance","analog","clock_style","widget","side","icons","hours","date","response","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
                 expect(keys.add(CockpitLogic.key(i,key)));
             float previous=-1;
             for(int j=0;j<=1000;j++){
@@ -65,12 +65,34 @@ public class CheckCockpit {
         expect(CockpitLogic.normalizeEntrance(-1)==2 && CockpitLogic.normalizeEntrance(0)==0 && CockpitLogic.normalizeEntrance(5)==5 && CockpitLogic.normalizeEntrance(9)==2);
         expect(CockpitLogic.welcomeClip(1).equals("welcome_rdx_precision") && CockpitLogic.welcomeClip(2).equals("welcome_rdx_sport") && CockpitLogic.welcomeClip(9).equals("welcome_rdx_precision"));
         expect(CockpitLogic.normalizeWelcome(7)==1 && CockpitLogic.normalizeWelcome(0)==0 && CockpitLogic.normalizeWelcome(2)==2);
-        expect(CockpitLogic.welcomeDue(1,"b","a",0,0,20000) && !CockpitLogic.welcomeDue(1,"b","b",9000,0,20000) && !CockpitLogic.welcomeDue(0,"b","a",0,0,20000));
-        expect(CockpitLogic.nextScreen(0,true)==1 && CockpitLogic.nextScreen(1,true)==2 && CockpitLogic.nextScreen(2,true)==0);
-        expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0);
-        // same boot: only a wake-up after the last play counts as a new start
-        expect(CockpitLogic.welcomeDue(1,"b","b",9000,600000,620000) && !CockpitLogic.welcomeDue(1,"b","b",610000,600000,620000) && !CockpitLogic.welcomeDue(1,"b","b",9000,600000,780001));
-        expect(!CockpitLogic.welcomeDue(2,"b","a",0,0,180001) && !CockpitLogic.welcomeDue(2,"","a",0,0,20000) && !CockpitLogic.welcomeDue(2,null,"",0,0,20000));
+        // another boot, a wake-up or a long pause; never off, moving or right after the last one
+        expect(CockpitLogic.welcomeDue(1,"b","a",0,0,0,false) && CockpitLogic.welcomeDue(1,"b","b",9000,600000,60000,false) && CockpitLogic.welcomeDue(2,"b","b",9000,0,300000,false) && CockpitLogic.welcomeDue(1,"","",9000,0,300000,false));
+        expect(!CockpitLogic.welcomeDue(1,"b","b",9000,0,299999,false) && !CockpitLogic.welcomeDue(0,"b","a",0,0,900000,false) && !CockpitLogic.welcomeDue(1,"b","a",0,0,900000,true) && !CockpitLogic.welcomeDue(1,"","b",9000,0,1000,false));
+        expect(CockpitLogic.nextScreen(0,true)==2 && CockpitLogic.nextScreen(2,true)==3 && CockpitLogic.nextScreen(3,true)==1 && CockpitLogic.nextScreen(1,true)==0);
+        expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0 && CockpitLogic.nextScreen(3,false)==0);
+        // split screen: the video sits on one Android Auto card and leaves the other one free
+        int[] def=CockpitLogic.AA_CARDS, big=CockpitLogic.splitVideo(def,false), little=CockpitLogic.splitVideo(def,true);
+        expect(Math.abs(big[0]-def[0])<=8 && Math.abs(big[0]+big[1]-def[1])<=8 && Math.abs(little[0]-def[2])<=8 && little[0]+little[1]<=1920);
+        expect(big[1]%16==0 && little[1]%16==0 && big[1]>little[1]);
+        int[] flipped=CockpitLogic.splitVideo(new int[]{116,709,722,1908},false);
+        expect(Math.abs(flipped[0]-722)<=8);
+        for(int w : new int[]{592,1024,1184}) {
+            int b=CockpitLogic.splitByte(true,CockpitLogic.splitVideo(new int[]{100,100+w,1700,1704},false)[1]);
+            expect((b&1)==1 && b!=0x81 && b<256);
+        }
+        expect(CockpitLogic.splitByte(false,1184)==0x80);
+        int[] shot=new int[1920*72];
+        for(int y=0;y<72;y++) for(int x=0;x<1920;x++) shot[y*1920+x]= x<30||x>=80&&x<120||x>=1300&&x<1312||x>=1900 ? 0xFF050505 : 0xFF808080;
+        expect(java.util.Arrays.equals(CockpitLogic.aaCards(shot,1920,72),new int[]{120,1300,1312,1900}));
+        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==-1);
+        for(int y=0;y<72;y++) for(int x=1300;x<1312;x++) shot[y*1920+x]=0xFF808080;
+        expect(CockpitLogic.aaCards(shot,1920,72)==null);
+        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==120);
+        expect(CockpitLogic.aaCards(new int[1920*72],1920,72)==null);
+        expect(CockpitLogic.aaSingleCardLeft(new int[1920*72],1920,72)==-1);
+        // KEYCODE_HOME (3) is registered for auto-dashboard, never hijacked from hardware keys
+        expect(InputEvents.key(3) && !InputEvents.dispatchKey(3,0,new InputEvents.KeyConsumer(){public void send(int c,boolean d){throw new AssertionError();}}));
+        expect(!CockpitLogic.carMoving(2f) && CockpitLogic.carMoving(2.2f) && CockpitLogic.carMoving(2.3f));
         expect(CockpitLogic.normalizeClockStyle(-1)==0 && CockpitLogic.normalizeClockStyle(0)==0 && CockpitLogic.normalizeClockStyle(6)==6 && CockpitLogic.normalizeClockStyle(7)==0);
         expect(CockpitLogic.normalizeWidgetMode(-1)==0 && CockpitLogic.normalizeWidgetMode(0)==0 && CockpitLogic.normalizeWidgetMode(3)==3 && CockpitLogic.normalizeWidgetMode(9)==0);
         expect(CockpitLogic.formatDriveTime(-5000).equals("00:00") && CockpitLogic.formatDriveTime(65000).equals("01:05") && CockpitLogic.formatDriveTime(3840000).equals("1h 04m"));
@@ -85,5 +107,5 @@ with tempfile.TemporaryDirectory() as work:
     launcher=(src/'CarLauncherView.java').read_text()
     method=launcher[launcher.index('    private List<AppItem> arranged'):launcher.index('    private void buildInCarMenuOverlay')]
     f.write_text(test.replace('/* arrange_method */',method))
-    subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',f],check=True)
+    subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',src/'InputEvents.java',f],check=True)
     subprocess.run([jdk/'java','-cp',work,'com.rdx.fullscreen.usbhelper.CheckCockpit'],check=True)

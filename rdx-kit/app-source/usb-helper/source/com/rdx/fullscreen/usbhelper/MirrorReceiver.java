@@ -78,6 +78,10 @@ public final class MirrorReceiver {
     /** + 1 byte with the high bit set, so a phone that does not know it skips both. */
     public static final int CTRL_CAR_VERSION = 0x1f;
     public static final int TYPE_WELCOME = 10;
+    /** Map button in the phone's toolbar: turn the split screen on or off. No payload. */
+    public static final int TYPE_SPLIT = 11;
+    /** + 1 byte: 0x80 | 1 when only the first 1280 columns of the picture are visible. */
+    public static final int CTRL_SPLIT = 0x20;
 
     private static final int MAX_PACKET_BYTES = 2 * 1024 * 1024;
     private static final String TAG = "RDX.MIRROR";
@@ -91,6 +95,7 @@ public final class MirrorReceiver {
         void onMirrorStart(int width, int height, boolean fill, SurfaceCallback callback);
         void onMirrorStop(boolean keepLauncherOpen);
         void onMirrorFormat(int width, int height);
+        void onSplitToggle();
     }
 
     public interface SurfaceCallback {
@@ -237,6 +242,10 @@ public final class MirrorReceiver {
     /** Talk button while a car app is on screen: voice search inside that app. */
     public void sendVoice() {
         enqueueControl(new byte[] { (byte) CTRL_VOICE });
+    }
+
+    public void sendSplit(boolean on, int width) {
+        enqueueControl(new byte[] { (byte) CTRL_SPLIT, (byte) CockpitLogic.splitByte(on, width) });
     }
 
     public void sendBack() {
@@ -539,6 +548,10 @@ public final class MirrorReceiver {
                     int style = askedWelcome;
                     askedWelcome = 0;
                     if (style != 0 && !hostStreaming && !stopping) host.saveWelcome(style, payload);
+                    continue;
+                }
+                if (type == TYPE_SPLIT) {
+                    if (hostStreaming) host.onSplitToggle();
                     continue;
                 }
                 if (type == TYPE_STOP) {

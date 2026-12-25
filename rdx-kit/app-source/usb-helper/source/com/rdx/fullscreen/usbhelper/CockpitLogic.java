@@ -62,18 +62,87 @@ final class CockpitLogic {
         return (mode < 0 || mode > 5) ? 2 : mode;
     }
 
-    static final int SCREEN_AUTO = 0, SCREEN_LAUNCHER = 1, SCREEN_VIDEO = 2;
+    static final int SCREEN_AUTO = 0, SCREEN_LAUNCHER = 1, SCREEN_VIDEO = 2, SCREEN_SPLIT = 3;
 
-    /** Side-panel button: Android Auto, launcher and, if a car app is open on the phone, that app. */
+    /**
+     * Side-panel button cycle:
+     * - No streaming app open: Android Auto <-> Launcher.
+     * - Streaming app open: Android Auto -> App (full screen) -> Split (AA + App) -> Launcher -> Android Auto.
+     */
     static int nextScreen(int now, boolean appOpen) {
-        if (now == SCREEN_AUTO) return SCREEN_LAUNCHER;
-        return now == SCREEN_LAUNCHER && appOpen ? SCREEN_VIDEO : SCREEN_AUTO;
+        if (!appOpen) return now == SCREEN_AUTO ? SCREEN_LAUNCHER : SCREEN_AUTO;
+        if (now == SCREEN_AUTO) return SCREEN_VIDEO;
+        if (now == SCREEN_VIDEO) return SCREEN_SPLIT;
+        if (now == SCREEN_SPLIT) return SCREEN_LAUNCHER;
+        return SCREEN_AUTO;
+    }
+
+    /** Android Auto's two cards on the 1920 columns: left and right edge of the first and of the second (car photos, 2026-12-23). */
+    static final int[] AA_CARDS = {116, 1302, 1315, 1908};
+
+    /**
+     * Finds those four edges in a picture of Android Auto (w columns, h rows): black columns separate the cards.
+     * Null when the two cards are not there, for example with one app on the whole screen.
+     */
+    static int[] aaCards(int[] argb, int w, int h) {
+        int left = -1, gapStart = -1, gapEnd = -1, right = -1, run = 0;
+        for (int x = 0; x <= w; x++) {
+            boolean black = x < w;
+            for (int y = h / 5; black && y < h * 4 / 5; y++) {
+                int c = argb[y * w + x];
+                black = (c >> 16 & 255) <= 20 && (c >> 8 & 255) <= 20 && (c & 255) <= 20;
+            }
+            if (black) { run++; continue; }
+            if (run > 0 && x >= 60 && x <= 260) left = x;
+            if (run >= 4 && run <= 40 && x > w / 4 && x < w * 4 / 5) {
+                if (gapEnd >= 0) return null; // two gaps: not the layout we know
+                gapStart = x - run; gapEnd = x;
+            }
+            if (x < w) right = x + 1;
+            run = 0;
+        }
+        if (left < 0 || gapEnd < 0 || right < w * 9 / 10) return null;
+        return new int[]{left, gapStart, gapEnd, right};
+    }
+
+    /**
+     * Left edge of a single full-width Android Auto app when the two-card dashboard is not showing.
+     * Returns the card's left column (60..260) if the side rail and one app fill the screen, or -1 otherwise.
+     */
+    static int aaSingleCardLeft(int[] argb, int w, int h) {
+        if (aaCards(argb, w, h) != null) return -1;
+        int left = -1, right = -1, lit = 0, run = 0;
+        for (int x = 0; x <= w; x++) {
+            boolean black = x < w;
+            for (int y = h / 5; black && y < h * 4 / 5; y++) {
+                int c = argb[y * w + x];
+                black = (c >> 16 & 255) <= 20 && (c >> 8 & 255) <= 20 && (c & 255) <= 20;
+            }
+            if (black) { run++; continue; }
+            if (run > 0 && x >= 60 && x <= 260) left = x;
+            if (x < w) { right = x + 1; lit++; }
+            run = 0;
+        }
+        return (left > 0 && right >= w * 9 / 10 && lit >= w / 2) ? left : -1;
+    }
+
+    /** Where the video goes: {x, width} over the large or the small card. The width is a multiple of 16, as it is sent to the phone. */
+    static int[] splitVideo(int[] cards, boolean small) {
+        boolean first = (cards[1] - cards[0] >= cards[3] - cards[2]) != small;
+        int x = cards[first ? 0 : 2], w = cards[first ? 1 : 3] - x, wide = Math.round(w / 16f) * 16;
+        if (wide == 1024) wide = 1040; // 1024 would read as the old "1280 wide" message
+        return new int[]{Math.max(0, x + (w - wide) / 2), wide};
+    }
+
+    /** Message byte: bit 0 on, the rest the width / 16. Phone app 4.8 reads only bit 0. */
+    static int splitByte(boolean on, int width) { return on ? (width / 16 << 1 | 1) & 0xFF : 0x80; }
+
+    /** Used only to skip the welcome animation if the car is already moving (>= 5 mph). */
+    static boolean carMoving(float metersPerSecond) {
+        return metersPerSecond >= 2.2f;
     }
 
     static final int WELCOME_OFF = 0, WELCOME_PRECISION = 1, WELCOME_SPORT = 2;
-    /** The car has just started: later than this the welcome is skipped, because the car could be moving and nothing here can tell. */
-    static final long WELCOME_WINDOW_MS = 180000L;
-
     /** 21 from "0.9-T400-mirror21"; 0 if it is not there. */
     static int mirrorVersion(String name) {
         int at = name == null ? -1 : name.lastIndexOf("mirror");
@@ -96,15 +165,17 @@ final class CockpitLogic {
     /** Off for less than this is not a new start. */
     static final long WELCOME_MIN_OFF_MS = 15000L;
 
+    /** A new connection this long after the last animation counts as a new trip. */
+    static final long WELCOME_REPEAT_MS = 300000L;
+
     /**
-     * Once per car start, only right after it. The head unit does not always reboot between two starts: it can sleep or
-     * only turn its screen off, so a start is also a wake-up. Times are elapsedRealtime; startedAt is 0 for the boot itself.
-     * An unknown boot counts as already played.
+     * Asked each time Android Auto connects, and when the car wakes up. The head unit does not tell apps about the
+     * ignition, so any one of these is enough: another boot, a wake-up after the last animation, or a long pause.
      */
-    static boolean welcomeDue(int mode, String boot, String playedBoot, long playedAt, long startedAt, long now) {
-        if (mode == WELCOME_OFF || boot == null || boot.isEmpty()) return false;
-        boolean newStart = !boot.equals(playedBoot) || startedAt > playedAt;
-        return newStart && now >= startedAt && now - startedAt <= WELCOME_WINDOW_MS;
+    static boolean welcomeDue(int mode, String boot, String playedBoot, long playedAt, long startedAt, long pauseMs, boolean moving) {
+        if (mode == WELCOME_OFF || moving) return false;
+        boolean otherBoot = boot != null && !boot.isEmpty() && !boot.equals(playedBoot);
+        return otherBoot || startedAt > playedAt || pauseMs >= WELCOME_REPEAT_MS;
     }
 
     static int normalizeClockStyle(int mode) {

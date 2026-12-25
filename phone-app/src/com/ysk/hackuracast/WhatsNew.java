@@ -6,10 +6,17 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 22;
+    static final int LATEST_VEHICLE = 25;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.3", "25",
+            "25|Split screen: your video takes one of Android Auto's two cards (Large or Small), stays visible at all times, and the touchpad reaches both sides. Turn it on with Map in the video toolbar or Cockpit Menu \u2192 Video & Audio.",
+            "25|Opening a car app always starts full screen. The side-panel button cycles Android Auto, your open app, split screen, and the launcher.",
+            "25|Split screen automatically switches Android Auto to its two-card dashboard when needed, and removes the floating Map button over full-screen videos.",
+            "25|Welcome animation waits up to 8 seconds on slow starts, plays on every trip after a 5-minute pause, and re-downloads damaged clips automatically.",
+            "25|Vehicle What's new now comes in pages with every version and feature, and About tells you when a newer vehicle update is available.",
+            "25|Removed two-finger touchpad gestures (the RDX pad reports one touch at a time)."},
         {"5.2", "",
             "21|New welcome animations: Acura RDX with Type S look and Acura TLX Type S. Pick your car in Settings; the phone sends it and it shows on the next start.",
             "21|The Hackura logo in the welcome animation is sharp white on black, without glow.",
@@ -17,8 +24,6 @@ final class WhatsNew {
             "|If your vehicle runs an older version, the app tells you and lists what you are missing.",
             "|Screen Mirror: the phone notices within seconds when the car turns off, instead of staying connected.",
             "|Connecting by itself is more reliable while the phone is locked or the app is closed."},
-        {"5.1", "",
-            "24|Opening a car app always starts full screen, and the side-panel button also goes through split screen."},
         {"4.7", "22",
             "|Connects by itself when you start the car, also with wireless Android Auto adapters.",
             "|Comes back on its own after the car is turned off and on.",
@@ -46,8 +51,8 @@ final class WhatsNew {
         {"", "Audio sync", "Car sound arrives a little late over Bluetooth or Android Auto, so lips and voice may not match. The picture waits for it. It starts at 180 ms; change it on the main screen while a video plays."},
         {"", "Background audio", "The sound goes on when you leave a car app for Android Auto or the launcher. You can turn it off in this app."},
         {"", "Connects by itself", "Link your car's Bluetooth once and turn on auto-connect. The app connects when you start the car."},
-        {"22", "Side-panel button", "Goes through Android Auto, the launcher and the app you left open."},
-        {"24", "Split screen", "Your video and Android Auto side by side."},
+        {"22", "Side-panel button", "Goes through Android Auto, the app you left open, split screen (mirror25) and the launcher."},
+        {"25", "Split screen", "Your video and Android Auto side by side, with touchpad control on both sides."},
         {"21", "Steering-wheel buttons", "Next, previous and pause control the video on the car screen."},
         {"21", "Voice search", "The talk button searches inside the open app, YouTube for example. The phone's microphone listens."},
         {"21", "Welcome animation", "Your car and your name when you start it: 3 seconds, 5 seconds or off. Acura RDX or Acura TLX, both in Type S style. Pick yours in Settings."},

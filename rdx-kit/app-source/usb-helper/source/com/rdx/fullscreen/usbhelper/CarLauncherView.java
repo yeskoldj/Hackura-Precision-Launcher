@@ -67,6 +67,7 @@ public final class CarLauncherView extends FrameLayout {
         boolean receivePhoto(int driver);
         String onRetryCast();
         void onCastGain(float gain);
+        void onSplitChanged();
         void onMediaKey(int keyCode);
     }
 
@@ -255,21 +256,40 @@ public final class CarLauncherView extends FrameLayout {
             || WelcomeStore.has(getContext(), syncedWelcome, syncedWelcomeCar, syncedWelcomeRev) ? 0 : syncedWelcome;
     }
 
-    /** The welcome animation for this car start, or null. Asking marks it as played. */
-    WelcomeLayer welcomeIfDue() {
-        String boot = "";
+    /** The welcome animation if this is a new trip, or null. It counts as played only when its first frame shows. */
+    WelcomeLayer welcomeIfDue(boolean moving) {
+        String id = "";
         try {
             java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader("/proc/sys/kernel/random/boot_id"));
-            try { boot = in.readLine(); } finally { in.close(); }
+            try { id = in.readLine(); } finally { in.close(); }
         } catch (java.io.IOException ignored) { }
-        long now = android.os.SystemClock.elapsedRealtime(), started = CarStart.at();
-        boolean due = CockpitLogic.welcomeDue(syncedWelcome, boot, prefs.getString("welcome_boot", ""), prefs.getLong("welcome_at", 0L), started, now);
-        Log.i(TAG, "WELCOME due=" + due + " mode=" + syncedWelcome + " bootKnown=" + (boot != null && !boot.isEmpty()) + " upSeconds=" + now / 1000 + " startSeconds=" + started / 1000 + " by=" + CarStart.reason());
-        if (!due) return null;
-        prefs.edit().putString("welcome_boot", boot).putLong("welcome_at", now).apply();
+        final String boot = id == null ? "" : id;
+        String playedBoot = prefs.getString("welcome_boot", "");
+        long now = android.os.SystemClock.elapsedRealtime(), playedAt = boot.equals(playedBoot) ? prefs.getLong("welcome_at", 0L) : 0L;
+        // Either clock may stop while the car is off, so the longer pause counts
+        long pause = Math.max(now - playedAt, System.currentTimeMillis() - prefs.getLong("welcome_wall", 0L));
+        boolean due = CockpitLogic.welcomeDue(syncedWelcome, boot, playedBoot, playedAt, CarStart.at(), pause, moving);
+        Log.i(TAG, "WELCOME due=" + due + " mode=" + syncedWelcome + " pauseSeconds=" + pause / 1000 + " moving=" + moving + " by=" + CarStart.reason());
+        if (!due) {
+            welcomeNote(syncedWelcome == CockpitLogic.WELCOME_OFF ? "off on the phone" : moving ? "skipped, car moving" : "skipped, played " + pause / 1000 + " s before");
+            return null;
+        }
+        welcomeNote("asked, no picture yet");
         // A car that has not arrived yet shows the RDX
         WelcomePack pack = syncedWelcomeCar.isEmpty() || missingWelcome() != 0 ? null : WelcomeStore.load(getContext(), syncedWelcome);
-        return new WelcomeLayer(getContext(), syncedWelcome, pack, ownerName(), theme.accent);
+        return new WelcomeLayer(getContext(), syncedWelcome, pack, ownerName(), theme.accent) {
+            @Override void onFirstFrame() {
+                prefs.edit().putString("welcome_boot", boot).putLong("welcome_at", android.os.SystemClock.elapsedRealtime())
+                    .putLong("welcome_wall", System.currentTimeMillis()).apply();
+                welcomeNote("played");
+            }
+            @Override void onFailed(String why) { welcomeNote("failed, " + why); }
+        };
+    }
+
+    /** Last result, shown in About: the car keeps no log the driver can read. */
+    void welcomeNote(String result) {
+        prefs.edit().putString("welcome_note", new java.text.SimpleDateFormat("MMM d, h:mm a", java.util.Locale.US).format(new java.util.Date()) + ": " + result).apply();
     }
 
     public int entranceMode() {
@@ -287,6 +307,9 @@ public final class CarLauncherView extends FrameLayout {
     public int panelSide() {
         return setting("side", 0) == 1 ? 1 : 0;
     }
+
+    /** The video takes Android Auto's small card instead of the large one when in split screen. */
+    boolean splitSmall() { return setting("split_small", 0) == 1; }
 
     /** With a song on, the clock moves to the top and the music card gets the remaining height. */
     private void setMusicExpanded(boolean expanded) {
@@ -657,6 +680,8 @@ public final class CarLauncherView extends FrameLayout {
             syncedWelcome = CockpitLogic.normalizeWelcome(obj.optInt("welcomeAnim", CockpitLogic.WELCOME_PRECISION));
             syncedWelcomeCar = obj.optString("welcomeCar", "");
             syncedWelcomeRev = obj.optInt("welcomeRev", 0);
+            int latest = obj.optInt("vehicleLatest", 0); // from the phone, which sees the published releases
+            if (latest > 0) prefs.edit().putInt("vehicle_latest", latest).apply();
             JSONArray names = obj.optJSONArray("driverNames");
             for (int i = 0; i < 3; i++) {
                 String dn = (names != null && i < names.length()) ? names.optString(i, "") : "";
@@ -1297,12 +1322,6 @@ public final class CarLauncherView extends FrameLayout {
         showWhatsNewAfterUpdate();
     }
 
-    /** Shown once, on the first start after an update. Update it with every vehicle version. */
-    private static final String WHATS_NEW =
-        "\u2022  Side-panel button: goes through Android Auto, the launcher and the video you left open.\n"
-        + "\u2022  Message alerts: cleaner sound while a video or music plays.\n"
-        + "\u2022  Welcome animation: plays each time you start the car, also after a short stop.\n"
-        + "\u2022  With phone app 4.7, the phone connects by itself when you start the car.";
     private FrameLayout newsOverlay;
 
     private int installedVersion() {
@@ -1311,11 +1330,11 @@ public final class CarLauncherView extends FrameLayout {
         } catch (Exception e) { return 0; }
     }
 
+    /** Once per installed version. A first install sees it after accepting the safety notice. */
     private void showWhatsNewAfterUpdate() {
         int now = installedVersion();
-        if (now == 0 || prefs.getInt("news_seen", 0) == now) return;
-        if (prefs.getBoolean(KEY_SAFETY_ACCEPTED, false)) openWhatsNew(); // first install: nothing is "new"
-        else prefs.edit().putInt("news_seen", now).apply();
+        if (now == 0 || prefs.getInt("news_seen", 0) == now || !prefs.getBoolean(KEY_SAFETY_ACCEPTED, false)) return;
+        openWhatsNew();
     }
 
     private void closeWhatsNew() {
@@ -1334,19 +1353,39 @@ public final class CarLauncherView extends FrameLayout {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(48, 38, 48, 36);
         card.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
-        card.addView(newsText("What\u2019s new in mirror" + installedVersion(), 32f, Color.WHITE, true));
-        TextView body = newsText(WHATS_NEW, 24f, 0xFFCBD5E1, false);
+        final TextView title = newsText("", 32f, Color.WHITE, true);
+        card.addView(title);
+        final TextView body = newsText("", 24f, 0xFFCBD5E1, false);
         body.setLineSpacing(10f, 1f);
-        body.setPadding(0, 22, 0, 30);
-        card.addView(body);
-        TextView ok = newsText("Got it", 22f, Color.WHITE, true);
-        ok.setGravity(Gravity.CENTER);
-        ok.setPadding(28, 20, 28, 20);
-        ok.setBackground(makeRounded(0xFF1F2937, 18f, withAlpha(theme.accent, 0x88), 2));
+        body.setPadding(0, 22, 0, 22);
+        card.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout buttons = new LinearLayout(getContext());
+        final int[] page = {0};
+        final TextView back = newsButton(buttons, "Previous"), next = newsButton(buttons, "Next"), ok = newsButton(buttons, "Got it");
+        final Runnable paint = new Runnable() { @Override public void run() {
+            title.setText(CarNews.title(page[0], installedVersion()) + "   " + (page[0] + 1) + "/" + CarNews.PAGES.length);
+            body.setText(CarNews.body(page[0]));
+            back.setAlpha(page[0] == 0 ? .35f : 1f);
+            next.setAlpha(page[0] == CarNews.PAGES.length - 1 ? .35f : 1f);
+        }};
+        back.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { page[0] = CarNews.page(page[0] - 1); paint.run(); } });
+        next.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { page[0] = CarNews.page(page[0] + 1); paint.run(); } });
         ok.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { closeWhatsNew(); } });
-        card.addView(ok, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        newsOverlay.addView(card, new FrameLayout.LayoutParams(1240, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        paint.run();
+        card.addView(buttons);
+        newsOverlay.addView(card, new FrameLayout.LayoutParams(1360, 600, Gravity.CENTER));
         addView(newsOverlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private TextView newsButton(LinearLayout row, String label) {
+        TextView b = newsText(label, 22f, Color.WHITE, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(28, 20, 28, 20);
+        b.setBackground(makeRounded(0xFF1F2937, 18f, withAlpha(theme.accent, 0x88), 2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(row.getChildCount() == 0 ? 0 : 16, 0, 0, 0);
+        row.addView(b, lp);
+        return b;
     }
 
     private TextView newsText(String text, float px, int color, boolean strong) {
@@ -1418,6 +1457,7 @@ public final class CarLauncherView extends FrameLayout {
                     .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
                     .apply();
                 safetyOverlay.setVisibility(View.GONE);
+                showWhatsNewAfterUpdate();
             }
         });
         safetyCard.addView(acceptBtn, new LinearLayout.LayoutParams(
@@ -1429,7 +1469,7 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private final String[] sections = {"Appearance", "Clock", "App Manager", "Connectivity",
-        "Touchpad", "Audio", "Driver", "About"};
+        "Touchpad", "Video & Audio", "Driver", "About"};
     private final SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     /** Settings slot. One driver per phone now; whoever had picked slot 1 or 2 keeps those settings. */
     private final int driver = Math.max(0, Math.min(2, prefs.getInt("driver", 0)));
@@ -1457,7 +1497,6 @@ public final class CarLauncherView extends FrameLayout {
     private String key(String name) { return CockpitLogic.key(driver, name); }
     private int setting(String name, int fallback) { return prefs.getInt(key(name), fallback); }
     float pad(float value) { return CockpitLogic.map(value, setting("response", 1)); }
-    boolean twoFinger() { return setting("gesture", 1) == 1; }
     int cursorDelay() { return CockpitLogic.cursorDelay(setting("cursor",1)); }
     float castGain() { return setting("gain",4) / 4f; }
 
@@ -1641,11 +1680,12 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         case 4:
             options(panel,"Pad response","response",setting("response",1),"Precise","Normal","Fast");
             options(panel,"Hide cursor","cursor",setting("cursor",1),"1.8 s","3.5 s","6 s");
-            options(panel,"Two fingers","gesture",setting("gesture",1),"Off","Toggle menu");
             note(panel,"The pad uses absolute positions. Response changes movement near the center.");
-            note(panel,"Two-finger gestures require a pad that reports both contacts. Side Panel stays available.");
             break;
         case 5:
+            options(panel,"Video size","split_small",setting("split_small",0),"Large","Small");
+            note(panel,"Side-panel button cycles Android Auto, your open app, split screen, and Launcher.");
+            note(panel,"In split screen, the video takes one of Android Auto's two cards. Map in the video toolbar also toggles split screen.");
             options(panel,"Stream audio","gain",setting("gain",4),"Mute","25%","50%","75%","100%");
             note(panel,"Applies only to audio streamed from Hackura Launcher on this display.");
             note(panel,"Android Auto, Bluetooth playback and the vehicle volume are unchanged.");
@@ -1660,6 +1700,9 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             try {version=getContext().getPackageManager().getPackageInfo(getContext().getPackageName(),0).versionName;}
             catch(android.content.pm.PackageManager.NameNotFoundException ignored) { }
             note(panel,"Hackura Precision Launcher    /    "+version);
+            if (prefs.getInt("vehicle_latest",0) > installedVersion() && installedVersion() > 0)
+                note(panel,"Vehicle update available: mirror"+prefs.getInt("vehicle_latest",0)+". Install it with a computer.");
+            note(panel,"Welcome animation    /    "+prefs.getString("welcome_note","not asked yet"));
             note(panel,"Android "+android.os.Build.VERSION.RELEASE+"    ·    "+getWidth()+" × "+getHeight()+"    ·    "+apps.size()+" catalog apps");
             note(panel,phoneConnected?"Cast connected":"Cast standby");
             choice(row(panel,76),"Check local update","update",false);
@@ -1739,6 +1782,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         if (repaint) {
             applyThemeAndApps();
             listener.onCastGain(castGain());
+            listener.onSplitChanged();
         }
         refreshMenuContent();
     }

@@ -38,7 +38,8 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 - **Launcher for the car screen:** apps, clock, music and your name, with 5 themes, 7 clocks and your own wallpaper.
 - **Video and web apps on the car display:** YouTube, Plex, Spotify, Netflix, Crunchyroll and any website, while the phone stays free.
 - **Hands-free:** the phone connects by itself when the car starts.
-- **One button for everything:** the side-panel button goes through Android Auto, the launcher and the video you left open.
+- **Split screen with Android Auto:** watch video in one of Android Auto's two cards while maps and navigation stay visible beside it, with touchpad control on both sides.
+- **One button for everything:** the side-panel button cycles Android Auto, your open app, split screen and the launcher.
 - **Welcome animation** with your car (RDX or TLX, Type S style) and your name each time you start it.
 - **Updates from the phone app,** with every version's changes, everything the app can do, and a notice when your vehicle needs an update.
 
@@ -283,9 +284,9 @@ Signing in on a car touchpad is tedious, so **Hackura Launcher** includes a buil
 |---|---|---|
 | **Precision Launcher** | Slide touchpad | Move cursor + live frosted-glass card hover glow |
 | **Precision Launcher** | Press touchpad | Launch Android Auto or selected Car App |
-| **Precision Launcher** | Two-finger tap *(if supported)* or **Cockpit Menu** button | Open / close Cockpit Menu |
+| **Precision Launcher** | **Cockpit Menu** button | Open / close Cockpit Menu |
 | **Precision Launcher** | Hold **Back** | Minimize to stock Acura Home |
-| **Anywhere** | Press **Side-Panel button** | Next screen: Android Auto → Precision Launcher → the video or app you left open → Android Auto. With no app open, only the first two |
+| **Anywhere** | Press **Side-Panel button** | Next screen: Android Auto → active app (full screen) → split screen (Android Auto + active app) → Precision Launcher → Android Auto. With no app open, alternates Android Auto ↔ Precision Launcher |
 | **Inside any Car App** | Slide / Press | Move cursor / click & drag |
 | **Inside any Car App** | Slide right edge | Scroll page up / down |
 | **Inside any Car App** | Short **Back** | Browser Back (at first page, exits directly to Precision Launcher) |
@@ -300,7 +301,7 @@ Signing in on a car touchpad is tedious, so **Hackura Launcher** includes a buil
      - If **Spotify**, **YT Music**, **Netflix**, **Crunchyroll**, **Google**, **Twitch**, **Prime Video**, **Tubi**, or **SoundCloud** is open → immediately searches **inside that open app**.
      - If **Plex** or a custom web app is open → types and submits your spoken query directly into that page's search bar.
   4. You can also type text in the search box and tap **`Open / Search`** (to search or open a URL) or **`Type in Page`** (to inject text straight into the active input field on the car screen).
-- **In-Car Floating HUD:** The top glass bar (`←`, `→`, `↻`, `Home`, `Keys`, `Voice`, `✕`, `Launcher`) auto-hides after 5 seconds for full-screen video. Tap the small top-center **`••• Menu`** pill anytime to bring it back.
+- **In-Car Floating HUD:** The top glass bar (`←`, `→`, `↻`, `Home`, `Keys`, `Voice`, `Map`, `✕`, `Launcher`) auto-hides after 5 seconds for full-screen video. Tap the small top-center **`••• Menu`** pill anytime to bring it back.
 - **In-Car Keyboard & Voice:** Tap **`Keys`** for the on-screen QWERTY keyboard (`YT Search`, `URL/Web`, `Type in Page`), or tap **`Voice`** on the car HUD to dictate hands-free through your phone's microphone.
 
 ---

@@ -17,11 +17,11 @@ public final class InputEvents {
         for(int supported:supportedKeyCodes())if(mapped==supported)return true;
         return false;
     }
-    public static int[] supportedKeyCodes() { return new int[]{4,23,84,85,87,88,92,93,122,123,126,127}; } // T80: play/pause (85/126/127) like stock, for the Honda audio source; 84 (SEARCH) is the stock assistant key
+    public static int[] supportedKeyCodes() { return new int[]{3,4,23,84,85,87,88,92,93,122,123,126,127}; } // T80: play/pause (85/126/127) like stock, for the Honda audio source; 84 (SEARCH) is the stock assistant key; 3 (HOME) for split-screen dashboard
     public interface KeyConsumer { void send(int mappedCode,boolean down); }
     /** True means the overlay must consume this event, preventing synthetic fallback. */
     public static boolean dispatchKey(int rawCode,int action,KeyConsumer consumer) {
-        if(consumer==null || !key(rawCode) || (action!=0 && action!=1))return false;
+        if(consumer==null || rawCode==3 || !key(rawCode) || (action!=0 && action!=1))return false;
         if(rawCode==146)return true; // Down motion probe: consume both phases without an extra key pulse.
         consumer.send(keyCode(rawCode),action==0);
         return true;

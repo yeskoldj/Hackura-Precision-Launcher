@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.3** | Update from the app | **Yes: mirror25**, with a computer |
 | **5.2** | Update from the app | Nothing to do if you have mirror22 |
 | **4.7** | Update from the app | **Yes: mirror22**, with a computer |
 | **4.6** | Update from the app | Nothing to do |
@@ -13,6 +14,25 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.3 / Vehicle mirror25] - 2026-12-25
+
+Includes every improvement from Phone 5.2 plus the new **mirror25** vehicle update with split screen. Both apps should be updated for split screen; older vehicle versions keep working for everything else.
+
+### Added
+- **Vehicle + Phone:** split screen. Your video takes the place of one of Android Auto's two cards (*Large* or *Small*), and Android Auto stays whole around it: nothing is cropped, resized or reconnected. The touchpad moves over the whole screen and touches whichever side is under the pointer. Turn it on with *Map* in the video toolbar or in *Cockpit Menu → Video & Audio*.
+- **Vehicle:** *What's new* is now organized in pages with every vehicle version and everything the launcher can do. *Cockpit Menu → About* tells you when a newer vehicle version is available.
+
+### Changed
+- **Vehicle + Phone:** opening a streaming app from the Launcher always starts full screen. With an app open, the side-panel button cycles: Android Auto → active app (full screen) → split screen (Android Auto + active app) → Launcher → Android Auto. Opening a different app replaces the active app in the cycle. Without an app open, it alternates Android Auto ↔ Launcher.
+- **Vehicle + Phone:** in split screen beside Android Auto, the video stays visible at all times (removed the motion cover/music card) and removed the floating *Map* pill over full-screen videos.
+- **Vehicle:** when opening split screen while Android Auto is showing a single full-width app, Hackura automatically switches Android Auto to its two-card dashboard (via `KEYCODE_HOME`, with a one-time fallback tap on the bottom-left layout button) and aligns the video to the card.
+
+### Removed
+- **Vehicle:** two-finger gestures and their setting. The RDX pad reports one touch at a time, so they could never work.
+
+### Fixed
+- **Vehicle:** the welcome animation could play once and never again. It gave up after 2.5 seconds, too short for a head unit that has just started, and still counted as played. It now waits up to 8 seconds with the launcher visible, counts only when its first frame shows, plays on every new connection after a pause of five minutes or more, and deletes a damaged pack so the phone resends it. *Cockpit Menu → About* shows the last result.
 
 ## [Phone 5.2] - 2026-12-24 - phone app only
 

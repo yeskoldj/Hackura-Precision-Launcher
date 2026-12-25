@@ -18,10 +18,10 @@ import android.widget.TextView;
  * Welcome animation over the launcher: a silent clip, with the greeting drawn live so it carries the phone's name.
  * Android Auto runs underneath and is never touched. Any input, error or delay removes this layer.
  */
-final class WelcomeLayer extends FrameLayout implements TextureView.SurfaceTextureListener {
+class WelcomeLayer extends FrameLayout implements TextureView.SurfaceTextureListener {
     private static final String TAG = "HackuraWelcome";
     /** Longest wait for the first frame; after that the launcher shows without the animation. */
-    private static final long START_LIMIT_MS = 2500L;
+    private static final long START_LIMIT_MS = 8000L;
     private static final int CENTER_X = 1470, TEXT_WIDTH = 840, TEXT_TOP = 470;
 
     private final int style;
@@ -48,8 +48,8 @@ final class WelcomeLayer extends FrameLayout implements TextureView.SurfaceTextu
         this.pack = pack;
         int center = pack == null ? CENTER_X : pack.centerX, room = pack == null ? TEXT_WIDTH : pack.textWidth;
         int top = pack == null ? TEXT_TOP : pack.textTop;
-        setBackgroundColor(0xFF000000);
         TextureView video = new TextureView(context);
+        video.setOpaque(false); // the launcher stays visible until the first frame
         video.setSurfaceTextureListener(this);
         addView(video, new LayoutParams(-1, -1));
 
@@ -100,7 +100,9 @@ final class WelcomeLayer extends FrameLayout implements TextureView.SurfaceTextu
             }
             player.setSurface(surface);
             player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                public boolean onError(MediaPlayer mp, int what, int extra) { finish("error " + what + "/" + extra); return true; }
+                public boolean onError(MediaPlayer mp, int what, int extra) {
+                    if (pack != null && !started) WelcomeStore.file(getContext(), style).delete(); // damaged: the phone sends it again
+                    finish("error " + what + "/" + extra); return true; }
             });
             player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 public void onPrepared(MediaPlayer mp) { if (!finished) mp.start(); }
@@ -113,7 +115,9 @@ final class WelcomeLayer extends FrameLayout implements TextureView.SurfaceTextu
     @Override public void onSurfaceTextureUpdated(SurfaceTexture texture) {
         if (started || finished) return;
         started = true;
+        setBackgroundColor(0xFF000000);
         removeCallbacks(late);
+        onFirstFrame();
         postDelayed(showGreeting, pack == null ? CockpitLogic.welcomeGreetingAt(style) : pack.greetingAt);
         postDelayed(leave, pack == null ? CockpitLogic.welcomeLeaveAt(style) : pack.leaveAt);
         Log.i(TAG, "WELCOME_START style=" + style + " car=" + (pack == null ? "rdx" : pack.id));
@@ -122,11 +126,14 @@ final class WelcomeLayer extends FrameLayout implements TextureView.SurfaceTextu
     @Override public boolean onSurfaceTextureDestroyed(SurfaceTexture texture) { finish("surface gone"); return true; }
 
     boolean active() { return !finished; }
+    void onFirstFrame() { }
+    void onFailed(String why) { }
 
     /** Safe to call at any moment and more than once. */
     void finish(String why) {
         if (finished) return;
         finished = true;
+        if (!started) onFailed(why);
         removeCallbacks(late); removeCallbacks(showGreeting); removeCallbacks(leave);
         animate().cancel();
         setVisibility(GONE);
