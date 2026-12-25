@@ -100,7 +100,9 @@ class WelcomeLayer extends FrameLayout implements TextureView.SurfaceTextureList
             }
             player.setSurface(surface);
             player.setOnErrorListener(new MediaPlayer.OnErrorListener() {
-                public boolean onError(MediaPlayer mp, int what, int extra) { finish("error " + what + "/" + extra); return true; }
+                public boolean onError(MediaPlayer mp, int what, int extra) {
+                    if (pack != null && !started) WelcomeStore.file(getContext(), style).delete(); // damaged: the phone sends it again
+                    finish("error " + what + "/" + extra); return true; }
             });
             player.setOnPreparedListener(new MediaPlayer.OnPreparedListener() {
                 public void onPrepared(MediaPlayer mp) { if (!finished) mp.start(); }

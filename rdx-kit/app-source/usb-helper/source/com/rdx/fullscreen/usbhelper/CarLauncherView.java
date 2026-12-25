@@ -680,6 +680,8 @@ public final class CarLauncherView extends FrameLayout {
             syncedWelcome = CockpitLogic.normalizeWelcome(obj.optInt("welcomeAnim", CockpitLogic.WELCOME_PRECISION));
             syncedWelcomeCar = obj.optString("welcomeCar", "");
             syncedWelcomeRev = obj.optInt("welcomeRev", 0);
+            int latest = obj.optInt("vehicleLatest", 0); // from the phone, which sees the published releases
+            if (latest > 0) prefs.edit().putInt("vehicle_latest", latest).apply();
             JSONArray names = obj.optJSONArray("driverNames");
             for (int i = 0; i < 3; i++) {
                 String dn = (names != null && i < names.length()) ? names.optString(i, "") : "";
@@ -1320,14 +1322,6 @@ public final class CarLauncherView extends FrameLayout {
         showWhatsNewAfterUpdate();
     }
 
-    /** Shown once, on the first start after an update. Update it with every vehicle version. */
-    private static final String WHATS_NEW =
-        "\u2022  Beside Android Auto, while the car moves, the video turns into a music card with its cover, title and large buttons. It needs phone app 5.0.\n"
-        + "\u2022  Split screen: the video takes one of Android Auto's two cards, large or small, and the pad reaches both sides. Use Map in the video toolbar, or Cockpit Menu, Video & Audio.\n"
-        + "\u2022  Side-panel button: goes through Android Auto, the launcher and the video you left open.\n"
-        + "\u2022  Message alerts: cleaner sound while a video or music plays.\n"
-        + "\u2022  Welcome animation: no longer gives up when the car starts slowly. About shows the last result.\n"
-        + "\u2022  With phone app 4.7, the phone connects by itself when you start the car.";
     private FrameLayout newsOverlay;
 
     private int installedVersion() {
@@ -1336,11 +1330,11 @@ public final class CarLauncherView extends FrameLayout {
         } catch (Exception e) { return 0; }
     }
 
+    /** Once per installed version. A first install sees it after accepting the safety notice. */
     private void showWhatsNewAfterUpdate() {
         int now = installedVersion();
-        if (now == 0 || prefs.getInt("news_seen", 0) == now) return;
-        if (prefs.getBoolean(KEY_SAFETY_ACCEPTED, false)) openWhatsNew(); // first install: nothing is "new"
-        else prefs.edit().putInt("news_seen", now).apply();
+        if (now == 0 || prefs.getInt("news_seen", 0) == now || !prefs.getBoolean(KEY_SAFETY_ACCEPTED, false)) return;
+        openWhatsNew();
     }
 
     private void closeWhatsNew() {
@@ -1359,19 +1353,39 @@ public final class CarLauncherView extends FrameLayout {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(48, 38, 48, 36);
         card.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
-        card.addView(newsText("What\u2019s new in mirror" + installedVersion(), 32f, Color.WHITE, true));
-        TextView body = newsText(WHATS_NEW, 24f, 0xFFCBD5E1, false);
+        final TextView title = newsText("", 32f, Color.WHITE, true);
+        card.addView(title);
+        final TextView body = newsText("", 24f, 0xFFCBD5E1, false);
         body.setLineSpacing(10f, 1f);
-        body.setPadding(0, 22, 0, 30);
-        card.addView(body);
-        TextView ok = newsText("Got it", 22f, Color.WHITE, true);
-        ok.setGravity(Gravity.CENTER);
-        ok.setPadding(28, 20, 28, 20);
-        ok.setBackground(makeRounded(0xFF1F2937, 18f, withAlpha(theme.accent, 0x88), 2));
+        body.setPadding(0, 22, 0, 22);
+        card.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout buttons = new LinearLayout(getContext());
+        final int[] page = {0};
+        final TextView back = newsButton(buttons, "Previous"), next = newsButton(buttons, "Next"), ok = newsButton(buttons, "Got it");
+        final Runnable paint = new Runnable() { @Override public void run() {
+            title.setText(CarNews.title(page[0], installedVersion()) + "   " + (page[0] + 1) + "/" + CarNews.PAGES.length);
+            body.setText(CarNews.body(page[0]));
+            back.setAlpha(page[0] == 0 ? .35f : 1f);
+            next.setAlpha(page[0] == CarNews.PAGES.length - 1 ? .35f : 1f);
+        }};
+        back.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { page[0] = CarNews.page(page[0] - 1); paint.run(); } });
+        next.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { page[0] = CarNews.page(page[0] + 1); paint.run(); } });
         ok.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { closeWhatsNew(); } });
-        card.addView(ok, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        newsOverlay.addView(card, new FrameLayout.LayoutParams(1240, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        paint.run();
+        card.addView(buttons);
+        newsOverlay.addView(card, new FrameLayout.LayoutParams(1360, 600, Gravity.CENTER));
         addView(newsOverlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private TextView newsButton(LinearLayout row, String label) {
+        TextView b = newsText(label, 22f, Color.WHITE, true);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(28, 20, 28, 20);
+        b.setBackground(makeRounded(0xFF1F2937, 18f, withAlpha(theme.accent, 0x88), 2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.setMargins(row.getChildCount() == 0 ? 0 : 16, 0, 0, 0);
+        row.addView(b, lp);
+        return b;
     }
 
     private TextView newsText(String text, float px, int color, boolean strong) {
@@ -1443,6 +1457,7 @@ public final class CarLauncherView extends FrameLayout {
                     .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
                     .apply();
                 safetyOverlay.setVisibility(View.GONE);
+                showWhatsNewAfterUpdate();
             }
         });
         safetyCard.addView(acceptBtn, new LinearLayout.LayoutParams(
@@ -1685,6 +1700,8 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             try {version=getContext().getPackageManager().getPackageInfo(getContext().getPackageName(),0).versionName;}
             catch(android.content.pm.PackageManager.NameNotFoundException ignored) { }
             note(panel,"Hackura Precision Launcher    /    "+version);
+            if (prefs.getInt("vehicle_latest",0) > installedVersion() && installedVersion() > 0)
+                note(panel,"Vehicle update available: mirror"+prefs.getInt("vehicle_latest",0)+". Install it with a computer.");
             note(panel,"Welcome animation    /    "+prefs.getString("welcome_note","not asked yet"));
             note(panel,"Android "+android.os.Build.VERSION.RELEASE+"    ·    "+getWidth()+" × "+getHeight()+"    ·    "+apps.size()+" catalog apps");
             note(panel,phoneConnected?"Cast connected":"Cast standby");
