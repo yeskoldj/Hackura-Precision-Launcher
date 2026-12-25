@@ -134,6 +134,8 @@ public final class CastService extends Service {
     public static volatile String lastStatus = "Idle";
 
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private final java.util.concurrent.ExecutorService mediaTxExecutor =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
     /** Milliseconds the picture waits for the car's sound while a video plays. Set from the phone app, live. */
     static volatile int videoDelayMs = 0;
 
@@ -597,9 +599,11 @@ public final class CastService extends Service {
                                     }
                                     @Override public void onMediaMeta(final String json) {
                                         if (json == null || json.isEmpty()) return;
-                                        new Thread(new Runnable() { @Override public void run() {
-                                            try { sendPacket(TYPE_MEDIA_META, json.getBytes("UTF-8")); } catch (IOException ignored) { }
-                                        } }, "HackuraCast-Media").start();
+                                        try {
+                                            mediaTxExecutor.execute(new Runnable() { @Override public void run() {
+                                                try { sendPacket(TYPE_MEDIA_META, json.getBytes("UTF-8")); } catch (IOException ignored) { }
+                                            } });
+                                        } catch (Exception ignored) { }
                                     }
                                     @Override public void onVoiceRequest() {
                                         startVoiceOnMainThread();
@@ -1403,6 +1407,7 @@ public final class CastService extends Service {
     @Override
     public void onDestroy() {
         stopCastInternal();
+        mediaTxExecutor.shutdownNow();
         isRunning = false;
         activeMode = MODE_NONE;
         super.onDestroy();

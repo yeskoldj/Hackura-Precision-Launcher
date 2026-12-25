@@ -167,6 +167,7 @@ public final class CarBrowserPresentation extends Presentation {
     private String lastMediaSig = "";
     private long lastMediaSentMs = 0L;
     private boolean mediaBgMode = false;
+    private int mediaEpoch = 0;
 
     private static String appSourceName(String url) {
         if (url == null) return "Hackura";
@@ -205,10 +206,12 @@ public final class CarBrowserPresentation extends Presentation {
                 return;
             }
             final String curUrl = wv.getUrl();
+            final int epoch = mediaEpoch;
             if (curUrl != null && (curUrl.startsWith("http://") || curUrl.startsWith("https://"))) {
                 try {
                     wv.evaluateJavascript(MEDIA_META_JS, new android.webkit.ValueCallback<String>() {
                         @Override public void onReceiveValue(String val) {
+                            if (epoch != mediaEpoch || webView != wv) return;
                             if (val == null || val.length() < 4 || "null".equals(val)) return;
                             try {
                                 Object decoded = new org.json.JSONTokener(val).nextValue();
@@ -605,6 +608,7 @@ public final class CarBrowserPresentation extends Presentation {
      */
     private void openOrSwitchApp(String raw, boolean allowWarmReuse) {
         if (webContainer == null || raw == null) return;
+        mediaEpoch++;
         String q = raw.trim();
         if (q.isEmpty()) return;
         String url;
@@ -1372,12 +1376,14 @@ public final class CarBrowserPresentation extends Presentation {
                 uiHandler.postDelayed(pollVideoState, 5000L); // keeps saving the position
                 uiHandler.postDelayed(pollMediaMeta, 2500L); // keeps MID/HUD & launcher Now Playing live
             } else {
+                mediaEpoch++;
                 mediaBgMode = false;
                 pauseMediaIn(webView);
                 emitMediaStopped();
             }
             try { CookieManager.getInstance().flush(); } catch (Exception ignored) { }
         } else {
+            mediaEpoch++;
             emitMediaStopped();
         }
     }
@@ -1405,12 +1411,14 @@ public final class CarBrowserPresentation extends Presentation {
         uiHandler.postDelayed(pollVideoState, 5000L);
         uiHandler.removeCallbacks(watchPlaying);
         uiHandler.post(watchPlaying);
+        mediaEpoch++;
         mediaBgMode = false;
         uiHandler.removeCallbacks(pollMediaMeta);
         uiHandler.postDelayed(pollMediaMeta, 1200L);
     }
 
     public void teardown() {
+        mediaEpoch++;
         emitMediaStopped();
         uiHandler.removeCallbacksAndMessages(null);
         exitCustomFullscreen();

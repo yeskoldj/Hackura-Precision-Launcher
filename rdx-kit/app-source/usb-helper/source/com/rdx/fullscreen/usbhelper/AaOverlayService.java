@@ -1767,6 +1767,12 @@ public final class AaOverlayService extends Service {
         MirrorReceiver mr = mirrorReceiver;
         mirrorReceiver = null;
         if (mr != null) mr.stop();
+        if (carMediaShowing) {
+            carMediaShowing = false;
+            carMediaSong = ""; carMediaArtist = ""; carMediaAlbum = "";
+            carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+            AaMediaSourceService.clearCarMedia();
+        }
         hideMirrorLayer();
     }
 

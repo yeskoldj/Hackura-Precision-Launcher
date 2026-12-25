@@ -72,8 +72,8 @@ REPORT="$OUT_DIR/REPORT.txt"
   "$ADB" -s "$SERIAL" shell pm list libraries 2>/dev/null | tr -d '\r' | grep -iE 'honda|acura|nav|meter|cluster|hud|media' | sort || true
   echo
 
-  echo "=== 5. Pulling navigation framework JAR/APK for local inspection ==="
-  for jar in $("$ADB" -s "$SERIAL" shell 'ls /system/framework/*honda*nav*.jar /system/framework/*navigation*.jar /system/framework/*honda*auto*.jar 2>/dev/null || true' | tr -d '\r'); do
+  echo "=== 5. Pulling navigation framework JAR/ODEX/APK for local inspection ==="
+  for jar in $("$ADB" -s "$SERIAL" shell 'ls /system/framework/*honda*nav* /system/framework/*navigation* /system/framework/*honda*auto* /system/framework/arm/*honda*nav* /system/framework/arm/*honda*auto* 2>/dev/null || true' | tr -d '\r'); do
     [[ -z "$jar" ]] && continue
     base="$(basename "$jar")"
     echo "Pulling $jar -> $OUT_DIR/pulled/$base"
@@ -85,6 +85,9 @@ REPORT="$OUT_DIR/REPORT.txt"
     if [[ -n "$apk" ]]; then
       echo "Pulling $pkg ($apk)"
       "$ADB" -s "$SERIAL" pull "$apk" "$OUT_DIR/pulled/${pkg}.apk" >/dev/null 2>&1 || true
+      odex="${apk%/*}/arm/${apk##*/}"
+      odex="${odex%.apk}.odex"
+      "$ADB" -s "$SERIAL" pull "$odex" "$OUT_DIR/pulled/${pkg}.odex" >/dev/null 2>&1 || true
       echo "--- dumpsys package $pkg (services/permissions) ---"
       "$ADB" -s "$SERIAL" shell dumpsys package "$pkg" 2>/dev/null | tr -d '\r' | grep -iE 'Service|permission|exported|filter|Action|authority' | head -n 60 || true
     fi
@@ -92,15 +95,15 @@ REPORT="$OUT_DIR/REPORT.txt"
   echo
 
   echo "=== 6. Inspecting NaviAppAttribute / Maneuver / Image / Cluster symbols ==="
-  if [[ -n "$DEXDUMP" ]]; then
-    for f in "$OUT_DIR"/pulled/*.jar "$OUT_DIR"/pulled/*.apk; do
-      [[ -f "$f" ]] || continue
-      echo "--- dexdump $(basename "$f") ---"
+  for f in "$OUT_DIR"/pulled/*.jar "$OUT_DIR"/pulled/*.apk "$OUT_DIR"/pulled/*.odex; do
+    [[ -f "$f" ]] || continue
+    echo "--- $(basename "$f") ---"
+    if [[ -n "$DEXDUMP" ]] && "$DEXDUMP" -f "$f" 2>/dev/null | grep -iE 'Class descriptor|NaviAppAttribute|Maneuver|RouteInfo|NavigationAppManager|Bitmap|Image|Cluster|Meter|Hud|Most|Icon' | head -n 250 | grep -q .; then
       "$DEXDUMP" -f "$f" 2>/dev/null | grep -iE 'Class descriptor|NaviAppAttribute|Maneuver|RouteInfo|NavigationAppManager|Bitmap|Image|Cluster|Meter|Hud|Most|Icon' | head -n 250 || true
-    done
-  else
-    echo "dexdump not available locally; raw files saved in $OUT_DIR/pulled/"
-  fi
+    else
+      strings "$f" 2>/dev/null | grep -iE 'NaviAppAttribute|Maneuver|RouteInfo|NavigationAppManager|ManeuverTypeImage|ManeuverMapImage|Cluster|Meter|Hud|Most' | sort -u | head -n 250 || true
+    fi
+  done
 } | tee "$REPORT"
 
 echo
