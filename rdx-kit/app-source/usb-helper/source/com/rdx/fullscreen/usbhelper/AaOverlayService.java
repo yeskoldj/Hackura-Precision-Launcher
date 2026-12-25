@@ -1864,7 +1864,12 @@ public final class AaOverlayService extends Service {
         } catch (RuntimeException | OutOfMemoryError e) { Log.w(TAG, "SPLIT_CARDS_UNREADABLE " + e.getClass().getSimpleName()); }
         if (argb == null) return false;
         int[] found = CockpitLogic.aaCards(argb, OVERLAY_W, 72);
-        Log.i(TAG, "SPLIT_CARDS " + (found == null ? "not found" : java.util.Arrays.toString(found)));
+        if (found == null && CockpitLogic.isCieloEdgeToEdge(argb, OVERLAY_W, 72)) {
+            found = CockpitLogic.AA_CIELO_CARDS;
+            Log.i(TAG, "SPLIT_CARDS cielo edge-to-edge " + java.util.Arrays.toString(found));
+        } else {
+            Log.i(TAG, "SPLIT_CARDS " + (found == null ? "not found" : java.util.Arrays.toString(found)));
+        }
         if (found == null) {
             maybeAutoDashboard(CockpitLogic.aaSingleCardLeft(argb, OVERLAY_W, 72));
             return false;

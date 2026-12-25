@@ -77,22 +77,81 @@ final class CockpitLogic {
         return SCREEN_AUTO;
     }
 
-    /** Android Auto's two cards on the 1920 columns: left and right edge of the first and of the second (car photos, 2026-12-23). */
+    /** Android Auto Coolwalk two cards on 1920 columns: left and right edge of the first and second (car photos, 2026-12-23). */
     static final int[] AA_CARDS = {116, 1302, 1315, 1908};
 
     /**
-     * Finds those four edges in a picture of Android Auto (w columns, h rows): black columns separate the cards.
-     * Null when the two cards are not there, for example with one app on the whole screen.
+     * Android Auto 18.3+ "Cielo" edge-to-edge fallback on 1920x720 (229 dpi = 1341dp, w806dp):
+     * floating_vertical_rail_space_width = 96dp (~137px), keeping the floating vertical rail unobstructed
+     * and leaving room for edge-to-edge maps + draggable dashboard card (324dp = ~464px).
+     */
+    static final int[] AA_CIELO_CARDS = {138, 1290, 1306, 1898};
+
+    private static boolean isDarkPixel(int c) {
+        return ((c >> 16) & 255) <= 20 && ((c >> 8) & 255) <= 20 && (c & 255) <= 20;
+    }
+
+    /** True if every pixel in column x (middle 60% vertically) is near-black (Coolwalk dark canvas). */
+    private static boolean isDarkColumn(int[] argb, int w, int h, int x) {
+        for (int y = h / 5; y < h * 4 / 5; y++) {
+            if (!isDarkPixel(argb[y * w + x])) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Detects a uniform neutral Light Mode canvas color (Coolwalk / M3 light background) from the outer frame edges.
+     * Returns packed RGB (>= 0) when both the left (x=0..3) and right (x=w-6..w-1) outer margins share one flat
+     * bright achromatic color; returns -1 for Dark Mode or edge-to-edge Cielo maps.
+     */
+    private static int lightCanvasRgb(int[] argb, int w, int h) {
+        if (w < 64 || h < 10) return -1;
+        int ref = argb[(h / 2) * w + (w - 2)];
+        int rr = (ref >> 16) & 255, rg = (ref >> 8) & 255, rb = ref & 255;
+        int hi = Math.max(rr, Math.max(rg, rb)), lo = Math.min(rr, Math.min(rg, rb));
+        if (lo < 190 || hi - lo > 20) return -1;
+        int[] sampleXs = {0, 1, 2, w - 6, w - 4, w - 2, w - 1};
+        for (int x : sampleXs) {
+            for (int y = h / 5; y < h * 4 / 5; y++) {
+                int c = argb[y * w + x];
+                if (Math.abs(((c >> 16) & 255) - rr) > 10
+                        || Math.abs(((c >> 8) & 255) - rg) > 10
+                        || Math.abs((c & 255) - rb) > 10) return -1;
+            }
+        }
+        return (rr << 16) | (rg << 8) | rb;
+    }
+
+    /** True if every pixel in column x (middle 60% vertically) matches the detected canvas color (dark or light). */
+    private static boolean isGutterColumn(int[] argb, int w, int h, int x, int lightRgb) {
+        if (lightRgb < 0) return isDarkColumn(argb, w, h, x);
+        int rr = (lightRgb >> 16) & 255, rg = (lightRgb >> 8) & 255, rb = lightRgb & 255;
+        for (int y = h / 5; y < h * 4 / 5; y++) {
+            int c = argb[y * w + x];
+            if (Math.abs(((c >> 16) & 255) - rr) > 14
+                    || Math.abs(((c >> 8) & 255) - rg) > 14
+                    || Math.abs((c & 255) - rb) > 14) return false;
+        }
+        return true;
+    }
+
+    /**
+     * Finds Android Auto's two-card boundaries in a picture (w columns, h rows):
+     * supports both classic Dark Mode (black gutters) and Android Auto 18+ Light Mode (uniform neutral gutters).
+     * Returns null when two cards are not present (single full-width app or Cielo edge-to-edge maps).
      */
     static int[] aaCards(int[] argb, int w, int h) {
+        int[] dark = scanTwoCards(argb, w, h, -1);
+        if (dark != null) return dark;
+        int light = lightCanvasRgb(argb, w, h);
+        return light >= 0 ? scanTwoCards(argb, w, h, light) : null;
+    }
+
+    private static int[] scanTwoCards(int[] argb, int w, int h, int lightRgb) {
         int left = -1, gapStart = -1, gapEnd = -1, right = -1, run = 0;
         for (int x = 0; x <= w; x++) {
-            boolean black = x < w;
-            for (int y = h / 5; black && y < h * 4 / 5; y++) {
-                int c = argb[y * w + x];
-                black = (c >> 16 & 255) <= 20 && (c >> 8 & 255) <= 20 && (c & 255) <= 20;
-            }
-            if (black) { run++; continue; }
+            boolean gutter = x < w && isGutterColumn(argb, w, h, x, lightRgb);
+            if (gutter) { run++; continue; }
             if (run > 0 && x >= 60 && x <= 260) left = x;
             if (run >= 4 && run <= 40 && x > w / 4 && x < w * 4 / 5) {
                 if (gapEnd >= 0) return null; // two gaps: not the layout we know
@@ -106,24 +165,41 @@ final class CockpitLogic {
     }
 
     /**
-     * Left edge of a single full-width Android Auto app when the two-card dashboard is not showing.
-     * Returns the card's left column (60..260) if the side rail and one app fill the screen, or -1 otherwise.
+     * Left edge of a single full-width Coolwalk app when the two-card dashboard is not showing (Dark or Light Mode).
+     * Requires a Coolwalk outer right margin (at least 6px of canvas gutter) so Cielo edge-to-edge maps are never
+     * mistaken for a Coolwalk single-app screen. Returns -1 for blank screens, 2-card dashboards, or Cielo edge-to-edge.
      */
     static int aaSingleCardLeft(int[] argb, int w, int h) {
         if (aaCards(argb, w, h) != null) return -1;
+        int light = lightCanvasRgb(argb, w, h);
         int left = -1, right = -1, lit = 0, run = 0;
         for (int x = 0; x <= w; x++) {
-            boolean black = x < w;
-            for (int y = h / 5; black && y < h * 4 / 5; y++) {
-                int c = argb[y * w + x];
-                black = (c >> 16 & 255) <= 20 && (c >> 8 & 255) <= 20 && (c & 255) <= 20;
-            }
-            if (black) { run++; continue; }
+            boolean gutter = x < w && isGutterColumn(argb, w, h, x, light);
+            if (gutter) { run++; continue; }
             if (run > 0 && x >= 60 && x <= 260) left = x;
             if (x < w) { right = x + 1; lit++; }
             run = 0;
         }
-        return (left > 0 && right >= w * 9 / 10 && lit >= w / 2) ? left : -1;
+        boolean hasRightMargin = right > 0 && right <= w - 6;
+        return (left > 0 && hasRightMargin && right >= w * 9 / 10 && lit >= w / 2) ? left : -1;
+    }
+
+    /**
+     * True when Android Auto is rendering the 18.3+ "Cielo" edge-to-edge layout (Dark or Light Mode):
+     * no two-card gutter separator, and active content extends all the way to the right screen edge (within 5px)
+     * across at least half the width (so blank/loading frames return false).
+     */
+    static boolean isCieloEdgeToEdge(int[] argb, int w, int h) {
+        if (aaCards(argb, w, h) != null) return false;
+        if (lightCanvasRgb(argb, w, h) >= 0) return false; // uniform light Coolwalk outer canvas, not edge-to-edge
+        int right = -1, lit = 0;
+        for (int x = 0; x < w; x++) {
+            if (!isDarkColumn(argb, w, h, x)) {
+                right = x + 1;
+                lit++;
+            }
+        }
+        return right > w - 6 && lit >= w / 2;
     }
 
     /** Where the video goes: {x, width} over the large or the small card. The width is a multiple of 16, as it is sent to the phone. */

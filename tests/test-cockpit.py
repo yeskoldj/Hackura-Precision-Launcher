@@ -84,12 +84,35 @@ public class CheckCockpit {
         int[] shot=new int[1920*72];
         for(int y=0;y<72;y++) for(int x=0;x<1920;x++) shot[y*1920+x]= x<30||x>=80&&x<120||x>=1300&&x<1312||x>=1900 ? 0xFF050505 : 0xFF808080;
         expect(java.util.Arrays.equals(CockpitLogic.aaCards(shot,1920,72),new int[]{120,1300,1312,1900}));
-        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==-1);
+        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==-1 && !CockpitLogic.isCieloEdgeToEdge(shot,1920,72));
         for(int y=0;y<72;y++) for(int x=1300;x<1312;x++) shot[y*1920+x]=0xFF808080;
         expect(CockpitLogic.aaCards(shot,1920,72)==null);
-        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==120);
+        expect(CockpitLogic.aaSingleCardLeft(shot,1920,72)==120 && !CockpitLogic.isCieloEdgeToEdge(shot,1920,72));
+        // AA 18+ Light Mode: two cards and single full-width card on a uniform light neutral canvas (#F2F3F5)
+        int[] light=new int[1920*72];
+        for(int y=0;y<72;y++) for(int x=0;x<1920;x++) light[y*1920+x]= x<30||x>=80&&x<120||x>=1300&&x<1312||x>=1900 ? 0xFFF2F3F5 : 0xFF285870;
+        expect(java.util.Arrays.equals(CockpitLogic.aaCards(light,1920,72),new int[]{120,1300,1312,1900}));
+        expect(CockpitLogic.aaSingleCardLeft(light,1920,72)==-1 && !CockpitLogic.isCieloEdgeToEdge(light,1920,72));
+        for(int y=0;y<72;y++) for(int x=1300;x<1312;x++) light[y*1920+x]=0xFF285870;
+        expect(CockpitLogic.aaCards(light,1920,72)==null);
+        expect(CockpitLogic.aaSingleCardLeft(light,1920,72)==120 && !CockpitLogic.isCieloEdgeToEdge(light,1920,72));
+        // AA 18.3+ "Cielo" edge-to-edge maps (Dark & Light): map reaches x=1919, no auto-dashboard tap, leaves 96dp floating rail free
+        int[] cieloDark=new int[1920*72];
+        for(int y=0;y<72;y++) for(int x=0;x<1920;x++) cieloDark[y*1920+x]= (x>=12&&x<126&&y>=8&&y<64) ? 0xFF101216 : (y%9==0 ? 0xFF2D4F63 : 0xFF1E3240);
+        expect(CockpitLogic.aaCards(cieloDark,1920,72)==null);
+        expect(CockpitLogic.aaSingleCardLeft(cieloDark,1920,72)==-1);
+        expect(CockpitLogic.isCieloEdgeToEdge(cieloDark,1920,72));
+        int[] cieloLight=new int[1920*72];
+        for(int y=0;y<72;y++) for(int x=0;x<1920;x++) cieloLight[y*1920+x]= (x>=12&&x<126&&y>=8&&y<64) ? 0xFFF7F8FA : (y%7==0 ? 0xFF9AC5A8 : 0xFFE8E4D8);
+        expect(CockpitLogic.aaCards(cieloLight,1920,72)==null);
+        expect(CockpitLogic.aaSingleCardLeft(cieloLight,1920,72)==-1);
+        expect(CockpitLogic.isCieloEdgeToEdge(cieloLight,1920,72));
+        int[] cieloBig=CockpitLogic.splitVideo(CockpitLogic.AA_CIELO_CARDS,false), cieloSmall=CockpitLogic.splitVideo(CockpitLogic.AA_CIELO_CARDS,true);
+        expect(cieloBig[0]>=138 && cieloBig[1]%16==0 && cieloSmall[0]>=1300 && cieloSmall[0]+cieloSmall[1]<=1920 && cieloSmall[1]%16==0);
+        // Blank/black screen: neither cards, nor single app, nor Cielo
         expect(CockpitLogic.aaCards(new int[1920*72],1920,72)==null);
         expect(CockpitLogic.aaSingleCardLeft(new int[1920*72],1920,72)==-1);
+        expect(!CockpitLogic.isCieloEdgeToEdge(new int[1920*72],1920,72));
         // KEYCODE_HOME (3) is registered for auto-dashboard, never hijacked from hardware keys
         expect(InputEvents.key(3) && !InputEvents.dispatchKey(3,0,new InputEvents.KeyConsumer(){public void send(int c,boolean d){throw new AssertionError();}}));
         expect(!CockpitLogic.carMoving(2f) && CockpitLogic.carMoving(2.2f) && CockpitLogic.carMoving(2.3f));
