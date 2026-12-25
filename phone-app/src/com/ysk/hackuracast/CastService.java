@@ -104,6 +104,7 @@ public final class CastService extends Service {
     public static final int CTRL_CAR_VERSION = 0x1f; // + 1 byte: 0x80 | mirror version
     private static final int TYPE_WELCOME = 10;
     private static final int TYPE_SPLIT = 11;
+    private static final int TYPE_MEDIA_META = 12;
     public static final int CTRL_SPLIT = 0x20; // + 1 byte: bit 0 on, the rest the width / 16 on a 720 row screen (0x81: 1280, vehicle mirror24)
     public static final int CTRL_COVER = 0x21; // legacy (+ 1 byte), ignored so video always stays visible
     /** The vehicle shows its map beside the video. */
@@ -593,6 +594,12 @@ public final class CastService extends Service {
                                         new Thread(new Runnable() { @Override public void run() {
                                             try { sendPacket(TYPE_SPLIT, null); } catch (IOException ignored) { }
                                         } }, "HackuraCast-Split").start();
+                                    }
+                                    @Override public void onMediaMeta(final String json) {
+                                        if (json == null || json.isEmpty()) return;
+                                        new Thread(new Runnable() { @Override public void run() {
+                                            try { sendPacket(TYPE_MEDIA_META, json.getBytes("UTF-8")); } catch (IOException ignored) { }
+                                        } }, "HackuraCast-Media").start();
                                     }
                                     @Override public void onVoiceRequest() {
                                         startVoiceOnMainThread();

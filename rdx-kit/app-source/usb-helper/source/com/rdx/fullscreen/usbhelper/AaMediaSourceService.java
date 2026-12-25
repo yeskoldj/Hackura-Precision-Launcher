@@ -33,6 +33,16 @@ public final class AaMediaSourceService extends MediaBrowserService {
     /** Last phone-reported state (MediaPlaybackStatus wire value), -1 = none this session. */
     private int phoneState = -1;
     private long positionMs = PlaybackState.PLAYBACK_POSITION_UNKNOWN;
+    private String aaSong = "", aaAlbum = "", aaArtist = "";
+    private Bitmap aaArt = null;
+    private int aaDuration = 0;
+
+    /** Car Browser media metadata (YouTube, Spotify, Plex, etc.) forwarded to the OEM MID/HUD. */
+    private static volatile boolean carActive = false;
+    private static volatile String carSong = "", carAlbum = "", carArtist = "", carSource = "Hackura";
+    private static volatile int carState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+    private static volatile int carDuration = 0;
+    private static volatile long carPositionMs = PlaybackState.PLAYBACK_POSITION_UNKNOWN;
 
     /** Called by AaSessionService when AA starts or stops: state and activity follow the session. */
     static void sessionChanged() {
@@ -40,12 +50,16 @@ public final class AaMediaSourceService extends MediaBrowserService {
         if (s == null) return;
         s.main.post(new Runnable() { public void run() {
             if (s.session == null) return;
-            if (!AaSessionService.isRunning()) { s.phoneState = -1; s.positionMs = PlaybackState.PLAYBACK_POSITION_UNKNOWN; s.setBaseMetadata(); }
-            s.updateState();
+            if (!AaSessionService.isRunning()) {
+                s.phoneState = -1;
+                s.positionMs = PlaybackState.PLAYBACK_POSITION_UNKNOWN;
+                s.aaSong = ""; s.aaAlbum = ""; s.aaArtist = ""; s.aaArt = null; s.aaDuration = 0;
+                if (!carActive) s.setBaseMetadata();
+            }
+            s.refreshSession();
             boolean live = enabledLive();
-            s.session.setActive(live);
-            Log.i(TAG, "MEDIASRC_SESSION_CHANGED live=" + live + " switch=" + AaSessionService.flags().mediaSource);
-            if (!AaSessionService.isRunning()) s.stopSelf(); // T80: started for the AA session only; Honda's bind keeps it otherwise
+            Log.i(TAG, "MEDIASRC_SESSION_CHANGED live=" + live + " carActive=" + carActive + " switch=" + AaSessionService.flags().mediaSource);
+            if (!AaSessionService.isRunning() && !carActive) s.stopSelf(); // T80: started for the session only; Honda's bind keeps it otherwise
         }});
     }
 
@@ -54,10 +68,15 @@ public final class AaMediaSourceService extends MediaBrowserService {
         final AaMediaSourceService s = instance;
         if (s == null) return;
         s.main.post(new Runnable() { public void run() {
-            if (s.session == null || !enabledLive()) return;
+            if (s.session == null) return;
             s.phoneState = state;
             s.positionMs = playbackSeconds >= 0 ? playbackSeconds * 1000L : PlaybackState.PLAYBACK_POSITION_UNKNOWN;
-            s.updateState();
+            if (carActive && state == com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING
+                    && carState != com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING) {
+                carActive = false;
+            }
+            if (!enabledLive()) return;
+            s.refreshSession();
         }});
     }
 
@@ -81,19 +100,99 @@ public final class AaMediaSourceService extends MediaBrowserService {
         }
         final Bitmap bitmap = decoded;
         s.main.post(new Runnable() { public void run() {
-            if (s.session == null || !enabledLive()) return;
-            MediaMetadata.Builder b = new MediaMetadata.Builder()
-                .putString(HONDA_SOURCE_NAME, "Hackura")
-                .putString(MediaMetadata.METADATA_KEY_TITLE, song == null ? "" : song)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, artist == null ? "" : artist)
-                .putString(MediaMetadata.METADATA_KEY_ALBUM, album == null ? "" : album)
-                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, song == null ? "" : song)
-                .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, artist == null ? "" : artist);
-            if (durationSeconds > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, durationSeconds * 1000L);
-            if (bitmap != null) b.putBitmap(MediaMetadata.METADATA_KEY_ART, bitmap).putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bitmap);
-            s.session.setMetadata(b.build());
-            Log.i(TAG, "MEDIASRC_METADATA titleLen=" + (song == null ? 0 : song.length()) + " art=" + (bitmap != null) + " durationS=" + durationSeconds);
+            if (s.session == null) return;
+            s.aaSong = song == null ? "" : song;
+            s.aaAlbum = album == null ? "" : album;
+            s.aaArtist = artist == null ? "" : artist;
+            s.aaArt = bitmap;
+            s.aaDuration = durationSeconds;
+            if (!enabledLive() || carActive) return;
+            s.applyAaMetadata();
+            Log.i(TAG, "MEDIASRC_METADATA titleLen=" + s.aaSong.length() + " art=" + (bitmap != null) + " durationS=" + durationSeconds);
         }});
+    }
+
+    /** Car Browser media metadata (YouTube, Spotify, Plex, etc.): publishes to Honda's MediaSession (MID + HUD). */
+    static void carMedia(final android.content.Context ctx, final String song, final String album, final String artist,
+            final String source, final int state, final int durationSeconds, final int positionSeconds) {
+        if (ctx == null || !AppSettings.feature(ctx, AppSettings.MEDIA_SOURCE)) return;
+        final String t = song == null ? "" : song.trim();
+        if (t.isEmpty() || state == com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED) {
+            clearCarMedia();
+            return;
+        }
+        carSong = t;
+        carAlbum = album == null ? "" : album.trim();
+        carArtist = artist == null ? "" : artist.trim();
+        carSource = (source == null || source.trim().isEmpty()) ? "Hackura" : source.trim();
+        carState = state;
+        carDuration = Math.max(0, durationSeconds);
+        carPositionMs = positionSeconds >= 0 ? positionSeconds * 1000L : PlaybackState.PLAYBACK_POSITION_UNKNOWN;
+        carActive = true;
+        final AaMediaSourceService s = instance;
+        if (s == null) {
+            try { ctx.startService(new android.content.Intent(ctx, AaMediaSourceService.class)); } catch (RuntimeException ignored) { }
+            return;
+        }
+        s.main.post(new Runnable() { public void run() {
+            if (s.session == null) return;
+            s.refreshSession();
+            Log.i(TAG, "MEDIASRC_CAR_MEDIA source=" + carSource + " titleLen=" + carSong.length() + " state=" + carState);
+        }});
+    }
+
+    /** Clears Car Browser override and restores Android Auto's cached track (if any). */
+    static void clearCarMedia() {
+        if (!carActive) return;
+        carActive = false;
+        carSong = ""; carAlbum = ""; carArtist = ""; carSource = "Hackura";
+        carState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+        carDuration = 0;
+        carPositionMs = PlaybackState.PLAYBACK_POSITION_UNKNOWN;
+        final AaMediaSourceService s = instance;
+        if (s == null) return;
+        s.main.post(new Runnable() { public void run() {
+            if (s.session == null) return;
+            s.refreshSession();
+            if (!AaSessionService.isRunning() && !carActive) s.stopSelf();
+        }});
+    }
+
+    private void applyAaMetadata() {
+        if (session == null) return;
+        if (aaSong.isEmpty()) { setBaseMetadata(); return; }
+        MediaMetadata.Builder b = new MediaMetadata.Builder()
+            .putString(HONDA_SOURCE_NAME, "Hackura")
+            .putString(MediaMetadata.METADATA_KEY_TITLE, aaSong)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, aaArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, aaAlbum)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, aaSong)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, aaArtist);
+        if (aaDuration > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, aaDuration * 1000L);
+        if (aaArt != null) b.putBitmap(MediaMetadata.METADATA_KEY_ART, aaArt).putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, aaArt);
+        session.setMetadata(b.build());
+    }
+
+    private void applyCarMetadata() {
+        if (session == null) return;
+        MediaMetadata.Builder b = new MediaMetadata.Builder()
+            .putString(HONDA_SOURCE_NAME, carSource)
+            .putString(MediaMetadata.METADATA_KEY_TITLE, carSong)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, carArtist)
+            .putString(MediaMetadata.METADATA_KEY_ALBUM, carAlbum)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, carSong)
+            .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, carArtist);
+        if (carDuration > 0) b.putLong(MediaMetadata.METADATA_KEY_DURATION, carDuration * 1000L);
+        session.setMetadata(b.build());
+    }
+
+    private void refreshSession() {
+        if (session == null) return;
+        if (carActive) applyCarMetadata();
+        else if (AaSessionService.isRunning()) applyAaMetadata();
+        else setBaseMetadata();
+        updateState();
+        session.setActive(enabledLive());
     }
 
     @Override
@@ -120,9 +219,7 @@ public final class AaMediaSourceService extends MediaBrowserService {
                 new android.content.Intent(this, HelperActivity.class).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
                 android.app.PendingIntent.FLAG_UPDATE_CURRENT));
         } catch (RuntimeException e) { Log.w(TAG, "MEDIASRC_SESSION_ACTIVITY_FAILED " + e.getClass().getSimpleName()); }
-        setBaseMetadata();
-        updateState();
-        session.setActive(enabledLive());
+        refreshSession();
         instance = this;
         setSessionToken(session.getSessionToken());
         Log.i(TAG, "MEDIASRC_CREATED saved=" + AppSettings.feature(this, AppSettings.MEDIA_SOURCE));
@@ -130,11 +227,12 @@ public final class AaMediaSourceService extends MediaBrowserService {
         PersistentBootService.startOnce(this, "media-source-bind");
     }
 
-    /** T80: started by AaSessionService when AA starts, so the session outlives Honda's short binds. */
+    /** T80: started by AaSessionService when AA starts, or by Car Browser media, so the session outlives Honda's short binds. */
     @Override
     public int onStartCommand(android.content.Intent intent, int flags, int startId) {
-        Log.i(TAG, "MEDIASRC_STARTED live=" + enabledLive());
-        if (!AaSessionService.isRunning()) stopSelf(startId);
+        refreshSession();
+        Log.i(TAG, "MEDIASRC_STARTED live=" + enabledLive() + " carActive=" + carActive);
+        if (!AaSessionService.isRunning() && !carActive) stopSelf(startId);
         return START_NOT_STICKY;
     }
 
@@ -157,21 +255,23 @@ public final class AaMediaSourceService extends MediaBrowserService {
         }
     }
 
-    /** Active only while AA runs AND the audio source was on at that connection's start. */
-    static boolean enabledLive() { return AaSessionService.isRunning() && AaSessionService.flags().mediaSource; }
+    /** Active while AA runs with the audio source on, or while a Car Browser app is actively playing/paused. */
+    static boolean enabledLive() { return (AaSessionService.isRunning() && AaSessionService.flags().mediaSource) || carActive; }
 
-    /** While live: the phone's reported state (T72), else PLAYING. STOPPED otherwise. */
+    /** While live: Car Browser state if active, else the phone's AA state (T72), else PLAYING. STOPPED otherwise. */
     private void updateState() {
         if (session == null) return;
         boolean live = enabledLive();
+        int srcState = carActive ? carState : phoneState;
+        long pos = carActive ? carPositionMs : positionMs;
         int state = !live ? PlaybackState.STATE_STOPPED
-            : phoneState == com.google.android.projection.protocol.MediaPlaybackStatus.PAUSED ? PlaybackState.STATE_PAUSED
-            : phoneState == com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED ? PlaybackState.STATE_STOPPED
+            : srcState == com.google.android.projection.protocol.MediaPlaybackStatus.PAUSED ? PlaybackState.STATE_PAUSED
+            : srcState == com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED ? PlaybackState.STATE_STOPPED
             : PlaybackState.STATE_PLAYING;
         session.setPlaybackState(new PlaybackState.Builder()
             .setActions(PlaybackState.ACTION_SKIP_TO_NEXT | PlaybackState.ACTION_SKIP_TO_PREVIOUS
                 | PlaybackState.ACTION_PLAY | PlaybackState.ACTION_PAUSE | PlaybackState.ACTION_PLAY_PAUSE)
-            .setState(state, live ? positionMs : PlaybackState.PLAYBACK_POSITION_UNKNOWN, state == PlaybackState.STATE_PLAYING ? 1f : 0f)
+            .setState(state, live ? pos : PlaybackState.PLAYBACK_POSITION_UNKNOWN, state == PlaybackState.STATE_PLAYING ? 1f : 0f)
             .build());
     }
 
@@ -185,6 +285,10 @@ public final class AaMediaSourceService extends MediaBrowserService {
     private void forward(int key, String what) {
         updateState();
         if (!enabledLive()) { Log.i(TAG, "MEDIASRC_" + what.toUpperCase() + " ignored: switch off or no AA"); return; }
+        if (carActive && AaOverlayService.sendCarMediaKey(key)) {
+            Log.i(TAG, "MEDIASRC_" + what.toUpperCase() + " forwarded=carBrowser");
+            return;
+        }
         boolean sent = AaSessionService.sendMediaKey(key);
         Log.i(TAG, "MEDIASRC_" + what.toUpperCase() + " forwarded=" + sent);
     }

@@ -10,6 +10,7 @@ rdx-kit/owner-key
 phone-app/hackuracast-signing.*
 
 # Proprietary vehicle-extracted binaries & car-specific data (NEVER commit!)
+rdx-cluster-inspect/
 rdx-kit/work/
 rdx-kit/app-source/libs/
 rdx-kit/app-source/assets/

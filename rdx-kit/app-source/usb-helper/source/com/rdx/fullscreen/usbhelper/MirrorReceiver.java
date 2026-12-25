@@ -80,6 +80,8 @@ public final class MirrorReceiver {
     public static final int TYPE_WELCOME = 10;
     /** Map button in the phone's toolbar: turn the split screen on or off. No payload. */
     public static final int TYPE_SPLIT = 11;
+    /** Car Browser media metadata JSON (title, artist, album, source, state, duration, position) for MID/HUD & launcher. */
+    public static final int TYPE_MEDIA_META = 12;
     /** + 1 byte: 0x80 | 1 when only the first 1280 columns of the picture are visible. */
     public static final int CTRL_SPLIT = 0x20;
 
@@ -96,6 +98,7 @@ public final class MirrorReceiver {
         void onMirrorStop(boolean keepLauncherOpen);
         void onMirrorFormat(int width, int height);
         void onSplitToggle();
+        void onMediaMeta(String json);
     }
 
     public interface SurfaceCallback {
@@ -552,6 +555,10 @@ public final class MirrorReceiver {
                 }
                 if (type == TYPE_SPLIT) {
                     if (hostStreaming) host.onSplitToggle();
+                    continue;
+                }
+                if (type == TYPE_MEDIA_META && payload != null) {
+                    host.onMediaMeta(new String(payload, "UTF-8"));
                     continue;
                 }
                 if (type == TYPE_STOP) {

@@ -60,6 +60,7 @@ public final class CarBrowserPresentation extends Presentation {
         void onUrlChanged(String url);
         void onVoiceRequest();
         void onSplitRequest();
+        void onMediaMeta(String json);
     }
 
     private final int displayW;
@@ -143,6 +144,115 @@ public final class CarBrowserPresentation extends Presentation {
             uiHandler.postDelayed(this, 700L);
         }
     };
+    private static final String MEDIA_META_JS =
+        "(function(){try{"
+        + "var ms=navigator.mediaSession&&navigator.mediaSession.metadata;"
+        + "var t=(ms&&ms.title)?String(ms.title):'';"
+        + "var a=(ms&&ms.artist)?String(ms.artist):'';"
+        + "var al=(ms&&ms.album)?String(ms.album):'';"
+        + "var m=null,list=document.querySelectorAll('video,audio');"
+        + "for(var i=0;i<list.length;i++){"
+        + "if(!list[i].paused&&!list[i].ended){m=list[i];break;}"
+        + "if(!m&&!isNaN(list[i].duration)&&list[i].duration>0)m=list[i];"
+        + "}"
+        + "var playing=!!(m&&!m.paused&&!m.ended);"
+        + "var dur=(m&&isFinite(m.duration)&&m.duration>0)?Math.floor(m.duration):0;"
+        + "var pos=(m&&isFinite(m.currentTime)&&m.currentTime>=0)?Math.floor(m.currentTime):0;"
+        + "if(!t&&(playing||m)){"
+        + "t=(document.title||'').replace(/\\s*[\\-\\|\\u2013\\u2014]\\s*(YouTube Music|YouTube|Spotify|Netflix|Plex|Crunchyroll|Twitch|SoundCloud|Tubi|Prime Video).*$/i,'').trim();"
+        + "}"
+        + "var st=playing?1:(m&&t?2:0);"
+        + "return JSON.stringify({t:t.slice(0,120),a:a.slice(0,80),al:al.slice(0,80),s:st,d:dur,p:pos});"
+        + "}catch(e){return '';}})()";
+    private String lastMediaSig = "";
+    private long lastMediaSentMs = 0L;
+    private boolean mediaBgMode = false;
+
+    private static String appSourceName(String url) {
+        if (url == null) return "Hackura";
+        String u = url.toLowerCase(java.util.Locale.US);
+        if (u.contains("music.youtube.com")) return "YT Music";
+        if (u.contains("youtube.com") || u.contains("youtu.be")) return "YouTube";
+        if (u.contains("spotify.com")) return "Spotify";
+        if (u.contains("netflix.com")) return "Netflix";
+        if (u.contains("plex.tv") || u.contains("plex.")) return "Plex";
+        if (u.contains("crunchyroll.com")) return "Crunchyroll";
+        if (u.contains("twitch.tv")) return "Twitch";
+        if (u.contains("soundcloud.com")) return "SoundCloud";
+        if (u.contains("primevideo.com")) return "Prime Video";
+        if (u.contains("tubitv.com")) return "Tubi";
+        return "Hackura";
+    }
+
+    private void emitMediaStopped() {
+        if (lastMediaSig.isEmpty() || "0".equals(lastMediaSig)) return;
+        lastMediaSig = "0";
+        lastMediaSentMs = SystemClock.uptimeMillis();
+        if (callbacks != null) callbacks.onMediaMeta("{\"state\":0}");
+    }
+
+    private final Runnable pollMediaMeta = new Runnable() {
+        @Override public void run() {
+            final WebView wv = webView;
+            long delay = mediaBgMode ? 3000L : 2000L;
+            if (wv == null) {
+                emitMediaStopped();
+                return;
+            }
+            if (!mediaBgMode && appsHomePanel != null && appsHomePanel.getVisibility() == View.VISIBLE) {
+                emitMediaStopped();
+                uiHandler.postDelayed(this, delay);
+                return;
+            }
+            final String curUrl = wv.getUrl();
+            if (curUrl != null && (curUrl.startsWith("http://") || curUrl.startsWith("https://"))) {
+                try {
+                    wv.evaluateJavascript(MEDIA_META_JS, new android.webkit.ValueCallback<String>() {
+                        @Override public void onReceiveValue(String val) {
+                            if (val == null || val.length() < 4 || "null".equals(val)) return;
+                            try {
+                                Object decoded = new org.json.JSONTokener(val).nextValue();
+                                if (!(decoded instanceof String)) return;
+                                String raw = (String) decoded;
+                                if (raw.isEmpty()) return;
+                                org.json.JSONObject js = new org.json.JSONObject(raw);
+                                int st = js.optInt("s", 0);
+                                String title = js.optString("t", "").trim();
+                                String artist = js.optString("a", "").trim();
+                                String album = js.optString("al", "").trim();
+                                int dur = js.optInt("d", 0);
+                                int pos = js.optInt("p", 0);
+                                if (st == 0 || title.isEmpty()) {
+                                    emitMediaStopped();
+                                    return;
+                                }
+                                String src = appSourceName(curUrl);
+                                if (artist.isEmpty()) artist = src;
+                                String sig = st + "|" + src + "|" + title + "|" + artist + "|" + album + "|" + dur;
+                                long now = SystemClock.uptimeMillis();
+                                if (sig.equals(lastMediaSig) && (st != 1 || now - lastMediaSentMs < 15000L)) return;
+                                lastMediaSig = sig;
+                                lastMediaSentMs = now;
+                                org.json.JSONObject out = new org.json.JSONObject();
+                                out.put("title", title);
+                                out.put("artist", artist);
+                                out.put("album", album);
+                                out.put("source", src);
+                                out.put("state", st);
+                                out.put("duration", dur);
+                                out.put("position", pos);
+                                if (callbacks != null) callbacks.onMediaMeta(out.toString());
+                            } catch (Exception ignored) { }
+                        }
+                    });
+                } catch (Exception ignored) { }
+            } else {
+                emitMediaStopped();
+            }
+            uiHandler.postDelayed(this, delay);
+        }
+    };
+
     private long touchDownTime = 0L;
 
     public CarBrowserPresentation(Context outerContext, Display display, int width, int height,
@@ -334,6 +444,8 @@ public final class CarBrowserPresentation extends Presentation {
         pulseSurfaceFrames();
         uiHandler.postDelayed(pollVideoState, 5000L);
         uiHandler.post(watchPlaying);
+        mediaBgMode = false;
+        uiHandler.postDelayed(pollMediaMeta, 1500L);
         Log.i(TAG, "CarBrowserPresentation shown " + displayW + "x" + displayH + " url=" + initialUrl);
     }
 
@@ -1251,12 +1363,22 @@ public final class CarBrowserPresentation extends Presentation {
     public void suspendForStandby(boolean keepAudio) {
         uiHandler.removeCallbacks(watchPlaying);
         uiHandler.removeCallbacks(pollVideoState);
+        uiHandler.removeCallbacks(pollMediaMeta);
         uiHandler.removeCallbacks(autoHideToolbar);
         uiHandler.removeCallbacks(framePulseTick);
         if (webView != null) {
-            if (keepAudio) uiHandler.postDelayed(pollVideoState, 5000L); // keeps saving the position
-            else pauseMediaIn(webView);
+            if (keepAudio) {
+                mediaBgMode = true;
+                uiHandler.postDelayed(pollVideoState, 5000L); // keeps saving the position
+                uiHandler.postDelayed(pollMediaMeta, 2500L); // keeps MID/HUD & launcher Now Playing live
+            } else {
+                mediaBgMode = false;
+                pauseMediaIn(webView);
+                emitMediaStopped();
+            }
             try { CookieManager.getInstance().flush(); } catch (Exception ignored) { }
+        } else {
+            emitMediaStopped();
         }
     }
 
@@ -1283,9 +1405,13 @@ public final class CarBrowserPresentation extends Presentation {
         uiHandler.postDelayed(pollVideoState, 5000L);
         uiHandler.removeCallbacks(watchPlaying);
         uiHandler.post(watchPlaying);
+        mediaBgMode = false;
+        uiHandler.removeCallbacks(pollMediaMeta);
+        uiHandler.postDelayed(pollMediaMeta, 1200L);
     }
 
     public void teardown() {
+        emitMediaStopped();
         uiHandler.removeCallbacksAndMessages(null);
         exitCustomFullscreen();
         try { CookieManager.getInstance().flush(); } catch (Exception ignored) { }

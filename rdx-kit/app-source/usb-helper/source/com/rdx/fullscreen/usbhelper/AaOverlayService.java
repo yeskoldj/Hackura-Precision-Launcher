@@ -1259,6 +1259,9 @@ public final class AaOverlayService extends Service {
     private static volatile String lastMediaSource = "";
     private static volatile Bitmap lastMediaArt = null;
     private static volatile int lastMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+    private volatile boolean carMediaShowing = false;
+    private volatile String carMediaSong = "", carMediaArtist = "", carMediaAlbum = "";
+    private volatile int carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
 
     static void updateMediaState(final int state, final String source) {
         lastMediaState = state;
@@ -1267,6 +1270,15 @@ public final class AaOverlayService extends Service {
         if (inst == null || inst.destroyed) return;
         inst.handler.post(new Runnable() {
             @Override public void run() {
+                if (inst.carMediaShowing) {
+                    if (state == com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING
+                            && inst.carMediaState != com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING) {
+                        inst.carMediaShowing = false;
+                        AaMediaSourceService.clearCarMedia();
+                    } else {
+                        return;
+                    }
+                }
                 if (inst.launcherView != null) {
                     inst.launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
                 }
@@ -1303,6 +1315,7 @@ public final class AaOverlayService extends Service {
         if (inst == null || inst.destroyed) return;
         inst.handler.post(new Runnable() {
             @Override public void run() {
+                if (inst.carMediaShowing) return;
                 if (inst.launcherView != null) {
                     inst.launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
                 }
@@ -1321,6 +1334,7 @@ public final class AaOverlayService extends Service {
         if (inst == null || inst.destroyed) return;
         inst.handler.post(new Runnable() {
             @Override public void run() {
+                if (inst.carMediaShowing) return;
                 if (inst.launcherView != null) {
                     inst.launcherView.setNowPlaying("", "", "", null, lastMediaState);
                 }
@@ -1339,6 +1353,15 @@ public final class AaOverlayService extends Service {
         if (s == null || !s.videoOnScreen()) return false;
         s.mirrorReceiver.sendMediaKey(keyCode);
         Log.i(TAG, "VIDEO_KEY code=" + keyCode);
+        return true;
+    }
+
+    /** Sends media key to Car Browser even when its audio is playing in Standby/background. */
+    static boolean sendCarMediaKey(int keyCode) {
+        AaOverlayService s = instance;
+        if (s == null || !s.carMediaShowing || s.mirrorReceiver == null || !s.mirrorReceiver.isPhoneConnected()) return false;
+        s.mirrorReceiver.sendMediaKey(keyCode);
+        Log.i(TAG, "CAR_MEDIA_KEY code=" + keyCode);
         return true;
     }
 
@@ -1431,10 +1454,14 @@ public final class AaOverlayService extends Service {
                 openSettings(AaOverlayService.this);
             }
             @Override public void onMediaKey(int keyCode) {
-                AaSessionService.sendMediaKey(keyCode);
+                if (!sendCarMediaKey(keyCode)) AaSessionService.sendMediaKey(keyCode);
             }
         });
-        lv.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
+        if (carMediaShowing) {
+            lv.setNowPlaying(carMediaSong, carMediaArtist, carMediaAlbum, null, carMediaState);
+        } else {
+            lv.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
+        }
         layer.addView(lv, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -1619,7 +1646,19 @@ public final class AaOverlayService extends Service {
             @Override public void onPhoneConnectionChanged(final boolean connected) {
                 handler.post(new Runnable() {
                     @Override public void run() {
-                        if (!connected) { carAppOpen = false; splitMode = false; }
+                        if (!connected) {
+                            carAppOpen = false;
+                            splitMode = false;
+                            if (carMediaShowing) {
+                                carMediaShowing = false;
+                                carMediaSong = ""; carMediaArtist = ""; carMediaAlbum = "";
+                                carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+                                AaMediaSourceService.clearCarMedia();
+                                if (launcherView != null) {
+                                    launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
+                                }
+                            }
+                        }
                         if (launcherView != null) launcherView.setPhoneConnected(connected);
                     }
                 });
@@ -1667,6 +1706,48 @@ public final class AaOverlayService extends Service {
             }
             @Override public void onSplitToggle() {
                 handler.post(new Runnable() { @Override public void run() { toggleSplit(); } });
+            }
+            @Override public void onMediaMeta(final String json) {
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        try {
+                            org.json.JSONObject obj = new org.json.JSONObject(json);
+                            int st = obj.optInt("state", 0);
+                            String title = obj.optString("title", "").trim();
+                            String artist = obj.optString("artist", "").trim();
+                            String album = obj.optString("album", "").trim();
+                            String source = obj.optString("source", "Hackura").trim();
+                            int duration = obj.optInt("duration", 0);
+                            int position = obj.optInt("position", 0);
+                            if (st == 0 || title.isEmpty()) {
+                                if (carMediaShowing) {
+                                    carMediaShowing = false;
+                                    carMediaSong = ""; carMediaArtist = ""; carMediaAlbum = "";
+                                    carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+                                    AaMediaSourceService.clearCarMedia();
+                                    if (launcherView != null) {
+                                        launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
+                                    }
+                                }
+                                return;
+                            }
+                            int mapped = st == 1
+                                ? com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING
+                                : com.google.android.projection.protocol.MediaPlaybackStatus.PAUSED;
+                            carMediaShowing = true;
+                            carMediaSong = title;
+                            carMediaArtist = artist.isEmpty() ? source : artist;
+                            carMediaAlbum = album;
+                            carMediaState = mapped;
+                            AaMediaSourceService.carMedia(AaOverlayService.this, title, album, carMediaArtist, source, mapped, duration, position);
+                            if (launcherView != null) {
+                                launcherView.setNowPlaying(carMediaSong, carMediaArtist, carMediaAlbum, null, mapped);
+                            }
+                        } catch (Exception e) {
+                            Log.w(TAG, "CAR_MEDIA_PARSE_ERR " + e.getClass().getSimpleName());
+                        }
+                    }
+                });
             }
             @Override public void onMirrorFormat(final int width, final int height) {
                 handler.post(new Runnable() {
