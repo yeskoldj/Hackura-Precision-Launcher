@@ -835,8 +835,15 @@ public final class AaOverlayService extends Service {
     private boolean trackpadMode() { return launcherView != null && launcherView.trackpadMode(); }
     private int padResponse() { return launcherView != null ? launcherView.padResponse() : 1; }
 
+    /** TrackpadPointer already provides click-roll protection; disable AbsoluteTouch steady rewind/double-deadzone while in Trackpad mode. */
+    private void syncAaSteadyMode() {
+        boolean wantSteady = !trackpadMode() && AppSettings.feature(this, AppSettings.STEADY_CURSOR);
+        if (absoluteTouch.isSteady() != wantSteady) absoluteTouch.steady(wantSteady);
+    }
+
     /** Syncs Android Auto's absolute cursor & ring from the shared TrackpadPointer (no extra raw move). */
     private void applyTrackpadToAa(long nowMs) {
+        syncAaSteadyMode();
         int activeW = videoGeometry != null ? videoGeometry.activeWidth : VIDEO_W;
         int activeH = videoGeometry != null ? videoGeometry.activeHeight : VIDEO_H;
         float ax = Math.max(0f, Math.min(activeW - 1, trackpad.x() * activeW / OVERLAY_W));
@@ -857,6 +864,7 @@ public final class AaOverlayService extends Service {
                 return true;
             }
             long now = SystemClock.uptimeMillis();
+            syncAaSteadyMode();
             if (trackpadMode()) {
                 trackpad.bounds(OVERLAY_W, OVERLAY_H);
                 if (action == MotionEvent.ACTION_DOWN) trackpad.pressDown(event.getX(), event.getY());
@@ -869,7 +877,8 @@ public final class AaOverlayService extends Service {
                 if(!absoluteTouch.isSteady() || !absoluteTouch.isPressed() || absoluteTouch.isDragging())
                     moveTouchCursor(event.getX()*OVERLAY_W/TOUCHPAD_X_MAX,event.getY()*OVERLAY_H/TOUCHPAD_Y_MAX);
             }
-            int touch=absoluteTouch.press(action,now);
+            int touch = (action == MotionEvent.ACTION_MOVE && trackpadMode() && !trackpad.isDragging())
+                ? -1 : absoluteTouch.press(action, now);
             if(touch>=0 && touchListener!=null){
                 int activeW=videoGeometry!=null?videoGeometry.activeWidth:VIDEO_W;
                 int activeH=videoGeometry!=null?videoGeometry.activeHeight:VIDEO_H;
@@ -931,6 +940,7 @@ public final class AaOverlayService extends Service {
             boolean wasStrip = scrollStrip.active();
             boolean strip = lifted ? (sideScroll(rawX, rawY, true) || wasStrip) : sideScroll(rawX, rawY, false);
             if (!strip) {
+                syncAaSteadyMode();
                 if (trackpadMode()) {
                     trackpad.bounds(OVERLAY_W, OVERLAY_H);
                     if (lifted) {
@@ -1630,6 +1640,7 @@ public final class AaOverlayService extends Service {
 
     private boolean handleLauncherHover(MotionEvent event) {
         endWelcome("touchpad");
+        if (launcherView == null) return true;
         int a = event.getActionMasked();
         if (a == MotionEvent.ACTION_HOVER_EXIT) {
             if (trackpadMode()) trackpad.lift();
@@ -1663,7 +1674,7 @@ public final class AaOverlayService extends Service {
         int a = event.getActionMasked();
         if (endWelcome("touch")) welcomeTouch = true;
         else if (a == MotionEvent.ACTION_DOWN) welcomeTouch = false;
-        if (welcomeTouch) return true; // this press only ends the animation, it must not open the app underneath
+        if (welcomeTouch || launcherView == null) return true; // this press only ends the animation, it must not open the app underneath
         if (ScrollStrip.isStrip(event.getX())) return true;
         if (trackpadMode()) {
             trackpad.bounds(OVERLAY_W, OVERLAY_H);
@@ -2145,6 +2156,7 @@ public final class AaOverlayService extends Service {
             return true;
         }
         mirrorScrollWheel.reset();
+        if (scrollStrip.active()) scrollStrip.leave();
         if (trackpadMode()) {
             if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
                 trackpad.bounds(OVERLAY_W, OVERLAY_H);
@@ -2183,6 +2195,7 @@ public final class AaOverlayService extends Service {
             }
             return true;
         }
+        if (scrollStrip.active()) scrollStrip.leave();
         boolean aa = onAaSide(event);
         if (a == MotionEvent.ACTION_DOWN) padPressed = true;
         else if (lifted) padPressed = false;

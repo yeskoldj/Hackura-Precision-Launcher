@@ -23,7 +23,7 @@ final class ScrollStrip {
 
     private final Sink sink;
     private boolean inStrip, dragging;
-    private float smoothY, startRawY, anchorX = -1, anchorY = -1, dragY, activeW = 1920, activeH = 720;
+    private float smoothY, startRawY, anchorX = -1, anchorY = -1, grabOriginY = -1, dragY, activeW = 1920, activeH = 720;
 
     ScrollStrip(Sink sink) { this.sink = sink; }
 
@@ -62,7 +62,7 @@ final class ScrollStrip {
             grab(Math.signum(dy), smoothY, false);
             return;
         }
-        float target = ay() + dy * GAIN;
+        float target = grabOriginY + dy * GAIN;
         if ((dy < 0 && target <= EDGE) || (dy > 0 && target >= activeH - EDGE)) {
             // Reached the screen edge: release cleanly, then re-grab from the opposite mid-zone for a full stroke.
             float endY = clamp(target);
@@ -86,7 +86,7 @@ final class ScrollStrip {
         // Leave room for the first step inside the screen.
         if (direction > 0 && y + GRAB_STEP > activeH - EDGE) y = activeH - EDGE - GRAB_STEP;
         if (direction < 0 && y - GRAB_STEP < EDGE) y = EDGE + GRAB_STEP;
-        anchorY = y;
+        grabOriginY = y;
         sink.touch(0, ax(), y);
         dragY = y + direction * GRAB_STEP;
         sink.touch(2, ax(), dragY);

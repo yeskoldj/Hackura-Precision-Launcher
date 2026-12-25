@@ -152,8 +152,8 @@ public final class CarBrowserPresentation extends Presentation {
         + "var al=(ms&&ms.album)?String(ms.album):'';"
         + "var m=null,list=document.querySelectorAll('video,audio');"
         + "for(var i=0;i<list.length;i++){"
-        + "if(!list[i].paused&&!list[i].ended){m=list[i];break;}"
-        + "if(!m&&!isNaN(list[i].duration)&&list[i].duration>0)m=list[i];"
+        + "if(!list[i].paused&&!list[i].ended&&!list[i].muted&&list[i].volume>0){m=list[i];break;}"
+        + "if(!m&&!list[i].muted&&!isNaN(list[i].duration)&&list[i].duration>0)m=list[i];"
         + "}"
         + "var playing=!!(m&&!m.paused&&!m.ended);"
         + "var dur=(m&&isFinite(m.duration)&&m.duration>0)?Math.floor(m.duration):0;"
@@ -942,8 +942,8 @@ public final class CarBrowserPresentation extends Presentation {
         try {
             int w = webView.getWidth() > 0 ? webView.getWidth() : displayW;
             int h = webView.getHeight() > 0 ? webView.getHeight() : displayH;
-            float px = lastTouchPx >= 0f && lastTouchPx < w ? lastTouchPx : w * 0.5f;
-            float py = lastTouchPy >= 0f && lastTouchPy < h ? lastTouchPy : h * 0.5f;
+            float px = lastTouchPx >= 0f ? Math.max(w * 0.15f, Math.min(w * 0.85f, lastTouchPx)) : w * 0.5f;
+            float py = lastTouchPy >= 0f ? Math.max(Math.max(100f, h * 0.20f), Math.min(h * 0.85f, lastTouchPy)) : h * 0.5f;
             long now = SystemClock.uptimeMillis();
             MotionEvent.PointerProperties[] props = new MotionEvent.PointerProperties[] { new MotionEvent.PointerProperties() };
             props[0].id = 0;

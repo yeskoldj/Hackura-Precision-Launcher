@@ -96,6 +96,10 @@ public class CheckCockpit {
         for(int y=0;y<72;y++) for(int x=1300;x<1312;x++) light[y*1920+x]=0xFF285870;
         expect(CockpitLogic.aaCards(light,1920,72)==null);
         expect(CockpitLogic.aaSingleCardLeft(light,1920,72)==120 && !CockpitLogic.isCieloEdgeToEdge(light,1920,72));
+        // AA 18+ Light Mode with differently tinted left rail (#DCE4EE) vs light card canvas (#F2F3F5)
+        int[] lightTintedRail = new int[1920*72];
+        for(int y=0;y<72;y++) for(int x=0;x<1920;x++) lightTintedRail[y*1920+x] = x<80 ? 0xFFDCE4EE : (x<120||x>=1300&&x<1312||x>=1900 ? 0xFFF2F3F5 : 0xFF285870);
+        expect(java.util.Arrays.equals(CockpitLogic.aaCards(lightTintedRail,1920,72),new int[]{120,1300,1312,1900}));
         // AA 18.3+ "Cielo" edge-to-edge maps (Dark & Light): map reaches x=1919, no auto-dashboard tap, leaves 96dp floating rail free
         int[] cieloDark=new int[1920*72];
         for(int y=0;y<72;y++) for(int x=0;x<1920;x++) cieloDark[y*1920+x]= (x>=12&&x<126&&y>=8&&y<64) ? 0xFF101216 : (y%9==0 ? 0xFF2D4F63 : 0xFF1E3240);
@@ -155,6 +159,23 @@ public class CheckCockpit {
         expect(upCount >= 1); // cleanly released and re-grabbed at edge
         ss.leave();
         expect(stripEvents.get(stripEvents.size() - 1).startsWith("1:"));
+
+        // Regression: ScrollStrip re-grab when anchor was in right 1/3 pane (!anchorInPane) must NOT jump to activeH/2 on next sample
+        final java.util.List<Integer> regrabYs = new java.util.ArrayList<Integer>();
+        ScrollStrip ssRight = new ScrollStrip(new ScrollStrip.Sink() {
+            public void touch(int action, float x, float y) { regrabYs.add(action * 10000 + Math.round(y)); }
+        });
+        ssRight.geometry(1920f, 720f);
+        ssRight.anchor(1600f, 360f); // right 1/3 pane (!anchorInPane)
+        ssRight.point(100f);
+        for (int s = 1; s <= 35; s++) ssRight.point(100f + s * 16f);
+        // Verify no single MOVE step after a DOWN/MOVE re-grab jumps more than 80px
+        for (int i = 1; i < regrabYs.size(); i++) {
+            int prevAct = regrabYs.get(i - 1) / 10000, prevY = regrabYs.get(i - 1) % 10000;
+            int curAct = regrabYs.get(i) / 10000, curY = regrabYs.get(i) % 10000;
+            if (prevAct == 2 && curAct == 2) expect(Math.abs(curY - prevY) <= 80);
+        }
+        ssRight.leave();
 
         ScrollStrip.Wheel wheel = new ScrollStrip.Wheel();
         expect(wheel.move(300f) == 0 && wheel.move(308f) == 0); // entry deadzone

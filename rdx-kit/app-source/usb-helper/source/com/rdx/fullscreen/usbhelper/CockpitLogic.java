@@ -100,9 +100,10 @@ final class CockpitLogic {
     }
 
     /**
-     * Detects a uniform neutral Light Mode canvas color (Coolwalk / M3 light background) from the outer frame edges.
-     * Returns packed RGB (>= 0) when both the left (x=0..3) and right (x=w-6..w-1) outer margins share one flat
-     * bright achromatic color; returns -1 for Dark Mode or edge-to-edge Cielo maps.
+     * Detects a uniform neutral Light Mode canvas color (Coolwalk / M3 light background) from the outer right margin.
+     * Returns packed RGB (>= 0) when the right outer margin (x=w-6..w-1) is one flat bright achromatic color AND
+     * a matching light gutter column also appears in the rail/card border zone (x=0..260); returns -1 for Dark Mode
+     * or Cielo edge-to-edge maps.
      */
     private static int lightCanvasRgb(int[] argb, int w, int h) {
         if (w < 64 || h < 10) return -1;
@@ -110,8 +111,8 @@ final class CockpitLogic {
         int rr = (ref >> 16) & 255, rg = (ref >> 8) & 255, rb = ref & 255;
         int hi = Math.max(rr, Math.max(rg, rb)), lo = Math.min(rr, Math.min(rg, rb));
         if (lo < 190 || hi - lo > 20) return -1;
-        int[] sampleXs = {0, 1, 2, w - 6, w - 4, w - 2, w - 1};
-        for (int x : sampleXs) {
+        int[] rightXs = {w - 6, w - 4, w - 2, w - 1};
+        for (int x : rightXs) {
             for (int y = h / 5; y < h * 4 / 5; y++) {
                 int c = argb[y * w + x];
                 if (Math.abs(((c >> 16) & 255) - rr) > 10
@@ -119,7 +120,13 @@ final class CockpitLogic {
                         || Math.abs((c & 255) - rb) > 10) return -1;
             }
         }
-        return (rr << 16) | (rg << 8) | rb;
+        int rgb = (rr << 16) | (rg << 8) | rb;
+        // Require a matching light canvas gutter somewhere in the left rail/margin zone (0..260)
+        // so a rail with a slightly different shade still works, while flat edge-to-edge maps without a rail border don't.
+        for (int x = 0; x <= Math.min(260, w - 1); x += 4) {
+            if (isGutterColumn(argb, w, h, x, rgb)) return rgb;
+        }
+        return -1;
     }
 
     /** True if every pixel in column x (middle 60% vertically) matches the detected canvas color (dark or light). */
