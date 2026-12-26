@@ -746,12 +746,16 @@ public final class CarLauncherView extends FrameLayout {
         brandTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         brandTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f);
         brandTitle.setLetterSpacing(0.18f);
+        brandTitle.setSingleLine(true);
+        brandTitle.setEllipsize(TextUtils.TruncateAt.END);
         brandRow.addView(brandTitle, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         phonePill = new TextView(getContext());
         phonePill.setTypeface(null, Typeface.BOLD);
         phonePill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
         phonePill.setTextColor(0xFFC7CED9);
+        phonePill.setSingleLine(true);
+        phonePill.setEllipsize(TextUtils.TruncateAt.END);
         brandRow.addView(phonePill);
         leftPanel.addView(brandRow);
 
@@ -1156,6 +1160,8 @@ public final class CarLauncherView extends FrameLayout {
         tripStatusView = new TextView(getContext());
         tripStatusView.setTextColor(0xFF94A3B8);
         tripStatusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f);
+        tripStatusView.setSingleLine(true);
+        tripStatusView.setEllipsize(TextUtils.TruncateAt.END);
         ttFoot.addView(tripStatusView);
         LinearLayout.LayoutParams ttfLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -1188,6 +1194,8 @@ public final class CarLauncherView extends FrameLayout {
         statusMainView.setTextColor(Color.WHITE);
         statusMainView.setTypeface(null, Typeface.BOLD);
         statusMainView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f);
+        statusMainView.setSingleLine(true);
+        statusMainView.setEllipsize(TextUtils.TruncateAt.END);
         stTop.addView(statusMainView);
         statusCard.addView(stTop);
 
@@ -1216,8 +1224,10 @@ public final class CarLauncherView extends FrameLayout {
         menuBtn.setTextColor(Color.WHITE);
         menuBtn.setTypeface(null, Typeface.BOLD);
         menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
+        menuBtn.setSingleLine(true);
+        menuBtn.setEllipsize(TextUtils.TruncateAt.END);
         menuBtn.setGravity(Gravity.CENTER);
-        menuBtn.setPadding(18, 16, 18, 16);
+        menuBtn.setPadding(14, 16, 14, 16);
         menuBtn.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) { openMenu(); }
         });
@@ -1230,8 +1240,10 @@ public final class CarLauncherView extends FrameLayout {
         quickThemeBtn.setTextColor(0xFFE2E8F0);
         quickThemeBtn.setTypeface(null, Typeface.BOLD);
         quickThemeBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
+        quickThemeBtn.setSingleLine(true);
+        quickThemeBtn.setEllipsize(TextUtils.TruncateAt.END);
         quickThemeBtn.setGravity(Gravity.CENTER);
-        quickThemeBtn.setPadding(14, 16, 14, 16);
+        quickThemeBtn.setPadding(12, 16, 12, 16);
         quickThemeBtn.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) { cycleTheme(); }
         });
@@ -1353,10 +1365,11 @@ public final class CarLauncherView extends FrameLayout {
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(48, 38, 48, 36);
         card.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
-        final TextView title = newsText("", 32f, Color.WHITE, true);
+        float ns = Math.min(1.15f, menuTextScale());
+        final TextView title = newsText("", 32f * ns, Color.WHITE, true);
         card.addView(title);
-        final TextView body = newsText("", 24f, 0xFFCBD5E1, false);
-        body.setLineSpacing(10f, 1f);
+        final TextView body = newsText("", 24f * ns, 0xFFCBD5E1, false);
+        body.setLineSpacing(ns > 1.05f ? 6f : 10f, 1f);
         body.setPadding(0, 22, 0, 22);
         card.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         LinearLayout buttons = new LinearLayout(getContext());
@@ -1378,7 +1391,7 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private TextView newsButton(LinearLayout row, String label) {
-        TextView b = newsText(label, 22f, Color.WHITE, true);
+        TextView b = newsText(label, 22f * menuTextScale(), Color.WHITE, true);
         b.setGravity(Gravity.CENTER);
         b.setPadding(28, 20, 28, 20);
         b.setBackground(makeRounded(0xFF1F2937, 18f, withAlpha(theme.accent, 0x88), 2));
@@ -1499,6 +1512,9 @@ public final class CarLauncherView extends FrameLayout {
     float pad(float value) { return CockpitLogic.map(value, setting("response", 1)); }
     int padResponse() { return setting("response", 1); }
     boolean trackpadMode() { return setting("pointer_mode", 0) == 1; }
+    int textSizeMode() { return CockpitLogic.normalizeTextSize(setting("text_size", 0)); }
+    float textScale() { return CockpitLogic.textScale(textSizeMode()); }
+    float menuTextScale() { return CockpitLogic.menuTextScale(textSizeMode()); }
     int cursorDelay() { return CockpitLogic.cursorDelay(setting("cursor",1)); }
     float castGain() { return setting("gain",4) / 4f; }
 
@@ -1551,7 +1567,7 @@ public final class CarLauncherView extends FrameLayout {
     private TextView cell(LinearLayout line, String title, int size, int color, float weight, final String action, boolean selected) {
         TextView t = new TextView(getContext());
         t.setText(title);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX,size);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(34f, size * menuTextScale()));
         t.setTextColor(selected ? theme.accent : color);
         t.setGravity(Gravity.CENTER_VERTICAL | (action==null ? Gravity.START : Gravity.CENTER_HORIZONTAL));
         t.setPadding(12,0,12,0);
@@ -1609,18 +1625,19 @@ public final class CarLauncherView extends FrameLayout {
         choice(title,"Close","close",false);
         switch(section) {
         case 0:
-            LinearLayout photoRow=row(panel,54);
+            LinearLayout photoRow=row(panel,46);
             cell(photoRow,"Ambient theme",20,0xFFB9C7DA,3,null,false);
             choice(photoRow,"Receive photo","receive",false);
-            menuThemeRow=row(panel,102);
+            menuThemeRow=row(panel,92);
             buildSwatches();
-            optionsH(panel,62,"Wallpaper","wall",setting("wall",0),"Sport","Aurora","Minimal","File","Phone");
-            optionsH(panel,62,"Brightness","dim",setting("dim",2),"60%","80%","100%");
-            optionsH(panel,62,"Entrance","entrance",entranceMode(),"Instant","Fade","Glide","Zoom","Cascade","Horizon");
-            optionsH(panel,62,"Idle widget","widget",widgetMode(),"Quick","Trip","Status","Clean");
-            cell(row(panel,48),photoNote.length()>0 ? photoNote : setting("wall",0)>=3 ? wallpaperView.photoStatus :
+            optionsH(panel,54,"Wallpaper","wall",setting("wall",0),"Sport","Aurora","Minimal","File","Phone");
+            optionsH(panel,52,"Brightness","dim",setting("dim",2),"60%","80%","100%");
+            optionsH(panel,54,"Text size","text_size",textSizeMode(),"Standard","Large","Extra Large");
+            optionsH(panel,54,"Entrance","entrance",entranceMode(),"Instant","Fade","Glide","Zoom","Cascade","Horizon");
+            optionsH(panel,54,"Idle widget","widget",widgetMode(),"Quick","Trip","Status","Clean");
+            cell(row(panel,42),photoNote.length()>0 ? photoNote : setting("wall",0)>=3 ? wallpaperView.photoStatus :
                 "Receive photo lets Hackura Launcher send a wallpaper from your phone.",17,0xFFB9C7DA,1f,null,false);
-            LinearLayout lastRow=row(panel,58);
+            LinearLayout lastRow=row(panel,54);
             cell(lastRow,startInLauncher ? "Start in Precision Launcher" : "Start in Android Auto",20,Color.WHITE,2.4f,"boot",true);
             cell(lastRow,"Panel side",20,Color.WHITE,1.1f,null,false);
             choice(lastRow,"Left","side:0",panelSide()==0);
@@ -1849,8 +1866,8 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
                 new int[] { ts.bgBase, ts.glowPrimary, ts.accent });
             pg.setCornerRadius(12f);
             pg.setStroke(1, 0x44FFFFFF);
-            LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 44);
-            pvLp.setMargins(0, 0, 0, 7);
+            LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 38);
+            pvLp.setMargins(0, 0, 0, 6);
             preview.setBackground(pg);
             swatchCard.addView(preview, pvLp);
 
@@ -1858,7 +1875,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             lbl.setText(ts.label);
             lbl.setTextColor(active ? Color.WHITE : 0xFFCBD5E1);
             lbl.setTypeface(null, Typeface.BOLD);
-            lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * menuTextScale());
             lbl.setSingleLine(true);
             lbl.setEllipsize(TextUtils.TruncateAt.END);
             swatchCard.addView(lbl);
@@ -2075,8 +2092,57 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
     /** Accent of the theme in use (per driver); the touchpad cursor uses it while pressed. */
     int accentColor() { return theme.accent; }
 
+    /** Applies the chosen Text size (Standard / Large / Extra Large) across the launcher panel & header. */
+    private void applyTextScale() {
+        int mode = textSizeMode();
+        float s = CockpitLogic.textScale(mode);
+        float ms = CockpitLogic.menuTextScale(mode);
+        if (brandTitle != null) brandTitle.setTextSize(TypedValue.COMPLEX_UNIT_PX, 24f * ms);
+        if (phonePill != null) phonePill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * ms);
+        if (greetingView != null) greetingView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (amPmView != null) amPmView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f * ms);
+        if (stackedAmPmView != null) stackedAmPmView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 22f * ms);
+        if (stackedDayView != null) stackedDayView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * s);
+        if (stackedDateView != null) stackedDateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (gtAmPmView != null) gtAmPmView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ms);
+        if (analogMiniTimeView != null) analogMiniTimeView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 36f * ms);
+        if (analogDayView != null) analogDayView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * s);
+        if (analogDateView != null) analogDateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (dateView != null) dateView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * s);
+        if (npKickerView != null) npKickerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (npTitleView != null) npTitleView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f * ms);
+        if (npArtistView != null) npArtistView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 18f * ms);
+        if (npArtView != null && npArtView.getLayoutParams() != null) {
+            int artPx = mode == 2 ? 120 : (mode == 1 ? 136 : 152);
+            ViewGroup.LayoutParams lp = npArtView.getLayoutParams();
+            if (lp.width != artPx || lp.height != artPx) {
+                lp.width = artPx;
+                lp.height = artPx;
+                npArtView.setLayoutParams(lp);
+            }
+        }
+        if (qdDotView != null) qdDotView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f * s);
+        if (qdStatusView != null) qdStatusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 16f * s);
+        if (qdDriverPill != null) qdDriverPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f * ms);
+        if (qdAaBtn != null) qdAaBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * s);
+        if (tripKickerView != null) tripKickerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 11f * s);
+        if (tripTimeView != null) tripTimeView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 30f * ms);
+        if (tripResetBtn != null) tripResetBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f * s);
+        if (tripDotView != null) tripDotView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 10f * s);
+        if (tripStatusView != null) tripStatusView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f * s);
+        if (statusDotView != null) statusDotView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (statusMainView != null) statusMainView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f * s);
+        if (ipInfoView != null) ipInfoView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (menuBtn != null) menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
+        if (quickThemeBtn != null) quickThemeBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
+        if (stageHeaderLabel != null) stageHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (pagePrevBtn != null) pagePrevBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ms);
+        if (pageNextBtn != null) pageNextBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ms);
+    }
+
     private void applyThemeAndApps() {
         applyPanelSide();
+        applyTextScale();
         int cStyle = clockStyle();
         boolean isAnalog = (cStyle == 1 || cStyle == 4 || cStyle == 6);
         boolean isStacked = (cStyle == 3);
@@ -2199,7 +2265,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
     }
 
     private GlassCardView buildAppCard(final AppItem app) {
-        GlassCardView card = new GlassCardView(getContext(), app, theme, setting("icons", 0) == 0);
+        GlassCardView card = new GlassCardView(getContext(), app, theme, setting("icons", 0) == 0, textScale());
         card.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 if (listener == null) return;
@@ -2420,7 +2486,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         private boolean cachedFocus = false;
         private Shader bgShader, specShader;
 
-        GlassCardView(Context ctx, AppItem app, ThemeSpec theme, boolean monoIcons) {
+        GlassCardView(Context ctx, AppItem app, ThemeSpec theme, boolean monoIcons, float textScale) {
             super(ctx);
             this.app = app;
             this.theme = theme;
@@ -2431,17 +2497,18 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             LinearLayout content = new LinearLayout(ctx);
             content.setOrientation(LinearLayout.VERTICAL);
             content.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            content.setPadding(28, 28, 24, 24);
+            content.setPadding(28, 26, 24, 22);
 
+            int iconPx = textScale > 1.3f ? 78 : (textScale > 1.1f ? 86 : 92);
             AppIconView iconView = new AppIconView(ctx, app, monoIcons);
-            content.addView(iconView, new LinearLayout.LayoutParams(92, 92));
+            content.addView(iconView, new LinearLayout.LayoutParams(iconPx, iconPx));
             content.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
 
             TextView title = new TextView(ctx);
             title.setText(app.name);
             title.setTextColor(Color.WHITE);
             title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f);
+            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f * textScale);
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
             content.addView(title);
@@ -2449,7 +2516,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             TextView sub = new TextView(ctx);
             sub.setText(app.subtitle != null && !app.subtitle.isEmpty() ? app.subtitle : "Web App");
             sub.setTextColor(theme.subtitle);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f);
+            sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * textScale);
             sub.setSingleLine(true);
             sub.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(

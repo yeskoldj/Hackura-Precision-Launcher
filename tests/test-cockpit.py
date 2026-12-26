@@ -46,7 +46,7 @@ public class CheckCockpit {
         expect(CockpitLogic.cursorDelay(0)==1800 && CockpitLogic.cursorDelay(2)==6000);
         Set<String> keys = new HashSet<String>();
         for(int i=0;i<3;i++) {
-            for(String key:Arrays.asList("wall","dim","entrance","analog","clock_style","widget","side","icons","hours","date","response","pointer_mode","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
+            for(String key:Arrays.asList("wall","dim","text_size","entrance","analog","clock_style","widget","side","icons","hours","date","response","pointer_mode","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
                 expect(keys.add(CockpitLogic.key(i,key)));
             float previous=-1;
             for(int j=0;j<=1000;j++){
@@ -195,10 +195,13 @@ public class CheckCockpit {
         expect(!CockpitLogic.carMoving(2f) && CockpitLogic.carMoving(2.2f) && CockpitLogic.carMoving(2.3f));
         expect(CockpitLogic.normalizeClockStyle(-1)==0 && CockpitLogic.normalizeClockStyle(0)==0 && CockpitLogic.normalizeClockStyle(6)==6 && CockpitLogic.normalizeClockStyle(7)==0);
         expect(CockpitLogic.normalizeWidgetMode(-1)==0 && CockpitLogic.normalizeWidgetMode(0)==0 && CockpitLogic.normalizeWidgetMode(3)==3 && CockpitLogic.normalizeWidgetMode(9)==0);
+        expect(CockpitLogic.normalizeTextSize(-1)==0 && CockpitLogic.normalizeTextSize(0)==0 && CockpitLogic.normalizeTextSize(2)==2 && CockpitLogic.normalizeTextSize(5)==0);
+        expect(CockpitLogic.textScale(0)==1.0f && CockpitLogic.textScale(1)>1.15f && CockpitLogic.textScale(2)>CockpitLogic.textScale(1));
+        expect(CockpitLogic.menuTextScale(0)==1.0f && CockpitLogic.menuTextScale(1)>1.1f && CockpitLogic.menuTextScale(2)>CockpitLogic.menuTextScale(1) && CockpitLogic.menuTextScale(2)<=CockpitLogic.textScale(2));
         expect(CockpitLogic.formatDriveTime(-5000).equals("00:00") && CockpitLogic.formatDriveTime(65000).equals("01:05") && CockpitLogic.formatDriveTime(3840000).equals("1h 04m"));
         expect(CockpitLogic.pageCount(0)==1 && CockpitLogic.pageCount(8)==1 && CockpitLogic.pageCount(9)==2 && CockpitLogic.pageCount(16)==2 && CockpitLogic.pageCount(17)==3);
         expect(CockpitLogic.clampPage(-1, 2)==0 && CockpitLogic.clampPage(0, 2)==0 && CockpitLogic.clampPage(1, 2)==1 && CockpitLogic.clampPage(5, 2)==1);
-        System.out.println("PASS catalog order, boundaries, 57 profile keys, 3003 pad positions, custom names, 6 entrances, 7 clocks, 4 widgets & paging");
+        System.out.println("PASS catalog order, boundaries, 60 profile keys, 3003 pad positions, custom names, 6 entrances, 7 clocks, 4 widgets, 3 text sizes & paging");
     }
 }
 """

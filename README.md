@@ -14,7 +14,7 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 [![CLI](https://img.shields.io/badge/Installer-Linux%20%26%20Windows%20PowerShell-6366F1?style=flat-square)](#3-installation--linux--windows-powershell-cli)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
 
-[**Download Latest Release**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) · [**Setup Order**](#2-exact-setup-order-choose-your-path) · [**Dongle + Hotspot Guide**](#5-connection-guide-direct-wireless-aa-vs-aftermarket-wireless-aa-dongle-recommended) · [**Troubleshooting**](#10-troubleshooting) · [**Changelog**](CHANGELOG.md) · [**Report a Bug**](https://github.com/yeskoldj/Hackura-Precision-Launcher/issues/new/choose)
+[**Download Latest Release**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) · [**Setup Order**](#2-exact-setup-order-choose-your-path) · [**Connection Guide (Wireless / Dongle / Wired USB)**](#5-connection-guide-wireless-aa-dongle-or-wired-usb--hotspot) · [**Troubleshooting**](#10-troubleshooting) · [**Changelog**](CHANGELOG.md) · [**Report a Bug**](https://github.com/yeskoldj/Hackura-Precision-Launcher/issues/new/choose)
 
 <br>
 
@@ -35,7 +35,7 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 
 ## What It Does
 
-- **Launcher for the car screen:** apps, clock, music and your name, with 5 themes, 7 clocks and your own wallpaper.
+- **Launcher for the car screen:** apps, clock, music and your name, with 5 themes, 7 clocks, adjustable **Text size** (`Standard` / `Large` / `Extra Large`) for far-dash readability, and your own wallpaper.
 - **Video and web apps on the car display:** YouTube, Plex, Spotify, Netflix, Crunchyroll and any website, while the phone stays free.
 - **Hands-free:** the phone connects by itself when the car starts.
 - **Split screen with Android Auto:** watch video in one of Android Auto's two cards while maps and navigation stay visible beside it — works with Coolwalk, Android Auto 18.3+ (Cielo edge-to-edge), Dark & Light Mode, with touchpad control on both sides.
@@ -58,7 +58,7 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 2. [Exact Setup Order (Choose Your Path)](#2-exact-setup-order-choose-your-path)
 3. [Installation — Linux & Windows PowerShell (CLI)](#3-installation--linux--windows-powershell-cli)
 4. [Updating Later (Vehicle & Phone)](#4-updating-later-vehicle--phone)
-5. [Connection Guide: Direct Wireless AA vs. Aftermarket Wireless AA Dongle (Recommended)](#5-connection-guide-direct-wireless-aa-vs-aftermarket-wireless-aa-dongle-recommended)
+5. [Connection Guide: Wireless AA, Dongle, or Wired USB + Hotspot](#5-connection-guide-wireless-aa-dongle-or-wired-usb--hotspot)
 6. [First-Time Setup & App Accounts (Phone Sign-In)](#6-first-time-setup--app-accounts-phone-sign-in)
 7. [Using Precision Launcher, 1-Tap Voice Search & Multi-App Warm Standby](#7-using-precision-launcher-1-tap-voice-search--multi-app-warm-standby)
 8. [Cockpit Customization (Themes, Wallpapers, 7 Clocks, 6 Animations, 4 Widgets)](#8-cockpit-customization-themes-wallpapers-7-clocks-6-animations-4-widgets)
@@ -201,9 +201,12 @@ Most future improvements (web app fixes, new streaming sites, Standby & voice im
 
 ---
 
-## 5. Connection Guide: Direct Wireless AA vs. Aftermarket Wireless AA Dongle (Recommended)
+## 5. Connection Guide: Wireless AA, Dongle, or Wired USB + Hotspot
 
-Hackura Precision Launcher works in **two ways**: directly through the head unit's built-in Wireless Android Auto, or through an external USB Wireless Android Auto adapter/dongle.
+Hackura Precision Launcher works in **three ways**:
+- **Setup A:** Direct Wireless Android Auto built into Hackura (no dongle, no hotspot).
+- **Setup B:** External USB Wireless Android Auto dongle + Phone Mobile Hotspot (with *Wi-Fi Sharing*).
+- **Setup C:** **Wired USB Android Auto + Phone Mobile Hotspot (no dongle, no *Wi-Fi Sharing* needed — works on any Android phone).**
 
 ### Setup A — Direct Wireless Android Auto (No Dongle)
 Use this if you do not have a wireless Android Auto USB dongle.
@@ -253,6 +256,25 @@ Because the wireless dongle creates its own isolated Wi-Fi link with your phone,
    - *(Important: enter the **car's** IP from Cockpit Menu, NOT your phone's IP!)*
    - Tap **Link Car BT** and select your connected dongle (`SmartBox` / `OpenBox`) or `HandsFreeLink` (connected devices appear at the top).
    - Tap **Connect Hands-Free Standby**.
+
+---
+
+### Setup C — Wired USB Android Auto + Phone Hotspot (No Dongle, Any Android Phone)
+You are **not** limited to wireless Android Auto or aftermarket dongles. Setup C works **identically to Setup B — just without the dongle**:
+
+- **USB cable** carries full-screen **Android Auto** and drop-free wired audio (zero wireless audio stutter).
+- **Phone Mobile Hotspot** gives the Acura head unit an IP address over Wi-Fi so **Hackura Launcher** can open the `TCP 5299` tunnel for YouTube, Netflix, Plex, Spotify, Voice Search, and Now Playing.
+- **No *Wi-Fi Sharing* required:** because Android Auto runs over the USB cable, your phone's Wi-Fi is free — so this works on **any Android phone** (Google Pixel, Samsung, OnePlus, Motorola, etc.), even models that do not support *Wi-Fi Sharing*.
+
+#### Quick Steps
+1. On the Acura head unit (**Cockpit Menu → About → Hackura Settings**): set connection mode to **`USB Only`** and turn **`Wireless Android Auto`** **OFF**.
+2. Plug your Android phone directly into the Acura's center-console Android Auto USB port with a good USB data cable.
+3. Turn **Mobile Hotspot ON** on your phone (or automate it with *Modes & Routines* / Tasker whenever `HandsFreeLink` Bluetooth connects) and join the Acura head unit's Wi-Fi to that hotspot once.
+4. On your phone, open **Hackura Launcher → Settings → Find vehicle on Wi-Fi**, tap **Save**, link `HandsFreeLink` under **Link Car BT**, and tap **Connect Hands-Free Standby**.
+
+> **Why Mobile Hotspot instead of pure USB or Bluetooth Tethering?**
+> - Android restricts the wired USB AOAP channel exclusively to Android Auto, so third-party companion apps cannot share that same USB pipe alongside wired AA.
+> - **Bluetooth Tethering (PAN)** can technically pass an IP address on some head units, but Bluetooth bandwidth (~1–2 Mbps) is too slow for smooth 720p H.264 video streaming. Wi-Fi Mobile Hotspot easily sustains full-speed 60 fps streaming with low latency.
 
 ---
 
@@ -313,6 +335,7 @@ Signing in on a car touchpad is tedious, so **Hackura Launcher** includes a buil
 One phone, one driver: the car greets whoever's phone is connected, using the name saved in **Hackura Launcher → Settings**. Cockpit settings are saved in the car:
 
 - **5 Ambient Themes** (`Cockpit Menu → Appearance` or phone app): *Racing Red*, *Midnight Blue*, *Emerald Carbon*, *Amber GT*, *Stealth Mono*.
+- **Adjustable Text Size** (`Cockpit Menu → Appearance → Text size`): choose **`Standard`**, **`Large`**, or **`Extra Large`** to scale app card titles, subtitles, greeting, Now Playing, idle widgets, and Cockpit Menu text for comfortable reading from the driver's seat.
 - **Custom Wallpaper from Phone:**
   1. Ensure **Hackura Launcher** is connected in **Standby** (on the car Launcher, not inside YouTube).
   2. On the car: open **Cockpit Menu → Appearance → Receive photo** (opens a secure 2-minute window).

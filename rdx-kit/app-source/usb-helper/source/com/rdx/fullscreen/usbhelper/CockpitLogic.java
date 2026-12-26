@@ -269,6 +269,23 @@ final class CockpitLogic {
         return (mode < 0 || mode > 3) ? 0 : mode;
     }
 
+    /** 0 = Standard, 1 = Large, 2 = Extra Large (for far-dash readability). */
+    static int normalizeTextSize(int mode) {
+        return (mode < 0 || mode > 2) ? 0 : mode;
+    }
+
+    /** Launcher body, app card, greeting, and widget text scale. */
+    static float textScale(int mode) {
+        int m = normalizeTextSize(mode);
+        return m == 2 ? 1.42f : (m == 1 ? 1.22f : 1.0f);
+    }
+
+    /** Tighter scale for Cockpit Menu rows, dock pills, and multi-column controls so nothing clips. */
+    static float menuTextScale(int mode) {
+        int m = normalizeTextSize(mode);
+        return m == 2 ? 1.28f : (m == 1 ? 1.15f : 1.0f);
+    }
+
     static String formatDriveTime(long elapsedMs) {
         long totalSec = Math.max(0L, elapsedMs / 1000L);
         long hours = totalSec / 3600L;
