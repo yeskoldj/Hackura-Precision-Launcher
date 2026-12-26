@@ -82,17 +82,26 @@ final class HondaNavBridge {
 
     // --- Runtime bridge (reflection; every failure is logged and disables the bridge for this session) ---
 
+    /** Single process-wide serial worker so AaSessionService and CarLauncherView NEVER race on registerNaviApp/unregisterNaviApp. */
+    private static final HandlerThread SHARED_THREAD;
+    private static final Handler SHARED_WORKER;
+    static {
+        SHARED_THREAD = new HandlerThread("RDX-NAV");
+        SHARED_THREAD.start();
+        SHARED_WORKER = new Handler(SHARED_THREAD.getLooper());
+    }
+
     private final Context context;
-    private final HandlerThread thread = new HandlerThread("RDX-NAV");
-    private final Handler worker;
+    private final Handler worker = SHARED_WORKER;
     private Object appManager, focusListener;
-    private boolean registered, registeredBitmaps, dead;
+    private boolean registered, registeredBitmaps, dead, stopped;
     private volatile boolean focused; // written by the listener proxy, read on the worker
     private volatile boolean aaNavActive;
     private long maneuverId = -1;
+    private long lastRecoverAt;
     /** Latest data, also served to the framework through HondaNavProviderService. */
     static volatile Object currentManeuver, currentRouteInfo, currentGuidance;
-    /** Active AA session bridge (if any), so Cluster MID gauge coordinates cleanly with AA navigation. */
+    /** Active session/standalone bridge (always manipulated serially on SHARED_WORKER). */
     private static volatile HondaNavBridge activeBridge;
 
     // Saved Cluster MID Gauge preferences (applied live whenever AA navigation is idle)
@@ -170,8 +179,6 @@ final class HondaNavBridge {
 
     HondaNavBridge(Context c) {
         context = c.getApplicationContext();
-        thread.start();
-        worker = new Handler(thread.getLooper());
     }
 
     private Class<?> cls(String name) throws ClassNotFoundException { return Class.forName(PKG + name, true, context.getClassLoader()); }
@@ -184,15 +191,19 @@ final class HondaNavBridge {
         Log.w(TAG, "NAV_BRIDGE_OFF step=" + step + " " + e.getClass().getSimpleName() + ": " + e.getMessage());
     }
 
-    /** Registers Hackura as a Honda navigation app (once per session). */
+    /** Registers Hackura as a Honda navigation app (once per session), cleanly handing off any prior standalone bridge on the same serial worker. */
     void start() {
-        HondaNavBridge prev = activeBridge;
-        if (prev != null && prev != this) prev.stop();
-        activeBridge = this;
         worker.post(new Runnable() { public void run() {
-            if (dead || registered) return;
-            int gm = wantedGaugeMode;
-            if (gm > 0) {
+            if (dead || stopped) return;
+            HondaNavBridge prev = activeBridge;
+            if (prev != null && prev != HondaNavBridge.this) {
+                boolean wasReg = prev.registered;
+                prev.stopOnWorker(false);
+                if (wasReg) { try { Thread.sleep(200L); } catch (InterruptedException ignored) { } }
+            }
+            activeBridge = HondaNavBridge.this;
+            if (registered) return;
+            if (wantedGaugeMode > 0) {
                 syncGaugeOnWorker();
             } else {
                 registerInternal(false);
@@ -201,26 +212,26 @@ final class HondaNavBridge {
     }
 
     /** Called by CarLauncherView when the user changes Cluster MID style, top info, units, trip, clock format, or theme. */
-    static void configureClusterGauge(Context ctx, int mode, int topMode, boolean kmh, boolean showTrip, boolean full24h, int accent) {
+    static void configureClusterGauge(final Context ctx, int mode, int topMode, boolean kmh, boolean showTrip, boolean full24h, int accent) {
         wantedGaugeMode = CockpitLogic.normalizeClusterMode(mode);
         wantedTopMode = CockpitLogic.normalizeClusterTop(topMode);
         wantedGaugeKmh = kmh;
         wantedShowTrip = showTrip;
         wantedFull24h = full24h;
         wantedGaugeAccent = accent;
-        HondaNavBridge b = activeBridge;
-        if (b == null && wantedGaugeMode > 0 && ctx != null) {
-            b = new HondaNavBridge(ctx);
-            activeBridge = b;
-        }
-        if (b != null) {
-            final HondaNavBridge target = b;
-            target.worker.post(new Runnable() { @Override public void run() {
-                target.syncGaugeOnWorker();
-            }});
-        } else {
-            HondaNavProviderService.liveGaugeMode = 0;
-        }
+        SHARED_WORKER.post(new Runnable() { @Override public void run() {
+            HondaNavBridge b = activeBridge;
+            if (b == null && wantedGaugeMode > 0 && ctx != null) {
+                b = new HondaNavBridge(ctx);
+                activeBridge = b;
+            }
+            if (b != null) {
+                if (wantedGaugeMode > 0) b.dead = false;
+                b.syncGaugeOnWorker();
+            } else {
+                HondaNavProviderService.liveGaugeMode = 0;
+            }
+        }});
     }
 
     private void startGaugeGps() {
@@ -267,7 +278,14 @@ final class HondaNavBridge {
         final Class<?> listenerClass = cls("managers.NavigationAppManager$GuidingFocusListener");
         if (focusListener == null) focusListener = Proxy.newProxyInstance(listenerClass.getClassLoader(), new Class<?>[]{listenerClass},
             new InvocationHandler() { public Object invoke(Object p, Method m, Object[] a) {
-                if ("onGuidingFocusLost".equals(m.getName())) { focused = false; gaugeRunning = false; HondaNavProviderService.liveGaugeMode = 0; Log.i(TAG, "NAV_FOCUS_LOST"); }
+                if ("onGuidingFocusLost".equals(m.getName())) {
+                    focused = false;
+                    gaugeRunning = false;
+                    if (activeBridge == HondaNavBridge.this && !stopped) {
+                        HondaNavProviderService.liveGaugeMode = 0;
+                    }
+                    Log.i(TAG, "NAV_FOCUS_LOST active=" + (activeBridge == HondaNavBridge.this));
+                }
                 else if ("hashCode".equals(m.getName())) return System.identityHashCode(p);
                 else if ("equals".equals(m.getName())) return p == a[0];
                 else if ("toString".equals(m.getName())) return "HackuraGuidingFocus";
@@ -284,7 +302,7 @@ final class HondaNavBridge {
 
     /** Reconciles the live Cluster MID Gauge with user setting + active AA navigation state. Runs on worker. */
     private void syncGaugeOnWorker() {
-        if (dead) return;
+        if (dead || stopped) return;
         int mode = wantedGaugeMode;
         if (mode <= 0 || aaNavActive) {
             boolean wasGauge = gaugeRunning;
@@ -417,7 +435,18 @@ final class HondaNavBridge {
             currentManeuver = m;
             List<Object> list = new ArrayList<Object>();
             list.add(m);
-            appManager.getClass().getMethod("setManeuvers", List.class).invoke(appManager, list);
+            int res = (Integer) appManager.getClass().getMethod("setManeuvers", List.class).invoke(appManager, list);
+            if (res < 0) {
+                Log.w(TAG, "CLUSTER_GAUGE_RECOVER setManeuvers=" + res);
+                if (now - lastRecoverAt > 3000L) {
+                    lastRecoverAt = now;
+                    focused = false;
+                    registered = false;
+                    registeredBitmaps = false;
+                    syncGaugeOnWorker();
+                }
+                return;
+            }
 
             if (showTrip) {
                 Class<?> dc = cls("navigationinfo.Distance");
@@ -564,24 +593,30 @@ final class HondaNavBridge {
         focused = false;
     }
 
-    /** Session over: give guiding focus back, unregister and stop the worker. */
+    private void stopOnWorker(boolean clearActive) {
+        if (stopped) return;
+        stopped = true;
+        boolean wasActive = (activeBridge == this);
+        if (clearActive && wasActive) activeBridge = null;
+        gaugeRunning = false;
+        if (wasActive) HondaNavProviderService.liveGaugeMode = 0;
+        stopGaugeGps();
+        release("session end");
+        if (registered && appManager != null) {
+            try {
+                int r = (Integer) appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME);
+                Log.i(TAG, "NAV_UNREGISTER result=" + r);
+            } catch (Throwable e) { Log.w(TAG, "NAV_UNREGISTER_FAILED " + e.getClass().getSimpleName()); }
+        }
+        registered = false;
+        registeredBitmaps = false;
+        currentManeuver = currentRouteInfo = currentGuidance = null;
+    }
+
+    /** Session over: give guiding focus back and unregister cleanly on the shared serial worker. */
     void stop() {
-        if (activeBridge == this) activeBridge = null;
         worker.post(new Runnable() { public void run() {
-            gaugeRunning = false;
-            HondaNavProviderService.liveGaugeMode = 0;
-            stopGaugeGps();
-            release("session end");
-            if (registered && appManager != null) {
-                try {
-                    int r = (Integer) appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME); // stock unregisters by app name ("Android Auto")
-                    Log.i(TAG, "NAV_UNREGISTER result=" + r);
-                } catch (Throwable e) { Log.w(TAG, "NAV_UNREGISTER_FAILED " + e.getClass().getSimpleName()); }
-            }
-            registered = false;
-            registeredBitmaps = false;
-            currentManeuver = currentRouteInfo = currentGuidance = null;
-            thread.quitSafely();
+            stopOnWorker(true);
         }});
     }
 

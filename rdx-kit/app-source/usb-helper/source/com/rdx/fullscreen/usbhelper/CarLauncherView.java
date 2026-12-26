@@ -1780,7 +1780,7 @@ public final class CarLauncherView extends FrameLayout {
             choice(fmtDate, "Hidden", "date:0", setting("date", 1) == 0);
             choice(fmtDate, "Visible", "date:1", setting("date", 1) == 1);
             optionsH(panel, 58, "Cluster MID", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", "0-60", "Speed+Clk");
-            optionsH(panel, 58, "MID top line", "cluster_top", clusterTopMode(), "Time", "Max Spd", "Altitude", "Drive", "Compass");
+            optionsH(panel, 58, "MID top line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
             LinearLayout spdRow = row(panel, 58);
             cell(spdRow, "Speed units", 20, Color.WHITE, 1.25f, null, false);
             choice(spdRow, "MPH", "speed_kmh:0", setting("speed_kmh", 0) == 0);

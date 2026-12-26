@@ -295,9 +295,20 @@ final class CockpitLogic {
         return (mode < 0 || mode > 4) ? 0 : mode;
     }
 
-    /** 0 = Compass+Time, 1 = Max Speed, 2 = Altitude, 3 = Drive Time, 4 = Compass only. */
+    /** 0 = Auto (rotates Time / Max Spd / Altitude / Drive), 1 = Time, 2 = Max Speed, 3 = Altitude, 4 = Compass only. */
     static int normalizeClusterTop(int mode) {
         return (mode < 0 || mode > 4) ? 0 : mode;
+    }
+
+    /** Resolves Auto mode (0) into a rotating concrete slot (1=Time, 2=Max, 3=Alt, 4=Drive) every 6 seconds. */
+    static int effectiveClusterTop(int topMode, long elapsedMs, boolean hasAlt, int maxSpeed) {
+        int m = normalizeClusterTop(topMode);
+        if (m != 0) return m;
+        int phase = (int) ((Math.max(0L, elapsedMs) / 6000L) % 4L);
+        if (phase == 0) return 1; // Compass + Time
+        if (phase == 1) return maxSpeed > 0 ? 2 : 1; // Max Speed (skip if still 0)
+        if (phase == 2) return hasAlt ? 3 : 5; // Altitude (fallback Drive Time if no alt)
+        return 5; // Drive Time
     }
 
     private static final String[] COMPASS_FULL = {
@@ -320,7 +331,7 @@ final class CockpitLogic {
 
     /**
      * Top OEM MID line (kept <= 14 chars so the RDX CombiMeter never clips the last letter).
-     * Never wastes space on branding; shows actionable driving info (compass, clock, max speed, altitude, drive time, or 0-60).
+     * Never wastes space on branding; shows actionable driving info (Auto-cycling or pinned stat, or 0-60 sprint).
      */
     static String clusterTopLine(int topMode, int gaugeMode, int speedVal, int maxSpeed, boolean kmh,
                                  boolean hasFix, float bearingDegrees, boolean hasAlt, double altitudeMeters,
@@ -332,31 +343,31 @@ final class CockpitLogic {
             if (bestSprintMs > 0L) return "BEST " + formatSprintTime(bestSprintMs);
             return speedVal <= 0 ? (kmh ? "READY 0-100" : "READY 0-60") : "STOP TO ARM";
         }
-        int tm = normalizeClusterTop(topMode);
+        int slot = effectiveClusterTop(topMode, driveElapsedMs, hasAlt, maxSpeed);
         String dir = speedVal <= 0 ? "PARKED" : compassHeading(bearingDegrees);
         String clock = shortTime == null ? "" : shortTime.trim();
-        if (tm == 0) { // Compass + Time
+        if (slot == 1) { // Compass + Time
             if (speedVal <= 0) return clock.isEmpty() ? "PARKED" : ("PARKED " + clock);
             if (clock.isEmpty()) return compassFull(bearingDegrees);
             return ("--".equals(dir) ? clock : (dir + " \u00B7 " + clock));
         }
-        if (tm == 1) { // Max Speed
+        if (slot == 2) { // Max Speed
             if (speedVal <= 0) return maxSpeed > 0 ? ("MAX " + maxSpeed + (kmh ? " KM/H" : " MPH")) : "PARKED";
             return ("--".equals(dir) ? "" : (dir + " \u00B7 ")) + "MAX " + maxSpeed;
         }
-        if (tm == 2) { // Altitude
+        if (slot == 3) { // Altitude
             if (!hasAlt) return speedVal <= 0 ? "PARKED" : compassFull(bearingDegrees);
             long alt = kmh ? Math.round(altitudeMeters) : Math.round(altitudeMeters * 3.28084d);
             String altStr = alt + (kmh ? " M" : " FT");
             if (speedVal <= 0) return "ALT " + altStr;
             return ("--".equals(dir) ? "ALT " : (dir + " \u00B7 ")) + altStr;
         }
-        if (tm == 3) { // Drive Time
+        if (slot == 5) { // Drive Time (part of Auto rotation)
             String dt = formatDriveTime(driveElapsedMs);
             if (speedVal <= 0) return "TRIP " + dt;
             return ("--".equals(dir) ? "TRIP " : (dir + " \u00B7 ")) + dt;
         }
-        // tm == 4: Compass only
+        // slot == 4: Compass only
         return speedVal <= 0 ? "PARKED" : compassFull(bearingDegrees);
     }
 
