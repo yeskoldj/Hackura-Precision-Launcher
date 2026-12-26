@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.2** | Update from the app | **Yes: mirror30**, with a computer |
 | **5.6.1** | Update from the app | **Yes: mirror29**, with a computer |
 | **5.6** | Update from the app | **Yes: mirror28**, with a computer |
 | **5.5** | Update from the app | **Yes: mirror27**, with a computer |
@@ -18,6 +19,13 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.2 / Vehicle mirror30] - 2026-12-26
+
+Fixes missing Google Maps / Waze turn-by-turn arrows in the Acura speedometer MID when **Cluster MID** gauges are enabled.
+
+### Fixed
+- **Vehicle:** when `Cluster MID` registered `Hackura` with `setHasManeuverTypeImage(true)`, Honda's navigation framework kept querying `onGetManeuverTypeImage` (`0x0c`) even during Android Auto navigation, causing Google Maps / Waze routes to display the street name (`"Toward ..."`) without a turn arrow. `HondaNavProviderService` now renders crisp high-contrast `120×120` vector turn arrows (straight, left/right, slight/sharp turns, U-turns, ramps, forks, merges, roundabouts with exit angle, and destination pin) directly during active guidance, and `HondaNavBridge` hands off cleanly between live MID gauges and turn-by-turn navigation without unregistering or flickering.
 
 ## [Phone 5.6.1 / Vehicle mirror29] - 2026-12-26
 

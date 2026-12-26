@@ -41,6 +41,11 @@ public final class HondaNavProviderService extends Service {
     static volatile String liveClock = "";
     /** 0 = waiting/stop to arm, 1 = armed at 0, 2 = running sprint, 3 = finished run. */
     static volatile int liveSprintState = 0;
+    /** Active Android Auto turn-by-turn state (used to render crisp 120x120 arrows when 0x0c is requested). */
+    static volatile boolean navActive = false;
+    static volatile int navEvent = HondaNavBridge.STRAIGHT;
+    static volatile int navSide = HondaNavBridge.UNSPECIFIED;
+    static volatile int navTurnNumber = 0;
     static volatile long lastBoundAt;
     static volatile long lastEnabledAt;
 
@@ -220,6 +225,154 @@ public final class HondaNavProviderService extends Service {
         return bmp;
     }
 
+    /** Draws an arrowhead at (tipX, tipY) pointing along angleRad (radians, 0 = right, -PI/2 = up). */
+    private static void drawArrowHead(Canvas c, float tipX, float tipY, float angleRad, float size, Paint fill) {
+        android.graphics.Path head = new android.graphics.Path();
+        float back = size;
+        float wing = size * 0.72f;
+        float cos = (float) Math.cos(angleRad), sin = (float) Math.sin(angleRad);
+        float bx = tipX - cos * back, by = tipY - sin * back;
+        head.moveTo(tipX, tipY);
+        head.lineTo(bx - sin * wing, by + cos * wing);
+        head.lineTo(bx + sin * wing, by - cos * wing);
+        head.close();
+        c.drawPath(head, fill);
+    }
+
+    /**
+     * Renders a crisp, high-contrast OEM-style white turn arrow bitmap (120x120) for Google Maps / Waze
+     * whenever the Acura CombiMeter queries onGetManeuverTypeImage (0x0c) during active AA guidance.
+     */
+    private static Bitmap renderTurnArrowBitmap(int reqW, int reqH, int event, int side, int turnNumber) {
+        int w = Math.max(32, Math.min(512, reqW > 0 ? reqW : 120));
+        int h = Math.max(32, Math.min(512, reqH > 0 ? reqH : 120));
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.TRANSPARENT);
+
+        boolean left = (side == HondaNavBridge.LEFT);
+        boolean right = (side == HondaNavBridge.RIGHT);
+        float s = Math.min(w, h);
+        float cx = w * 0.5f, cy = h * 0.5f;
+        float stroke = Math.max(6f, s * 0.115f);
+        float head = s * 0.23f;
+
+        Paint line = new Paint(Paint.ANTI_ALIAS_FLAG);
+        line.setStyle(Paint.Style.STROKE);
+        line.setStrokeWidth(stroke);
+        line.setStrokeCap(Paint.Cap.ROUND);
+        line.setStrokeJoin(Paint.Join.ROUND);
+        line.setColor(Color.WHITE);
+
+        Paint dim = new Paint(line);
+        dim.setColor(0x55FFFFFF);
+        dim.setStrokeWidth(stroke * 0.75f);
+
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setStyle(Paint.Style.FILL);
+        fill.setColor(Color.WHITE);
+
+        if (event == HondaNavBridge.DESTINATION) {
+            // Bold location pin with red/dark center
+            Paint pin = new Paint(Paint.ANTI_ALIAS_FLAG);
+            pin.setColor(Color.WHITE);
+            c.drawCircle(cx, h * 0.36f, s * 0.24f, pin);
+            android.graphics.Path tip = new android.graphics.Path();
+            tip.moveTo(cx - s * 0.20f, h * 0.44f);
+            tip.lineTo(cx + s * 0.20f, h * 0.44f);
+            tip.lineTo(cx, h * 0.84f);
+            tip.close();
+            c.drawPath(tip, pin);
+            pin.setColor(0xFFFF0033);
+            c.drawCircle(cx, h * 0.36f, s * 0.10f, pin);
+            return bmp;
+        }
+
+        if (event == HondaNavBridge.U_TURN) {
+            float dir = right ? 1f : -1f;
+            float xStart = cx - dir * s * 0.16f;
+            float xEnd = cx + dir * s * 0.16f;
+            float r = s * 0.16f;
+            float topY = h * 0.24f;
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(xStart, h * 0.84f);
+            p.lineTo(xStart, topY + r);
+            p.arcTo(new RectF(cx - r, topY, cx + r, topY + 2f * r), dir > 0 ? 180f : 0f, dir > 0 ? 180f : -180f);
+            p.lineTo(xEnd, h * 0.60f);
+            c.drawPath(p, line);
+            drawArrowHead(c, xEnd, h * 0.74f, (float) (Math.PI / 2.0), head, fill);
+            return bmp;
+        }
+
+        if (event == HondaNavBridge.ROUNDABOUT_ENTER || event == HondaNavBridge.ROUNDABOUT_EXIT
+                || event == HondaNavBridge.ROUNDABOUT_ENTER_AND_EXIT) {
+            float r = s * 0.22f;
+            c.drawCircle(cx, cy, r, dim);
+            c.drawLine(cx, h * 0.88f, cx, cy + r, line);
+            float sweep = (turnNumber >= 1 && turnNumber <= 8)
+                ? (turnNumber * 45f * (left ? 1f : -1f)) : (left ? 180f : -180f);
+            float exitDeg = 90f + sweep;
+            float rad = (float) Math.toRadians(exitDeg);
+            float ex0 = cx + (float) Math.cos(rad) * r;
+            float ey0 = cy + (float) Math.sin(rad) * r;
+            float ex1 = cx + (float) Math.cos(rad) * (s * 0.39f);
+            float ey1 = cy + (float) Math.sin(rad) * (s * 0.39f);
+            c.drawArc(new RectF(cx - r, cy - r, cx + r, cy + r), 90f, sweep, false, line);
+            c.drawLine(ex0, ey0, ex1, ey1, line);
+            drawArrowHead(c, cx + (float) Math.cos(rad) * (s * 0.45f), cy + (float) Math.sin(rad) * (s * 0.45f), rad, head * 0.85f, fill);
+            return bmp;
+        }
+
+        if ((event == HondaNavBridge.TURN || event == HondaNavBridge.SHARP_TURN) && (left || right)) {
+            float dir = right ? 1f : -1f;
+            float sx = cx - dir * s * 0.14f;
+            float bendY = event == HondaNavBridge.SHARP_TURN ? h * 0.36f : h * 0.42f;
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(sx, h * 0.86f);
+            p.lineTo(sx, bendY);
+            if (event == HondaNavBridge.SHARP_TURN) {
+                float tx = cx + dir * s * 0.24f;
+                float ty = h * 0.62f;
+                p.lineTo(tx, ty);
+                c.drawPath(p, line);
+                float ang = (float) Math.atan2(ty - bendY, tx - sx);
+                drawArrowHead(c, tx + (float) Math.cos(ang) * head * 0.45f, ty + (float) Math.sin(ang) * head * 0.45f, ang, head, fill);
+            } else {
+                float tx = cx + dir * s * 0.24f;
+                p.lineTo(tx, bendY);
+                c.drawPath(p, line);
+                drawArrowHead(c, tx + dir * head * 0.45f, bendY, right ? 0f : (float) Math.PI, head, fill);
+            }
+            return bmp;
+        }
+
+        if ((event == HondaNavBridge.SLIGHT_TURN || event == HondaNavBridge.OFF_RAMP
+                || event == HondaNavBridge.ON_RAMP || event == HondaNavBridge.FORK || event == HondaNavBridge.MERGE)
+                && (left || right)) {
+            float dir = right ? 1f : -1f;
+            float sx = cx - dir * s * 0.12f;
+            if (event == HondaNavBridge.OFF_RAMP || event == HondaNavBridge.FORK || event == HondaNavBridge.MERGE) {
+                c.drawLine(sx, h * 0.86f, sx, h * 0.20f, dim);
+            }
+            float bendY = h * 0.56f;
+            float tx = cx + dir * s * 0.22f;
+            float ty = h * 0.26f;
+            android.graphics.Path p = new android.graphics.Path();
+            p.moveTo(sx, h * 0.86f);
+            p.lineTo(sx, bendY);
+            p.lineTo(tx, ty);
+            c.drawPath(p, line);
+            float ang = (float) Math.atan2(ty - bendY, tx - sx);
+            drawArrowHead(c, tx + (float) Math.cos(ang) * head * 0.45f, ty + (float) Math.sin(ang) * head * 0.45f, ang, head, fill);
+            return bmp;
+        }
+
+        // Default: crisp straight-ahead arrow (STRAIGHT / DEPART / NAME_CHANGE / unspecified)
+        c.drawLine(cx, h * 0.86f, cx, h * 0.28f, line);
+        drawArrowHead(c, cx, h * 0.14f, (float) (-Math.PI / 2.0), head, fill);
+        return bmp;
+    }
+
     private final Binder binder = new Binder() {
         @Override
         protected boolean onTransact(int code, Parcel data, Parcel reply, int flags) throws android.os.RemoteException {
@@ -247,7 +400,13 @@ public final class HondaNavProviderService extends Service {
                     break;
                 case TX_GET_MANEUVER_TYPE_IMAGE: {
                     int mode = liveGaugeMode;
-                    if (mode > 0) {
+                    if (navActive) {
+                        int[] dims = readTrailingDims(data);
+                        Bitmap bmp = renderTurnArrowBitmap(dims[0], dims[1], navEvent, navSide, navTurnNumber);
+                        reply.writeInt(1);
+                        bmp.writeToParcel(reply, Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+                        bmp.recycle();
+                    } else if (mode > 0) {
                         int[] dims = readTrailingDims(data);
                         int val = liveSpeed;
                         boolean kmh = liveKmh;

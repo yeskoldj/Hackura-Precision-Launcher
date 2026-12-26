@@ -6,10 +6,12 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 29;
+    static final int LATEST_VEHICLE = 30;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.2", "30",
+            "30|Fixed missing Google Maps / Waze turn-by-turn arrows in the Acura speedometer MID when Cluster MID gauges are enabled: renders crisp 120x120 vector turn arrows (straight, left/right, slight/sharp, ramps, fork, merge, U-turn, roundabouts, and destination) with seamless handoff back to live gauges when guidance ends."},
         {"5.6.1", "29",
             "29|Fixed Cluster MID startup race condition when Cluster MID is already enabled on boot, added self-healing focus/registration recovery, and added Auto-rotating MID top line (cycles Time, Max Speed, Altitude, and Drive Time every 6 seconds)."},
         {"5.6", "28",

@@ -283,6 +283,7 @@ final class HondaNavBridge {
                     gaugeRunning = false;
                     if (activeBridge == HondaNavBridge.this && !stopped) {
                         HondaNavProviderService.liveGaugeMode = 0;
+                        HondaNavProviderService.navActive = false;
                     }
                     Log.i(TAG, "NAV_FOCUS_LOST active=" + (activeBridge == HondaNavBridge.this));
                 }
@@ -495,23 +496,22 @@ final class HondaNavBridge {
     /** Phone guidance became active: yield live Cluster Gauge cleanly and hand over to AA turn-by-turn. */
     void status(final int status) {
         worker.post(new Runnable() { public void run() {
-            if (dead) return;
+            if (dead || stopped) return;
             try {
                 if (status == com.google.android.projection.protocol.NavigationStatus.STATUS_ACTIVE) {
                     aaNavActive = true;
-                    if (gaugeRunning) {
-                        gaugeRunning = false;
-                        HondaNavProviderService.liveGaugeMode = 0;
-                        stopGaugeGps();
-                        release("yield to AA nav");
-                    }
-                    if (!registered || registeredBitmaps) {
-                        if (registered && appManager != null) {
-                            try { appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME); } catch (Throwable ignored) { }
-                            registered = false;
-                            registeredBitmaps = false;
-                            try { Thread.sleep(150L); } catch (InterruptedException ignored) { }
-                        }
+                    gaugeRunning = false;
+                    HondaNavProviderService.liveGaugeMode = 0;
+                    stopGaugeGps();
+                    HondaNavProviderService.navEvent = STRAIGHT;
+                    HondaNavProviderService.navSide = UNSPECIFIED;
+                    HondaNavProviderService.navTurnNumber = 0;
+                    HondaNavProviderService.navActive = true;
+                    currentRouteInfo = null;
+                    // Keep existing bitmap-capable registration if active (Honda's CombiMeter caches
+                    // hasManeuverTypeImage per app name, so re-registering false leaves 0x0c active);
+                    // HondaNavProviderService serves crisp 120x120 vector turn arrows whenever navActive is true.
+                    if (!registered) {
                         long t0 = SystemClock.elapsedRealtime();
                         if (!registerInternal(false)) return;
                         waitForProviderBind(t0);
@@ -522,8 +522,13 @@ final class HondaNavBridge {
                 } else {
                     boolean wasAa = aaNavActive;
                     aaNavActive = false;
-                    if (wasAa && focused) release("phone status " + status);
-                    if (wantedGaugeMode > 0) syncGaugeOnWorker();
+                    HondaNavProviderService.navActive = false;
+                    if (wantedGaugeMode > 0) {
+                        currentRouteInfo = null;
+                        syncGaugeOnWorker();
+                    } else if (wasAa && focused) {
+                        release("phone status " + status);
+                    }
                 }
             } catch (Throwable e) { fail("focus", e); }
         }});
@@ -538,22 +543,42 @@ final class HondaNavBridge {
 
     void nextTurn(final String road, final int side, final int event, final int turnNumber) {
         worker.post(new Runnable() { public void run() {
-            if (dead || !registered || !aaNavActive) return;
+            if (dead || stopped || !registered || !aaNavActive) return;
             try {
+                // Publish turn geometry before setManeuvers so any synchronous 0x0c callback renders the new arrow.
+                HondaNavProviderService.navEvent = event;
+                HondaNavProviderService.navSide = side;
+                HondaNavProviderService.navTurnNumber = turnNumber;
+                HondaNavProviderService.navActive = true;
+
                 Class<?> mc = cls("navigationinfo.Maneuver");
                 Object m = mc.getConstructor().newInstance();
                 maneuverId++;
                 mc.getMethod("setId", long.class).invoke(m, maneuverId);
-                String type = maneuver(event, side, turnNumber);
+                String type;
+                if (registeredBitmaps) {
+                    // Cycle COSTIMIZED_MANEUVER_1..30 so the RDX CombiMeter always invokes 0x0c fresh per turn.
+                    gaugeSlot = (gaugeSlot % 30) + 1;
+                    type = "COSTIMIZED_MANEUVER_" + gaugeSlot;
+                } else {
+                    type = maneuver(event, side, turnNumber);
+                }
                 Object t = enumValue("navigationinfo.ManeuverType", type);
                 mc.getMethod("setManeuverType", t.getClass()).invoke(m, t);
                 mc.getMethod("setStreet", String.class).invoke(m, road == null ? "" : road);
                 currentManeuver = m;
+                if (!focused && requestFocusWithRetry()) {
+                    setGuidance("GUIDANCE_ON_ROUTE");
+                }
                 if (!focused) { Log.i(TAG, "NAV_TURN " + type + " held (no guiding focus)"); return; }
                 List<Object> list = new ArrayList<Object>();
                 list.add(m);
                 int r = (Integer) appManager.getClass().getMethod("setManeuvers", List.class).invoke(appManager, list);
-                Log.i(TAG, "NAV_TURN " + type + " roadLen=" + (road == null ? 0 : road.length()) + " result=" + r);
+                if (r < 0 && requestFocusWithRetry()) {
+                    setGuidance("GUIDANCE_ON_ROUTE");
+                    r = (Integer) appManager.getClass().getMethod("setManeuvers", List.class).invoke(appManager, list);
+                }
+                Log.i(TAG, "NAV_TURN " + type + " ev=" + event + " side=" + side + " roadLen=" + (road == null ? 0 : road.length()) + " result=" + r);
             } catch (Throwable e) { fail("turn", e); }
         }});
     }
@@ -599,7 +624,10 @@ final class HondaNavBridge {
         boolean wasActive = (activeBridge == this);
         if (clearActive && wasActive) activeBridge = null;
         gaugeRunning = false;
-        if (wasActive) HondaNavProviderService.liveGaugeMode = 0;
+        if (wasActive) {
+            HondaNavProviderService.liveGaugeMode = 0;
+            HondaNavProviderService.navActive = false;
+        }
         stopGaugeGps();
         release("session end");
         if (registered && appManager != null) {
