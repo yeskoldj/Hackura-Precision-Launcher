@@ -6,10 +6,13 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 26;
+    static final int LATEST_VEHICLE = 27;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.5", "27",
+            "27|Adjustable Launcher Text size: choose Standard, Large, or Extra Large in Cockpit Menu \u2192 Appearance for easier reading from the driver\u2019s seat.",
+            "|Updated connection guide for Wired USB Android Auto + Phone Hotspot (no dongle and no Wi-Fi Sharing required)."},
         {"5.4", "26",
             "26|Trackpad pointer mode: optional relative laptop-style cursor that stays where you leave it (Direct remains the default; switch in Cockpit Menu \u2192 Touchpad).",
             "26|Side-edge touchpad scroll overhauled: deadzone, continuous proportional accumulation, velocity scaling, and smoother scrolling across Android Auto and Car Apps.",
@@ -61,6 +64,7 @@ final class WhatsNew {
         {"25", "Split screen", "Your video and Android Auto side by side (Coolwalk, AA 18.3 Cielo, Dark & Light Mode), with touchpad control on both sides."},
         {"26", "Trackpad pointer mode", "Optional relative laptop-style cursor (Direct by default, switch anytime in Cockpit Menu \u2192 Touchpad) plus smoother side-edge scrolling."},
         {"26", "Cluster & HUD Now Playing", "What is playing in your Car Apps (YouTube, Spotify, Plex, etc.) shows on the Launcher card and the Acura speedometer MID / HUD."},
+        {"27", "Adjustable Launcher Text size", "Choose Standard, Large, or Extra Large in Cockpit Menu \u2192 Appearance so app cards, Now Playing, and menus are easy to read from the driver\u2019s seat."},
         {"21", "Steering-wheel buttons", "Next, previous and pause control the video on the car screen."},
         {"21", "Voice search", "The talk button searches inside the open app, YouTube for example. The phone's microphone listens."},
         {"21", "Welcome animation", "Your car and your name when you start it: 3 seconds, 5 seconds or off. Acura RDX or Acura TLX, both in Type S style. Pick yours in Settings."},

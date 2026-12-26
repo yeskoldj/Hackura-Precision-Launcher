@@ -8,11 +8,10 @@ final class CarNews {
     /** title, then up to seven lines. The first page is the installed version. */
     static final String[][] PAGES = {
         {"What\u2019s new",
-            "Optional Trackpad pointer mode: cursor stays where you leave it (Direct is default, Cockpit Menu \u2192 Touchpad).",
-            "Side-edge touchpad scroll overhauled for smoother, more predictable scrolling in AA and Car Apps.",
-            "Split screen supports Android Auto 18.3+ (Cielo edge-to-edge) and Light Mode alongside Coolwalk.",
-            "Car Browser Now Playing shows on the Launcher card and forwards to the Acura speedometer MID / HUD.",
-            "Stability fixes for Trackpad drags, scroll re-grab, WebView wheel scrolling, and muted video previews."},
+            "Adjustable Launcher Text size: Standard, Large, or Extra Large in Cockpit Menu \u2192 Appearance.",
+            "Scales app card titles, subtitles, greeting, Now Playing, idle widgets, and Cockpit Menu text.",
+            "Wired USB Android Auto + Phone Hotspot documented as a full dongle-free setup (no Wi-Fi Sharing needed).",
+            "Includes all mirror26 upgrades: Trackpad mode, precision side-edge scroll, AA 18.3 Cielo split screen, and cluster Now Playing."},
         {"What you can do: video and sound",
             "Car apps: YouTube, Netflix, Spotify, Plex, a browser and the sites you add on the phone.",
             "Side-panel button: moves between Android Auto and what you left open.",
@@ -28,10 +27,10 @@ final class CarNews {
             "Your name comes from the connected phone.",
             "The phone connects by itself when you start the car."},
         {"Earlier versions",
+            "mirror26: Trackpad pointer mode, overhauled side-edge scroll, AA 18.3 Cielo & Light Mode split screen, cluster Now Playing.",
             "mirror25: split screen beside Android Auto, updated side-panel cycle, paged What\u2019s new, reliable welcome animation.",
             "mirror22: side-panel button returns to the video you left open. Cleaner message alerts.",
-            "mirror21: welcome animation, steering-wheel buttons, voice search and new Sport look.",
-            "mirror21: panel side, icon style, and wallpapers that stay after a restart.",
+            "mirror21: welcome animation, steering-wheel buttons, voice search, new Sport look, panel side & icon style.",
             "mirror16: first Precision Launcher, with themes, clocks, wallpapers and Cockpit Menu."},
     };
 

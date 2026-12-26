@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.5** | Update from the app | **Yes: mirror27**, with a computer |
 | **5.4** | Update from the app | **Yes: mirror26**, with a computer |
 | **5.3** | Update from the app | **Yes: mirror25**, with a computer |
 | **5.2** | Update from the app | Nothing to do if you have mirror22 |
@@ -15,6 +16,14 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.5 / Vehicle mirror27] - 2026-12-26
+
+Adds an adjustable **Text size** setting in the vehicle Precision Launcher for comfortable reading from the driver's seat, plus updated documentation for running **Wired USB Android Auto + Phone Hotspot** without a dongle.
+
+### Added
+- **Vehicle:** **Text size** setting (`Standard`, `Large`, `Extra Large`) under *Cockpit Menu → Appearance*. Scales app card titles and subtitles, greeting, date, Now Playing card, idle widgets, dock buttons, *What's New*, and Cockpit Menu rows live while adapting card icon and album-art proportions so nothing clips at `1920×720`.
+- **Docs:** added **Setup C — Wired USB Android Auto + Phone Hotspot** in `README.md` (same flow as the wireless dongle setup without needing a dongle or *Wi-Fi Sharing*, plus a note on Bluetooth Tethering throughput limits).
 
 ## [Phone 5.4 / Vehicle mirror26] - 2026-12-25
 
