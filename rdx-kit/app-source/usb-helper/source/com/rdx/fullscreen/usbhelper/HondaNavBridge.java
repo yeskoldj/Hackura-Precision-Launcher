@@ -1,16 +1,25 @@
 package com.rdx.fullscreen.usbhelper;
 
 import android.content.Context;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.HandlerThread;
+import android.os.Looper;
 import android.os.Parcelable;
+import android.os.SystemClock;
 import android.util.Log;
 
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * T74: Maps turn-by-turn from the phone into Honda's navigation framework (the same calls the stock
@@ -77,11 +86,87 @@ final class HondaNavBridge {
     private final HandlerThread thread = new HandlerThread("RDX-NAV");
     private final Handler worker;
     private Object appManager, focusListener;
-    private boolean registered, dead;
+    private boolean registered, registeredBitmaps, dead;
     private volatile boolean focused; // written by the listener proxy, read on the worker
+    private volatile boolean aaNavActive;
     private long maneuverId = -1;
     /** Latest data, also served to the framework through HondaNavProviderService. */
     static volatile Object currentManeuver, currentRouteInfo, currentGuidance;
+    /** Active AA session bridge (if any), so Cluster MID gauge coordinates cleanly with AA navigation. */
+    private static volatile HondaNavBridge activeBridge;
+
+    // Saved Cluster MID Gauge preferences (applied live whenever AA navigation is idle)
+    private static volatile int wantedGaugeMode = 0;
+    private static volatile int wantedTopMode = 0;
+    private static volatile boolean wantedGaugeKmh = false;
+    private static volatile boolean wantedShowTrip = false;
+    private static volatile boolean wantedFull24h = false;
+    private static volatile int wantedGaugeAccent = 0xFFFF0033;
+
+    // Live GPS + sprint + trip state for Cluster MID Gauge (managed on worker thread)
+    private boolean gaugeRunning;
+    private boolean gaugeGpsRegistered;
+    private boolean gaugeHasFix;
+    private float gaugeSpeedMps;
+    private float gaugeMaxSpeedMps;
+    private float gaugeBearing = Float.NaN;
+    private boolean gaugeHasAlt;
+    private double gaugeAltMeters;
+    private Location lastTripLoc;
+    private double tripMeters;
+    private long gaugeDriveStartMs = SystemClock.elapsedRealtime();
+    private int sprintState; // 0=stop to arm, 1=armed, 2=running, 3=finished
+    private long sprintStartMs;
+    private long lastSprintMs;
+    private long bestSprintMs;
+    private int gaugeSlot;
+    private int lastGaugeSpeed = Integer.MIN_VALUE;
+    private String lastGaugeTop = "";
+    private String lastGaugeClock = "";
+    private int lastGaugeMode = -1;
+    private int lastGaugeSprintState = -1;
+    private boolean lastGaugeKmh;
+    private boolean lastGaugeTrip;
+    private int lastGaugeTripTenths = -1;
+    private int lastGaugeAccent;
+    private long lastGaugePushAt;
+    private final SimpleDateFormat fmt12 = new SimpleDateFormat("h:mm", Locale.US);
+    private final SimpleDateFormat fmt24 = new SimpleDateFormat("HH:mm", Locale.US);
+
+    private final Runnable gaugePeriodicTick = new Runnable() {
+        @Override public void run() {
+            if (!gaugeRunning || aaNavActive || dead) return;
+            pushGaugeFrame(false);
+            long interval = (wantedGaugeMode == 3 && sprintState == 2) ? 250L : 1000L;
+            worker.postDelayed(this, interval);
+        }
+    };
+
+    private final LocationListener gaugeGpsListener = new LocationListener() {
+        @Override public void onLocationChanged(final Location loc) {
+            if (loc == null) return;
+            worker.post(new Runnable() { @Override public void run() {
+                gaugeHasFix = true;
+                float spd = loc.hasSpeed() ? Math.max(0f, loc.getSpeed()) : 0f;
+                gaugeSpeedMps = spd;
+                if (spd > gaugeMaxSpeedMps && spd < 120f) gaugeMaxSpeedMps = spd;
+                if (loc.hasBearing() && spd >= 1.0f) gaugeBearing = loc.getBearing();
+                if (loc.hasAltitude()) {
+                    gaugeHasAlt = true;
+                    gaugeAltMeters = loc.getAltitude();
+                }
+                if (lastTripLoc != null && spd >= 1.0f && (!loc.hasAccuracy() || loc.getAccuracy() <= 25f)) {
+                    float delta = lastTripLoc.distanceTo(loc);
+                    if (delta > 0.5f && delta < 300f) tripMeters += delta;
+                }
+                if (!loc.hasAccuracy() || loc.getAccuracy() <= 25f) lastTripLoc = loc;
+                if (gaugeRunning && !aaNavActive) pushGaugeFrame(false);
+            }});
+        }
+        @Override public void onStatusChanged(String p, int s, Bundle e) { }
+        @Override public void onProviderEnabled(String p) { }
+        @Override public void onProviderDisabled(String p) { }
+    };
 
     HondaNavBridge(Context c) {
         context = c.getApplicationContext();
@@ -101,47 +186,315 @@ final class HondaNavBridge {
 
     /** Registers Hackura as a Honda navigation app (once per session). */
     void start() {
+        HondaNavBridge prev = activeBridge;
+        if (prev != null && prev != this) prev.stop();
+        activeBridge = this;
         worker.post(new Runnable() { public void run() {
             if (dead || registered) return;
-            try {
-                Object manager = cls("managers.NavigationManager").getMethod("getInstance", Context.class).invoke(null, context);
-                appManager = manager.getClass().getMethod("getNavigationAppManager").invoke(manager);
-                Class<?> attrClass = cls("navigationapps.NaviAppAttribute");
-                Object attr = attrClass.getConstructor(String.class, String.class).newInstance(APP_NAME, HondaNavProviderService.class.getName());
-                attrClass.getMethod("setManeuverAttribute", boolean.class).invoke(attr, true);
-                attrClass.getMethod("setRouteInfoVolatile", boolean.class).invoke(attr, true);
-                attrClass.getMethod("setHasManeuverTypeImage", boolean.class).invoke(attr, false);
-                attrClass.getMethod("setHasManeuverMapImageUpdate", boolean.class).invoke(attr, false);
-                attrClass.getMethod("setCanCancelRoute", boolean.class).invoke(attr, false);
-                int result = (Integer) appManager.getClass().getMethod("registerNaviApp", attrClass).invoke(appManager, attr);
-                registered = result == 0 || result == -3; // stock accepts 0 and -3 (already registered)
-                Log.i(TAG, "NAV_REGISTER result=" + result + " registered=" + registered);
-                if (!registered) dead = true;
-            } catch (Throwable e) { fail("register", e); }
+            int gm = wantedGaugeMode;
+            if (gm > 0) {
+                syncGaugeOnWorker();
+            } else {
+                registerInternal(false);
+            }
         }});
     }
 
-    /** Phone guidance became active: take Honda's guiding focus; inactive/unavailable: give it back. */
+    /** Called by CarLauncherView when the user changes Cluster MID style, top info, units, trip, clock format, or theme. */
+    static void configureClusterGauge(Context ctx, int mode, int topMode, boolean kmh, boolean showTrip, boolean full24h, int accent) {
+        wantedGaugeMode = CockpitLogic.normalizeClusterMode(mode);
+        wantedTopMode = CockpitLogic.normalizeClusterTop(topMode);
+        wantedGaugeKmh = kmh;
+        wantedShowTrip = showTrip;
+        wantedFull24h = full24h;
+        wantedGaugeAccent = accent;
+        HondaNavBridge b = activeBridge;
+        if (b == null && wantedGaugeMode > 0 && ctx != null) {
+            b = new HondaNavBridge(ctx);
+            activeBridge = b;
+        }
+        if (b != null) {
+            final HondaNavBridge target = b;
+            target.worker.post(new Runnable() { @Override public void run() {
+                target.syncGaugeOnWorker();
+            }});
+        } else {
+            HondaNavProviderService.liveGaugeMode = 0;
+        }
+    }
+
+    private void startGaugeGps() {
+        if (gaugeGpsRegistered) return;
+        try {
+            final LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) {
+                new Handler(Looper.getMainLooper()).post(new Runnable() { @Override public void run() {
+                    try {
+                        lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 400L, 0f, gaugeGpsListener, Looper.getMainLooper());
+                    } catch (RuntimeException ignored) { }
+                }});
+                gaugeGpsRegistered = true;
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void stopGaugeGps() {
+        worker.removeCallbacks(gaugePeriodicTick);
+        if (!gaugeGpsRegistered) return;
+        gaugeGpsRegistered = false;
+        try {
+            final LocationManager lm = (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) {
+                new Handler(Looper.getMainLooper()).post(new Runnable() { @Override public void run() {
+                    try { lm.removeUpdates(gaugeGpsListener); } catch (RuntimeException ignored) { }
+                }});
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private boolean waitForProviderBind(long sinceMs) {
+        for (int w = 0; w < 25; w++) {
+            if (HondaNavProviderService.lastBoundAt >= sinceMs || HondaNavProviderService.lastEnabledAt >= sinceMs) {
+                try { Thread.sleep(120L); } catch (InterruptedException ignored) { }
+                return true;
+            }
+            try { Thread.sleep(100L); } catch (InterruptedException ignored) { break; }
+        }
+        return false;
+    }
+
+    private boolean requestFocusWithRetry() throws Exception {
+        final Class<?> listenerClass = cls("managers.NavigationAppManager$GuidingFocusListener");
+        if (focusListener == null) focusListener = Proxy.newProxyInstance(listenerClass.getClassLoader(), new Class<?>[]{listenerClass},
+            new InvocationHandler() { public Object invoke(Object p, Method m, Object[] a) {
+                if ("onGuidingFocusLost".equals(m.getName())) { focused = false; gaugeRunning = false; HondaNavProviderService.liveGaugeMode = 0; Log.i(TAG, "NAV_FOCUS_LOST"); }
+                else if ("hashCode".equals(m.getName())) return System.identityHashCode(p);
+                else if ("equals".equals(m.getName())) return p == a[0];
+                else if ("toString".equals(m.getName())) return "HackuraGuidingFocus";
+                return null;
+            }});
+        for (int attempt = 0; attempt < 3; attempt++) {
+            int r = (Integer) appManager.getClass().getMethod("requestGuidingFocus", listenerClass).invoke(appManager, focusListener);
+            if (r == 1) { focused = true; return true; }
+            try { Thread.sleep(350L); } catch (InterruptedException ignored) { break; }
+        }
+        focused = false;
+        return false;
+    }
+
+    /** Reconciles the live Cluster MID Gauge with user setting + active AA navigation state. Runs on worker. */
+    private void syncGaugeOnWorker() {
+        if (dead) return;
+        int mode = wantedGaugeMode;
+        if (mode <= 0 || aaNavActive) {
+            boolean wasGauge = gaugeRunning;
+            gaugeRunning = false;
+            HondaNavProviderService.liveGaugeMode = 0;
+            stopGaugeGps();
+            if (wasGauge && !aaNavActive) {
+                release("cluster gauge off");
+                currentManeuver = currentRouteInfo = null;
+                if (registered && registeredBitmaps && appManager != null) {
+                    try { appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME); } catch (Throwable ignored) { }
+                    registered = false;
+                    registeredBitmaps = false;
+                    registerInternal(false);
+                }
+            }
+            return;
+        }
+        try {
+            if (!registered || !registeredBitmaps) {
+                if (registered && appManager != null) {
+                    try { appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME); } catch (Throwable ignored) { }
+                    registered = false;
+                    registeredBitmaps = false;
+                    try { Thread.sleep(200L); } catch (InterruptedException ignored) { }
+                }
+                long t0 = SystemClock.elapsedRealtime();
+                if (!registerInternal(true)) return;
+                waitForProviderBind(t0);
+            }
+            if (!focused) {
+                if (!requestFocusWithRetry()) {
+                    Log.w(TAG, "CLUSTER_GAUGE_NO_FOCUS");
+                    return;
+                }
+                setGuidance("GUIDANCE_ON_ROUTE");
+            }
+            gaugeRunning = true;
+            startGaugeGps();
+            pushGaugeFrame(true);
+            worker.removeCallbacks(gaugePeriodicTick);
+            worker.postDelayed(gaugePeriodicTick, 1000L);
+        } catch (Throwable e) {
+            Log.w(TAG, "CLUSTER_GAUGE_ERR " + e.getClass().getSimpleName() + ": " + e.getMessage());
+        }
+    }
+
+    private void updateSprintState(int speedVal, boolean kmh, long now) {
+        int target = kmh ? 100 : 60;
+        if (!gaugeHasFix) { sprintState = 0; return; }
+        if (speedVal <= 0) {
+            sprintState = 1; // armed at standstill
+            sprintStartMs = 0L;
+            return;
+        }
+        if (sprintState == 1 && speedVal >= 2) {
+            sprintState = 2; // launched!
+            sprintStartMs = now;
+            lastSprintMs = 0L;
+        }
+        if (sprintState == 2) {
+            long elapsed = Math.max(100L, now - sprintStartMs);
+            lastSprintMs = elapsed;
+            if (speedVal >= target) {
+                sprintState = 3; // completed 0-60 / 0-100!
+                if (bestSprintMs == 0L || elapsed < bestSprintMs) bestSprintMs = elapsed;
+            }
+        }
+    }
+
+    /** Sends one live gauge frame to the OEM speedometer MID (rate-limited to 2.5 Hz, change-driven). */
+    private void pushGaugeFrame(boolean force) {
+        if (!gaugeRunning || !focused || dead || appManager == null || aaNavActive) return;
+        int mode = wantedGaugeMode;
+        int topMode = wantedTopMode;
+        boolean kmh = wantedGaugeKmh;
+        boolean showTrip = wantedShowTrip;
+        int accent = wantedGaugeAccent;
+        long now = SystemClock.elapsedRealtime();
+
+        int val = CockpitLogic.speedDisplay(gaugeSpeedMps, kmh);
+        int maxVal = CockpitLogic.speedDisplay(gaugeMaxSpeedMps, kmh);
+        if (mode == 3) updateSprintState(val, kmh, now);
+        else sprintState = 0;
+
+        String clockStr = (wantedFull24h ? fmt24 : fmt12).format(new Date());
+        long sprintElapsed = sprintState == 2 ? Math.max(0L, now - sprintStartMs) : lastSprintMs;
+        String top = CockpitLogic.clusterTopLine(topMode, mode, val, maxVal, kmh, gaugeHasFix, gaugeBearing,
+            gaugeHasAlt, gaugeAltMeters, clockStr, Math.max(0L, now - gaugeDriveStartMs),
+            sprintState == 2, sprintElapsed, bestSprintMs);
+        double tripDisp = kmh ? (tripMeters / 1000.0) : (tripMeters / 1609.344);
+        int tripTenths = showTrip ? (int) Math.round(tripDisp * 10.0) : -1;
+
+        boolean changed = force || val != lastGaugeSpeed || !top.equals(lastGaugeTop)
+            || (mode == 4 && !clockStr.equals(lastGaugeClock))
+            || mode != lastGaugeMode || sprintState != lastGaugeSprintState
+            || kmh != lastGaugeKmh || showTrip != lastGaugeTrip
+            || tripTenths != lastGaugeTripTenths || accent != lastGaugeAccent;
+        if (!changed) return;
+        long minInterval = (mode == 3 && sprintState == 2) ? 250L : 400L;
+        if (!force && now - lastGaugePushAt < minInterval) return;
+
+        lastGaugeSpeed = val;
+        lastGaugeTop = top;
+        lastGaugeClock = clockStr;
+        lastGaugeMode = mode;
+        lastGaugeSprintState = sprintState;
+        lastGaugeKmh = kmh;
+        lastGaugeTrip = showTrip;
+        lastGaugeTripTenths = tripTenths;
+        lastGaugeAccent = accent;
+        lastGaugePushAt = now;
+
+        HondaNavProviderService.liveSpeed = val;
+        HondaNavProviderService.liveKmh = kmh;
+        HondaNavProviderService.liveAccent = accent;
+        HondaNavProviderService.liveClock = clockStr;
+        HondaNavProviderService.liveSprintState = sprintState;
+        HondaNavProviderService.liveGaugeMode = mode;
+
+        try {
+            Class<?> mc = cls("navigationinfo.Maneuver");
+            Object m = mc.getConstructor().newInstance();
+            maneuverId++;
+            mc.getMethod("setId", long.class).invoke(m, maneuverId);
+            gaugeSlot = (gaugeSlot % 30) + 1;
+            Object mt = enumValue("navigationinfo.ManeuverType", "COSTIMIZED_MANEUVER_" + gaugeSlot);
+            mc.getMethod("setManeuverType", mt.getClass()).invoke(m, mt);
+            mc.getMethod("setStreet", String.class).invoke(m, top);
+            currentManeuver = m;
+            List<Object> list = new ArrayList<Object>();
+            list.add(m);
+            appManager.getClass().getMethod("setManeuvers", List.class).invoke(appManager, list);
+
+            if (showTrip) {
+                Class<?> dc = cls("navigationinfo.Distance");
+                Object du = enumValue("navigationinfo.DistanceUnits", kmh ? "KILOMETERS" : "MILES");
+                Object dTrip = dc.getConstructor().newInstance();
+                dc.getMethod("setUnits", du.getClass()).invoke(dTrip, du);
+                dc.getMethod("setValue", double.class).invoke(dTrip, Math.max(0.0, tripTenths / 10.0));
+                Class<?> rc = cls("navigationinfo.RouteInfoVolatile");
+                Object ri = rc.getConstructor().newInstance();
+                rc.getMethod("setManeuverId", long.class).invoke(ri, maneuverId);
+                rc.getMethod("setDistanceToManeuver", dc).invoke(ri, dTrip);
+                rc.getMethod("setManeuverProgress", int.class).invoke(ri, -1);
+                currentRouteInfo = ri;
+                appManager.getClass().getMethod("setRouteInfoVolatile", rc).invoke(appManager, ri);
+            } else {
+                currentRouteInfo = null;
+            }
+        } catch (Throwable e) {
+            Log.w(TAG, "CLUSTER_GAUGE_PUSH_ERR " + e.getClass().getSimpleName());
+        }
+    }
+
+    private boolean registerInternal(boolean withBitmaps) {
+        try {
+            Object manager = cls("managers.NavigationManager").getMethod("getInstance", Context.class).invoke(null, context);
+            appManager = manager.getClass().getMethod("getNavigationAppManager").invoke(manager);
+            Class<?> attrClass = cls("navigationapps.NaviAppAttribute");
+            Object attr = attrClass.getConstructor(String.class, String.class).newInstance(APP_NAME, HondaNavProviderService.class.getName());
+            attrClass.getMethod("setManeuverAttribute", boolean.class).invoke(attr, true);
+            attrClass.getMethod("setRouteInfoVolatile", boolean.class).invoke(attr, true);
+            attrClass.getMethod("setHasManeuverTypeImage", boolean.class).invoke(attr, withBitmaps);
+            attrClass.getMethod("setHasManeuverMapImageUpdate", boolean.class).invoke(attr, false);
+            attrClass.getMethod("setCanCancelRoute", boolean.class).invoke(attr, false);
+            int result = (Integer) appManager.getClass().getMethod("registerNaviApp", attrClass).invoke(appManager, attr);
+            registered = result == 0 || result == -3; // stock accepts 0 and -3 (already registered)
+            if (registered) registeredBitmaps = withBitmaps;
+            Log.i(TAG, "NAV_REGISTER bitmaps=" + withBitmaps + " result=" + result + " registered=" + registered);
+            if (!registered) dead = true;
+            return registered;
+        } catch (Throwable e) {
+            fail("register", e);
+            return false;
+        }
+    }
+
+    /** Phone guidance became active: yield live Cluster Gauge cleanly and hand over to AA turn-by-turn. */
     void status(final int status) {
         worker.post(new Runnable() { public void run() {
-            if (dead || !registered) return;
+            if (dead) return;
             try {
-                if (status == com.google.android.projection.protocol.NavigationStatus.STATUS_ACTIVE && !focused) {
-                    final Class<?> listenerClass = cls("managers.NavigationAppManager$GuidingFocusListener");
-                    if (focusListener == null) focusListener = Proxy.newProxyInstance(listenerClass.getClassLoader(), new Class<?>[]{listenerClass},
-                        new InvocationHandler() { public Object invoke(Object p, Method m, Object[] a) {
-                            if ("onGuidingFocusLost".equals(m.getName())) { focused = false; Log.i(TAG, "NAV_FOCUS_LOST"); }
-                            else if ("hashCode".equals(m.getName())) return System.identityHashCode(p);
-                            else if ("equals".equals(m.getName())) return p == a[0];
-                            else if ("toString".equals(m.getName())) return "HackuraGuidingFocus";
-                            return null;
-                        }});
-                    int r = (Integer) appManager.getClass().getMethod("requestGuidingFocus", listenerClass).invoke(appManager, focusListener);
-                    focused = r == 1;
-                    Log.i(TAG, "NAV_FOCUS_REQUEST result=" + r);
-                    if (focused) setGuidance("GUIDANCE_ON_ROUTE");
-                } else if (status != com.google.android.projection.protocol.NavigationStatus.STATUS_ACTIVE && focused) {
-                    release("phone status " + status);
+                if (status == com.google.android.projection.protocol.NavigationStatus.STATUS_ACTIVE) {
+                    aaNavActive = true;
+                    if (gaugeRunning) {
+                        gaugeRunning = false;
+                        HondaNavProviderService.liveGaugeMode = 0;
+                        stopGaugeGps();
+                        release("yield to AA nav");
+                    }
+                    if (!registered || registeredBitmaps) {
+                        if (registered && appManager != null) {
+                            try { appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME); } catch (Throwable ignored) { }
+                            registered = false;
+                            registeredBitmaps = false;
+                            try { Thread.sleep(150L); } catch (InterruptedException ignored) { }
+                        }
+                        long t0 = SystemClock.elapsedRealtime();
+                        if (!registerInternal(false)) return;
+                        waitForProviderBind(t0);
+                    }
+                    if (!focused && requestFocusWithRetry()) {
+                        setGuidance("GUIDANCE_ON_ROUTE");
+                    }
+                } else {
+                    boolean wasAa = aaNavActive;
+                    aaNavActive = false;
+                    if (wasAa && focused) release("phone status " + status);
+                    if (wantedGaugeMode > 0) syncGaugeOnWorker();
                 }
             } catch (Throwable e) { fail("focus", e); }
         }});
@@ -156,7 +509,7 @@ final class HondaNavBridge {
 
     void nextTurn(final String road, final int side, final int event, final int turnNumber) {
         worker.post(new Runnable() { public void run() {
-            if (dead || !registered) return;
+            if (dead || !registered || !aaNavActive) return;
             try {
                 Class<?> mc = cls("navigationinfo.Maneuver");
                 Object m = mc.getConstructor().newInstance();
@@ -178,7 +531,7 @@ final class HondaNavBridge {
 
     void distance(final int meters, final int seconds, final int displayE3, final int unit) {
         worker.post(new Runnable() { public void run() {
-            if (dead || !registered || meters < 0 || maneuverId < 0) return;
+            if (dead || !registered || !aaNavActive || meters < 0 || maneuverId < 0) return;
             try {
                 Class<?> dc = cls("navigationinfo.Distance");
                 Object d = dc.getConstructor().newInstance();
@@ -213,7 +566,11 @@ final class HondaNavBridge {
 
     /** Session over: give guiding focus back, unregister and stop the worker. */
     void stop() {
+        if (activeBridge == this) activeBridge = null;
         worker.post(new Runnable() { public void run() {
+            gaugeRunning = false;
+            HondaNavProviderService.liveGaugeMode = 0;
+            stopGaugeGps();
             release("session end");
             if (registered && appManager != null) {
                 try {
@@ -222,6 +579,7 @@ final class HondaNavBridge {
                 } catch (Throwable e) { Log.w(TAG, "NAV_UNREGISTER_FAILED " + e.getClass().getSimpleName()); }
             }
             registered = false;
+            registeredBitmaps = false;
             currentManeuver = currentRouteInfo = currentGuidance = null;
             thread.quitSafely();
         }});

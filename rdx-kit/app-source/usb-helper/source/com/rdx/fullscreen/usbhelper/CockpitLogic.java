@@ -265,13 +265,106 @@ final class CockpitLogic {
         return (mode < 0 || mode > 6) ? 0 : mode;
     }
 
+    /** 0=Quick, 1=Trip, 2=Status, 3=Clean, 4=Speed (Digital Speedometer). */
     static int normalizeWidgetMode(int mode) {
-        return (mode < 0 || mode > 3) ? 0 : mode;
+        return (mode < 0 || mode > 4) ? 0 : mode;
+    }
+
+    /** Converts GPS speed (m/s) to rounded MPH or KM/H, suppressing parked GPS jitter below 0.5 m/s. */
+    static int speedDisplay(float metersPerSecond, boolean kmh) {
+        if (metersPerSecond < 0.5f || Float.isNaN(metersPerSecond) || Float.isInfinite(metersPerSecond)) return 0;
+        return Math.round(metersPerSecond * (kmh ? 3.6f : 2.2369363f));
+    }
+
+    private static final String[] COMPASS = {"N", "NE", "E", "SE", "S", "SW", "W", "NW"};
+
+    /** Maps a bearing in degrees to an 8-point compass direction. */
+    static String compassHeading(float bearingDegrees) {
+        if (Float.isNaN(bearingDegrees) || Float.isInfinite(bearingDegrees)) return "--";
+        float norm = ((bearingDegrees % 360f) + 360f) % 360f;
+        return COMPASS[((int) Math.floor((norm + 22.5f) / 45f)) & 7];
     }
 
     /** 0 = Standard, 1 = Large, 2 = Extra Large (for far-dash readability). */
     static int normalizeTextSize(int mode) {
         return (mode < 0 || mode > 2) ? 0 : mode;
+    }
+
+    /** 0 = Off (stock compass), 1 = Digital, 2 = Sport Arc, 3 = 0-60 Timer, 4 = Speed + Clock. */
+    static int normalizeClusterMode(int mode) {
+        return (mode < 0 || mode > 4) ? 0 : mode;
+    }
+
+    /** 0 = Compass+Time, 1 = Max Speed, 2 = Altitude, 3 = Drive Time, 4 = Compass only. */
+    static int normalizeClusterTop(int mode) {
+        return (mode < 0 || mode > 4) ? 0 : mode;
+    }
+
+    private static final String[] COMPASS_FULL = {
+        "NORTH", "NORTH EAST", "EAST", "SOUTH EAST", "SOUTH", "SOUTH WEST", "WEST", "NORTH WEST"
+    };
+
+    /** Full cardinal name (<= 10 chars) for clean Compass-only MID mode. */
+    static String compassFull(float bearingDegrees) {
+        if (Float.isNaN(bearingDegrees) || Float.isInfinite(bearingDegrees)) return "MOVING";
+        float norm = ((bearingDegrees % 360f) + 360f) % 360f;
+        return COMPASS_FULL[((int) Math.floor((norm + 22.5f) / 45f)) & 7];
+    }
+
+    /** Formats a 0-60 MPH (or 0-100 KM/H) run time in seconds, e.g. "5.8s". */
+    static String formatSprintTime(long ms) {
+        if (ms <= 0L) return "--";
+        long tenths = Math.round(ms / 100.0);
+        return (tenths / 10L) + "." + (tenths % 10L) + "s";
+    }
+
+    /**
+     * Top OEM MID line (kept <= 14 chars so the RDX CombiMeter never clips the last letter).
+     * Never wastes space on branding; shows actionable driving info (compass, clock, max speed, altitude, drive time, or 0-60).
+     */
+    static String clusterTopLine(int topMode, int gaugeMode, int speedVal, int maxSpeed, boolean kmh,
+                                 boolean hasFix, float bearingDegrees, boolean hasAlt, double altitudeMeters,
+                                 String shortTime, long driveElapsedMs, boolean sprintRunning, long sprintElapsedMs, long bestSprintMs) {
+        if (!hasFix) return "GPS WAITING";
+        // Mode 3 (0-60 Timer) prioritizes live sprint timer / best run on the top line
+        if (gaugeMode == 3) {
+            if (sprintRunning) return (kmh ? "0-100 " : "0-60 ") + formatSprintTime(sprintElapsedMs);
+            if (bestSprintMs > 0L) return "BEST " + formatSprintTime(bestSprintMs);
+            return speedVal <= 0 ? (kmh ? "READY 0-100" : "READY 0-60") : "STOP TO ARM";
+        }
+        int tm = normalizeClusterTop(topMode);
+        String dir = speedVal <= 0 ? "PARKED" : compassHeading(bearingDegrees);
+        String clock = shortTime == null ? "" : shortTime.trim();
+        if (tm == 0) { // Compass + Time
+            if (speedVal <= 0) return clock.isEmpty() ? "PARKED" : ("PARKED " + clock);
+            if (clock.isEmpty()) return compassFull(bearingDegrees);
+            return ("--".equals(dir) ? clock : (dir + " \u00B7 " + clock));
+        }
+        if (tm == 1) { // Max Speed
+            if (speedVal <= 0) return maxSpeed > 0 ? ("MAX " + maxSpeed + (kmh ? " KM/H" : " MPH")) : "PARKED";
+            return ("--".equals(dir) ? "" : (dir + " \u00B7 ")) + "MAX " + maxSpeed;
+        }
+        if (tm == 2) { // Altitude
+            if (!hasAlt) return speedVal <= 0 ? "PARKED" : compassFull(bearingDegrees);
+            long alt = kmh ? Math.round(altitudeMeters) : Math.round(altitudeMeters * 3.28084d);
+            String altStr = alt + (kmh ? " M" : " FT");
+            if (speedVal <= 0) return "ALT " + altStr;
+            return ("--".equals(dir) ? "ALT " : (dir + " \u00B7 ")) + altStr;
+        }
+        if (tm == 3) { // Drive Time
+            String dt = formatDriveTime(driveElapsedMs);
+            if (speedVal <= 0) return "TRIP " + dt;
+            return ("--".equals(dir) ? "TRIP " : (dir + " \u00B7 ")) + dt;
+        }
+        // tm == 4: Compass only
+        return speedVal <= 0 ? "PARKED" : compassFull(bearingDegrees);
+    }
+
+    /** Arc fill percentage (0..100): in 0-60 Timer mode fills 0..60 MPH (or 0..100 KM/H); otherwise 0..120 MPH (or 0..200 KM/H). */
+    static int clusterSpeedPercent(int speedVal, boolean kmh, boolean sprintMode) {
+        int cap = sprintMode ? (kmh ? 100 : 60) : (kmh ? 200 : 120);
+        if (speedVal <= 0) return 0;
+        return Math.min(100, Math.round(speedVal * 100f / cap));
     }
 
     /** Launcher body, app card, greeting, and widget text scale. */

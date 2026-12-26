@@ -2,26 +2,223 @@ package com.rdx.fullscreen.usbhelper;
 
 import android.app.Service;
 import android.content.Intent;
+import android.graphics.Bitmap;
+import android.graphics.Canvas;
+import android.graphics.Color;
+import android.graphics.Paint;
+import android.graphics.RectF;
+import android.graphics.Typeface;
 import android.os.Binder;
 import android.os.IBinder;
 import android.os.Parcel;
+import android.os.Parcelable;
 import android.os.Process;
+import android.os.SystemClock;
 import android.util.Log;
 
 /**
  * T74: the navigation-info provider Honda's navigation framework binds after registerNaviApp
  * (stock: GalNavigationFocusManagerService.onBind returns an AbstractNavigationInfoProvider binder).
  * Implemented as a plain Binder speaking the same AIDL interface, so no Honda class is compiled in:
- * isProviderEnabled = true; the current maneuver, route info and guidance status are served from
- * HondaNavBridge; every other call (search, favourites, maps, route changes) answers "nothing / 0".
+ * serves live Android Auto turn-by-turn navigation, and when navigation is idle optionally renders
+ * custom 120x120 live gauges (Digital Speed, Sport Arc, 0-60 Timer, Speed + Clock) directly onto
+ * the OEM Acura speedometer MID via onGetManeuverTypeImage (transaction 0x0c).
  * Only the system uid or Honda's navigation framework may call it.
  */
 public final class HondaNavProviderService extends Service {
     private static final String TAG = "RDX.NAV";
     static final String DESCRIPTOR = "com.honda.auto.navigation.providers.INavigationInfoProviderService";
-    /** Transaction codes from the framework's AIDL stub (smali). */
-    static final int TX_GET_ROUTE_INFO_VOLATILE = 0x7, TX_GET_MANEUVERS = 0x9, TX_IS_PROVIDER_ENABLED = 0x24, TX_GET_GUIDANCE_STATUS = 0x26;
+    /** Transaction codes verified from com.honda.auto.navigation.jar (INavigationInfoProviderService$Stub$Proxy). */
+    static final int TX_GET_ROUTE_INFO_VOLATILE = 0x07, TX_GET_MANEUVERS = 0x09,
+        TX_GET_MANEUVER_TYPE_IMAGE = 0x0c, TX_IS_PROVIDER_ENABLED = 0x24, TX_GET_GUIDANCE_STATUS = 0x26;
     private static final String FRAMEWORK_PKG = "com.honda.navigationframework";
+
+    /** 0 = off, 1 = Digital Speed, 2 = Sport Arc, 3 = 0-60 Timer, 4 = Speed + Clock. */
+    static volatile int liveGaugeMode = 0;
+    static volatile int liveSpeed = 0;
+    static volatile boolean liveKmh = false;
+    static volatile int liveAccent = 0xFFFF0033;
+    static volatile String liveClock = "";
+    /** 0 = waiting/stop to arm, 1 = armed at 0, 2 = running sprint, 3 = finished run. */
+    static volatile int liveSprintState = 0;
+    static volatile long lastBoundAt;
+    static volatile long lastEnabledAt;
+
+    /** Reads trailing (int width, int height) from a Binder request parcel safely. */
+    private static int[] readTrailingDims(Parcel data) {
+        try {
+            int sz = data.dataSize();
+            if (sz >= 8) {
+                data.setDataPosition(sz - 8);
+                int w = data.readInt();
+                int h = data.readInt();
+                return new int[] { w, h };
+            }
+        } catch (Throwable ignored) { }
+        return new int[] { 120, 120 };
+    }
+
+    /** Mode 1: Clean Digital Speedometer bitmap for 120x120 OEM speedometer MID. */
+    private static Bitmap renderDigitalSpeedBitmap(int reqW, int reqH, int val, boolean kmh, int accent) {
+        int w = Math.max(32, Math.min(512, reqW > 0 ? reqW : 120));
+        int h = Math.max(32, Math.min(512, reqH > 0 ? reqH : 120));
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.TRANSPARENT);
+
+        Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
+        bar.setColor(accent);
+        float bw = w * 0.58f;
+        float bh = Math.max(3f, h * 0.038f);
+        c.drawRoundRect(new RectF((w - bw) / 2f, h * 0.08f, (w + bw) / 2f, h * 0.08f + bh), bh, bh, bar);
+        bar.setAlpha(140);
+        c.drawRoundRect(new RectF((w - bw * 0.7f) / 2f, h * 0.89f, (w + bw * 0.7f) / 2f, h * 0.89f + bh), bh, bh, bar);
+
+        String txt = String.valueOf(Math.max(0, val));
+        Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
+        num.setColor(Color.WHITE);
+        num.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        num.setTextAlign(Paint.Align.CENTER);
+        num.setTextSize(txt.length() >= 3 ? h * 0.44f : h * 0.54f);
+        c.drawText(txt, w / 2f, h * 0.62f, num);
+
+        Paint unit = new Paint(Paint.ANTI_ALIAS_FLAG);
+        unit.setColor(accent);
+        unit.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        unit.setTextAlign(Paint.Align.CENTER);
+        unit.setTextSize(h * 0.17f);
+        c.drawText(kmh ? "KM/H" : "MPH", w / 2f, h * 0.83f, unit);
+        return bmp;
+    }
+
+    /** Mode 2: Type-S-style Sport Arc speedometer bitmap (0..120 MPH / 0..200 KM/H). */
+    private static Bitmap renderSportArcBitmap(int reqW, int reqH, int val, boolean kmh, int pct, int accent) {
+        int w = Math.max(32, Math.min(512, reqW > 0 ? reqW : 120));
+        int h = Math.max(32, Math.min(512, reqH > 0 ? reqH : 120));
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.TRANSPARENT);
+
+        float stroke = Math.max(4f, Math.min(w, h) * 0.085f);
+        float pad = stroke * 0.72f;
+        RectF arcRect = new RectF(pad, pad, w - pad, h - pad);
+
+        Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+        track.setStyle(Paint.Style.STROKE);
+        track.setStrokeWidth(stroke);
+        track.setStrokeCap(Paint.Cap.ROUND);
+        track.setColor(0xFF282E3A);
+        c.drawArc(arcRect, 135f, 270f, false, track);
+
+        int ringColor = pct >= 70 ? 0xFFFF0033 : accent;
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(stroke);
+        fill.setStrokeCap(Paint.Cap.ROUND);
+        fill.setColor(ringColor);
+        float sweep = 270f * Math.max(0.03f, Math.min(1f, pct / 100f));
+        c.drawArc(arcRect, 135f, sweep, false, fill);
+
+        String txt = String.valueOf(Math.max(0, val));
+        Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
+        num.setColor(Color.WHITE);
+        num.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        num.setTextAlign(Paint.Align.CENTER);
+        num.setTextSize(txt.length() >= 3 ? h * 0.36f : h * 0.44f);
+        c.drawText(txt, w / 2f, h * 0.59f, num);
+
+        Paint unit = new Paint(Paint.ANTI_ALIAS_FLAG);
+        unit.setColor(pct >= 70 ? 0xFFFF4D6D : accent);
+        unit.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        unit.setTextAlign(Paint.Align.CENTER);
+        unit.setTextSize(h * 0.16f);
+        c.drawText(kmh ? "KM/H" : "MPH", w / 2f, h * 0.80f, unit);
+        return bmp;
+    }
+
+    /** Mode 3: 0-60 MPH / 0-100 KM/H Performance Sprint gauge. */
+    private static Bitmap renderSprintBitmap(int reqW, int reqH, int val, boolean kmh, int pct, int sprintState, int accent) {
+        int w = Math.max(32, Math.min(512, reqW > 0 ? reqW : 120));
+        int h = Math.max(32, Math.min(512, reqH > 0 ? reqH : 120));
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.TRANSPARENT);
+
+        float stroke = Math.max(4f, Math.min(w, h) * 0.085f);
+        float pad = stroke * 0.72f;
+        RectF arcRect = new RectF(pad, pad, w - pad, h - pad);
+
+        Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
+        track.setStyle(Paint.Style.STROKE);
+        track.setStrokeWidth(stroke);
+        track.setStrokeCap(Paint.Cap.ROUND);
+        track.setColor(0xFF282E3A);
+        c.drawArc(arcRect, 135f, 270f, false, track);
+
+        int ringColor = sprintState == 1 ? 0xFF22C55E
+            : (sprintState == 2 ? 0xFFFF0033 : (sprintState == 3 ? 0xFFF59E0B : accent));
+        Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        fill.setStyle(Paint.Style.STROKE);
+        fill.setStrokeWidth(stroke);
+        fill.setStrokeCap(Paint.Cap.ROUND);
+        fill.setColor(ringColor);
+        float sweep = sprintState == 1 ? 270f : 270f * Math.max(0.04f, Math.min(1f, pct / 100f));
+        c.drawArc(arcRect, 135f, sweep, false, fill);
+
+        String txt = String.valueOf(Math.max(0, val));
+        Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
+        num.setColor(Color.WHITE);
+        num.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        num.setTextAlign(Paint.Align.CENTER);
+        num.setTextSize(txt.length() >= 3 ? h * 0.35f : h * 0.43f);
+        c.drawText(txt, w / 2f, h * 0.58f, num);
+
+        String badge = sprintState == 1 ? "ARMED" : (sprintState == 2 ? "RUN" : (kmh ? "0-100" : "0-60"));
+        Paint tag = new Paint(Paint.ANTI_ALIAS_FLAG);
+        tag.setColor(ringColor);
+        tag.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        tag.setTextAlign(Paint.Align.CENTER);
+        tag.setTextSize(h * 0.15f);
+        c.drawText(badge, w / 2f, h * 0.80f, tag);
+        return bmp;
+    }
+
+    /** Mode 4: Hybrid Speed + Digital Clock inside the 120x120 OEM canvas. */
+    private static Bitmap renderSpeedClockBitmap(int reqW, int reqH, int val, boolean kmh, String clock, int accent) {
+        int w = Math.max(32, Math.min(512, reqW > 0 ? reqW : 120));
+        int h = Math.max(32, Math.min(512, reqH > 0 ? reqH : 120));
+        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(Color.TRANSPARENT);
+
+        String txt = String.valueOf(Math.max(0, val));
+        Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
+        num.setColor(Color.WHITE);
+        num.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
+        num.setTextAlign(Paint.Align.CENTER);
+        num.setTextSize(txt.length() >= 3 ? h * 0.40f : h * 0.48f);
+        c.drawText(txt, w / 2f, h * 0.46f, num);
+
+        Paint unit = new Paint(Paint.ANTI_ALIAS_FLAG);
+        unit.setColor(accent);
+        unit.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        unit.setTextAlign(Paint.Align.CENTER);
+        unit.setTextSize(h * 0.13f);
+        c.drawText(kmh ? "KM/H" : "MPH", w / 2f, h * 0.61f, unit);
+
+        Paint div = new Paint(Paint.ANTI_ALIAS_FLAG);
+        div.setColor(accent);
+        div.setAlpha(150);
+        c.drawRect(w * 0.16f, h * 0.68f, w * 0.84f, h * 0.68f + Math.max(2f, h * 0.02f), div);
+
+        Paint clk = new Paint(Paint.ANTI_ALIAS_FLAG);
+        clk.setColor(0xFFE2E8F0);
+        clk.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        clk.setTextAlign(Paint.Align.CENTER);
+        clk.setTextSize(h * 0.21f);
+        c.drawText(clock != null && !clock.isEmpty() ? clock : "--:--", w / 2f, h * 0.92f, clk);
+        return bmp;
+    }
 
     private final Binder binder = new Binder() {
         @Override
@@ -32,18 +229,52 @@ public final class HondaNavProviderService extends Service {
             if (reply == null) return true; // one-way: nothing to answer
             reply.writeNoException();
             switch (code) {
-                case TX_IS_PROVIDER_ENABLED: reply.writeInt(1); break;
+                case TX_IS_PROVIDER_ENABLED:
+                    lastEnabledAt = SystemClock.elapsedRealtime();
+                    reply.writeInt(1);
+                    break;
                 case TX_GET_MANEUVERS: {
                     Object m = HondaNavBridge.currentManeuver;
                     if (m == null) reply.writeInt(0);
                     else { reply.writeInt(1); HondaNavBridge.writeParcelable(reply, m); } // typed list of one
                     break;
                 }
-                case TX_GET_ROUTE_INFO_VOLATILE: HondaNavBridge.writeParcelable(reply, HondaNavBridge.currentRouteInfo); break;
-                case TX_GET_GUIDANCE_STATUS: HondaNavBridge.writeParcelable(reply, HondaNavBridge.currentGuidance); break;
-                default: reply.writeInt(0); // int result 0, false, null parcelable or empty list
+                case TX_GET_ROUTE_INFO_VOLATILE:
+                    HondaNavBridge.writeParcelable(reply, HondaNavBridge.currentRouteInfo);
+                    break;
+                case TX_GET_GUIDANCE_STATUS:
+                    HondaNavBridge.writeParcelable(reply, HondaNavBridge.currentGuidance);
+                    break;
+                case TX_GET_MANEUVER_TYPE_IMAGE: {
+                    int mode = liveGaugeMode;
+                    if (mode > 0) {
+                        int[] dims = readTrailingDims(data);
+                        int val = liveSpeed;
+                        boolean kmh = liveKmh;
+                        int accent = liveAccent;
+                        Bitmap bmp;
+                        if (mode == 1) {
+                            bmp = renderDigitalSpeedBitmap(dims[0], dims[1], val, kmh, accent);
+                        } else if (mode == 3) {
+                            bmp = renderSprintBitmap(dims[0], dims[1], val, kmh,
+                                CockpitLogic.clusterSpeedPercent(val, kmh, true), liveSprintState, accent);
+                        } else if (mode == 4) {
+                            bmp = renderSpeedClockBitmap(dims[0], dims[1], val, kmh, liveClock, accent);
+                        } else {
+                            bmp = renderSportArcBitmap(dims[0], dims[1], val, kmh,
+                                CockpitLogic.clusterSpeedPercent(val, kmh, false), accent);
+                        }
+                        reply.writeInt(1);
+                        bmp.writeToParcel(reply, Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
+                        bmp.recycle();
+                    } else {
+                        reply.writeInt(0);
+                    }
+                    break;
+                }
+                default:
+                    reply.writeInt(0); // int result 0, false, null parcelable or empty list
             }
-            Log.i(TAG, "NAV_PROVIDER_CALL code=" + code);
             return true;
         }
     };
@@ -57,6 +288,7 @@ public final class HondaNavProviderService extends Service {
 
     @Override
     public IBinder onBind(Intent intent) {
+        lastBoundAt = SystemClock.elapsedRealtime();
         Log.i(TAG, "NAV_PROVIDER_BOUND");
         return binder;
     }

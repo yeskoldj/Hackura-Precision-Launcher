@@ -8,10 +8,11 @@ final class CarNews {
     /** title, then up to seven lines. The first page is the installed version. */
     static final String[][] PAGES = {
         {"What\u2019s new",
-            "Adjustable Launcher Text size: Standard, Large, or Extra Large in Cockpit Menu \u2192 Appearance.",
-            "Scales app card titles, subtitles, greeting, Now Playing, idle widgets, and Cockpit Menu text.",
-            "Wired USB Android Auto + Phone Hotspot documented as a full dongle-free setup (no Wi-Fi Sharing needed).",
-            "Includes all mirror26 upgrades: Trackpad mode, precision side-edge scroll, AA 18.3 Cielo split screen, and cluster Now Playing."},
+            "OEM Speedometer MID Gauges: Digital Speed, Sport Arc (Type S), 0-60 Timer, and Speed + Clock.",
+            "Turn it on in Cockpit Menu \u2192 Clock \u2192 Cluster MID (Off by default; auto-yields to Google Maps / Waze).",
+            "Configurable MID top line: Compass + Time, Max Speed, Altitude, Drive Time, or Compass only.",
+            "MPH / KM/H toggle and optional MID trip odometer (keeps the left distance slot clean when Off).",
+            "Optional Digital Speed idle widget added in Cockpit Menu \u2192 Appearance \u2192 Idle widget."},
         {"What you can do: video and sound",
             "Car apps: YouTube, Netflix, Spotify, Plex, a browser and the sites you add on the phone.",
             "Side-panel button: moves between Android Auto and what you left open.",
@@ -27,6 +28,7 @@ final class CarNews {
             "Your name comes from the connected phone.",
             "The phone connects by itself when you start the car."},
         {"Earlier versions",
+            "mirror27: adjustable Launcher Text size (Standard / Large / Extra Large) and Wired USB + Hotspot guide.",
             "mirror26: Trackpad pointer mode, overhauled side-edge scroll, AA 18.3 Cielo & Light Mode split screen, cluster Now Playing.",
             "mirror25: split screen beside Android Auto, updated side-panel cycle, paged What\u2019s new, reliable welcome animation.",
             "mirror22: side-panel button returns to the video you left open. Cleaner message alerts.",

@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6** | Update from the app | **Yes: mirror28**, with a computer |
 | **5.5** | Update from the app | **Yes: mirror27**, with a computer |
 | **5.4** | Update from the app | **Yes: mirror26**, with a computer |
 | **5.3** | Update from the app | **Yes: mirror25**, with a computer |
@@ -16,6 +17,23 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6 / Vehicle mirror28] - 2026-12-26
+
+Unlocks **live full-color `120×120` custom gauges directly inside the OEM Acura RDX / TLX speedometer MID** (no root, no extra hardware required), plus updated Windows PowerShell setup documentation and a clean public repository layout.
+
+### Added
+- **Vehicle:** **OEM Speedometer MID Gauges** (*Cockpit Menu → Clock → Cluster MID*, `Off` by default):
+  - **`Digital`**: large, crisp digital speedometer (`MPH` / `KM/H`) matched to your active Hackura theme color.
+  - **`Sport Arc`**: Type S-inspired 270° radial arc gauge that fills with speed and shifts to Racing Red above 70%.
+  - **`0-60`**: automatic performance sprint timer (`0–60 MPH` / `0–100 KM/H`) that arms at `0`, launches live, and records your session `BEST` run.
+  - **`Speed+Clk`**: hybrid digital speed + digital clock rendered together inside the `120×120` OEM cluster canvas.
+- **Vehicle:** **Configurable MID top line** (*Cockpit Menu → Clock → MID top line*): choose `Time` (`W · 1:42`), `Max Spd` (`NE · MAX 78`), `Altitude` (`W · 1240 FT`), `Drive` (`E · 24:00`), or `Compass` (`WEST`) — all sized `<= 14` characters with zero branding clutter.
+- **Vehicle:** **`Speed units`** (`MPH` / `KM/H`), optional **`MID trip`** GPS odometer (`Off` by default to keep the left distance slot clean), optional **`Speed`** idle widget in the Precision Launcher, and **automatic Google Maps / Waze yield** (pauses custom MID gauges whenever Android Auto turn-by-turn navigation starts and resumes cleanly when guidance ends).
+- **Docs:** expanded Windows PowerShell installation & `ExecutionPolicy` troubleshooting in `README.md`, and added `docs/CLUSTER-TELEMETRY-ROADMAP.md` outlining the upcoming separate OBD-II Bluetooth / ECU telemetry add-on module.
+
+### Changed
+- **Repository:** removed internal R&D inspection scripts from the public tree so `main` stays focused strictly on production vehicle/phone code, installers, docs, and CI tests.
 
 ## [Phone 5.5 / Vehicle mirror27] - 2026-12-26
 

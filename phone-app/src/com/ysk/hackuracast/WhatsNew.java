@@ -6,10 +6,14 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 27;
+    static final int LATEST_VEHICLE = 28;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6", "28",
+            "28|OEM Speedometer MID Gauges: turn the Acura Navigation MID into a live full-color Digital Speedometer, Sport Arc (Type S), 0-60 Timer, or Speed + Clock (Cockpit Menu \u2192 Clock; auto-yields to Google Maps / Waze).",
+            "28|Configurable MID top line (Compass + Time, Max Speed, Altitude, Drive Time, or Compass), MPH / KM/H toggle, optional GPS Trip odometer, and optional Speed idle widget in the Launcher.",
+            "|Updated Windows PowerShell installation & ExecutionPolicy troubleshooting documentation and added the OBD-II Bluetooth / ECU telemetry roadmap."},
         {"5.5", "27",
             "27|Adjustable Launcher Text size: choose Standard, Large, or Extra Large in Cockpit Menu \u2192 Appearance for easier reading from the driver\u2019s seat.",
             "|Updated connection guide for Wired USB Android Auto + Phone Hotspot (no dongle and no Wi-Fi Sharing required)."},
@@ -65,6 +69,7 @@ final class WhatsNew {
         {"26", "Trackpad pointer mode", "Optional relative laptop-style cursor (Direct by default, switch anytime in Cockpit Menu \u2192 Touchpad) plus smoother side-edge scrolling."},
         {"26", "Cluster & HUD Now Playing", "What is playing in your Car Apps (YouTube, Spotify, Plex, etc.) shows on the Launcher card and the Acura speedometer MID / HUD."},
         {"27", "Adjustable Launcher Text size", "Choose Standard, Large, or Extra Large in Cockpit Menu \u2192 Appearance so app cards, Now Playing, and menus are easy to read from the driver\u2019s seat."},
+        {"28", "OEM Speedometer MID Gauges", "Live Digital Speedometer, Sport Arc, 0-60 Timer, or Speed + Clock inside the Acura Navigation MID, with configurable top line and automatic Google Maps / Waze yield."},
         {"21", "Steering-wheel buttons", "Next, previous and pause control the video on the car screen."},
         {"21", "Voice search", "The talk button searches inside the open app, YouTube for example. The phone's microphone listens."},
         {"21", "Welcome animation", "Your car and your name when you start it: 3 seconds, 5 seconds or off. Acura RDX or Acura TLX, both in Type S style. Pick yours in Settings."},

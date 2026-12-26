@@ -15,6 +15,10 @@ import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.location.Location;
+import android.location.LocationListener;
+import android.location.LocationManager;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.TextUtils;
@@ -182,6 +186,15 @@ public final class CarLauncherView extends FrameLayout {
     private TextView statusDotView;
     private TextView statusMainView;
     private TextView ipInfoView;
+    private LinearLayout speedCard;
+    private TextView speedKickerView;
+    private TextView speedValueView;
+    private TextView speedUnitBtn;
+    private TextView speedMetaView;
+    private boolean speedGpsActive = false;
+    private boolean speedHasFix = false;
+    private float speedMps = 0f;
+    private float speedBearing = Float.NaN;
     private TextView menuBtn;
     private TextView quickThemeBtn;
 
@@ -613,8 +626,46 @@ public final class CarLauncherView extends FrameLayout {
 
     public void teardown() {
         disposed=true;
+        stopSpeedGps();
         clockHandler.removeCallbacksAndMessages(null);
         if (wallpaperView != null) wallpaperView.release();
+    }
+
+    private final LocationListener speedGpsListener = new LocationListener() {
+        @Override public void onLocationChanged(Location loc) {
+            if (disposed || loc == null) return;
+            speedHasFix = true;
+            speedMps = loc.hasSpeed() ? loc.getSpeed() : 0f;
+            if (loc.hasBearing() && speedMps >= 1.0f) speedBearing = loc.getBearing();
+            if (widgetMode() == 4 && !hasActiveMediaTrack()) updateNowPlayingAndStatus();
+        }
+        @Override public void onStatusChanged(String p, int s, Bundle e) { }
+        @Override public void onProviderEnabled(String p) { }
+        @Override public void onProviderDisabled(String p) { }
+    };
+
+    private void syncSpeedGps() {
+        if (!disposed && widgetMode() == 4) {
+            if (speedGpsActive) return;
+            try {
+                LocationManager lm = (LocationManager) getContext().getApplicationContext().getSystemService(Context.LOCATION_SERVICE);
+                if (lm != null) {
+                    lm.requestLocationUpdates(LocationManager.GPS_PROVIDER, 500L, 0f, speedGpsListener, Looper.getMainLooper());
+                    speedGpsActive = true;
+                }
+            } catch (RuntimeException ignored) { }
+        } else {
+            stopSpeedGps();
+        }
+    }
+
+    private void stopSpeedGps() {
+        if (!speedGpsActive) return;
+        speedGpsActive = false;
+        try {
+            LocationManager lm = (LocationManager) getContext().getApplicationContext().getSystemService(Context.LOCATION_SERVICE);
+            if (lm != null) lm.removeUpdates(speedGpsListener);
+        } catch (RuntimeException ignored) { }
     }
 
     private void selectThemeLocally(String themeId) {
@@ -1215,6 +1266,69 @@ public final class CarLauncherView extends FrameLayout {
         stCardLp.setMargins(0, 0, 0, 16);
         leftPanel.addView(statusCard, stCardLp);
 
+        // Idle Widget 4: Digital Speedometer Card (GPS MPH / KM/H + Compass Heading)
+        speedCard = new LinearLayout(getContext());
+        speedCard.setOrientation(LinearLayout.VERTICAL);
+        speedCard.setPadding(20, 14, 20, 14);
+        speedCard.setVisibility(View.GONE);
+
+        LinearLayout spHdr = new LinearLayout(getContext());
+        spHdr.setOrientation(LinearLayout.HORIZONTAL);
+        spHdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        speedKickerView = new TextView(getContext());
+        speedKickerView.setText("DIGITAL SPEED");
+        speedKickerView.setTypeface(null, Typeface.BOLD);
+        speedKickerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f);
+        speedKickerView.setLetterSpacing(0.16f);
+        spHdr.addView(speedKickerView, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        speedUnitBtn = new TextView(getContext());
+        speedUnitBtn.setText("MPH");
+        speedUnitBtn.setTextColor(Color.WHITE);
+        speedUnitBtn.setTypeface(null, Typeface.BOLD);
+        speedUnitBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f);
+        speedUnitBtn.setPadding(14, 6, 14, 6);
+        speedUnitBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                int next = setting("speed_kmh", 0) == 1 ? 0 : 1;
+                prefs.edit().putInt(key("speed_kmh"), next).apply();
+                syncClusterGauge();
+                updateNowPlayingAndStatus();
+            }
+        });
+        spHdr.addView(speedUnitBtn);
+        speedCard.addView(spHdr);
+
+        LinearLayout spBody = new LinearLayout(getContext());
+        spBody.setOrientation(LinearLayout.HORIZONTAL);
+        spBody.setGravity(Gravity.BOTTOM | Gravity.START);
+
+        speedValueView = new TextView(getContext());
+        speedValueView.setText("0");
+        speedValueView.setTextColor(Color.WHITE);
+        speedValueView.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD_ITALIC));
+        speedValueView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 68f);
+        speedValueView.setIncludeFontPadding(false);
+        spBody.addView(speedValueView);
+
+        speedMetaView = new TextView(getContext());
+        speedMetaView.setText("GPS  \u00B7  WAITING");
+        speedMetaView.setTextColor(0xFF94A3B8);
+        speedMetaView.setTypeface(null, Typeface.BOLD);
+        speedMetaView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        speedMetaView.setSingleLine(true);
+        speedMetaView.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams spmLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        spmLp.setMargins(16, 0, 0, 10);
+        spBody.addView(speedMetaView, spmLp);
+        speedCard.addView(spBody);
+
+        LinearLayout.LayoutParams spCardLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        spCardLp.setMargins(0, 0, 0, 16);
+        leftPanel.addView(speedCard, spCardLp);
+
         // Bottom Native In-Car Quick Dock (Cockpit Menu + Quick Theme Cycle)
         LinearLayout dockRow = new LinearLayout(getContext());
         dockRow.setOrientation(LinearLayout.HORIZONTAL);
@@ -1513,6 +1627,8 @@ public final class CarLauncherView extends FrameLayout {
     int padResponse() { return setting("response", 1); }
     boolean trackpadMode() { return setting("pointer_mode", 0) == 1; }
     int textSizeMode() { return CockpitLogic.normalizeTextSize(setting("text_size", 0)); }
+    int clusterMode() { return CockpitLogic.normalizeClusterMode(setting("cluster_mid", 0)); }
+    int clusterTopMode() { return CockpitLogic.normalizeClusterTop(setting("cluster_top", 0)); }
     float textScale() { return CockpitLogic.textScale(textSizeMode()); }
     float menuTextScale() { return CockpitLogic.menuTextScale(textSizeMode()); }
     int cursorDelay() { return CockpitLogic.cursorDelay(setting("cursor",1)); }
@@ -1634,7 +1750,7 @@ public final class CarLauncherView extends FrameLayout {
             optionsH(panel,52,"Brightness","dim",setting("dim",2),"60%","80%","100%");
             optionsH(panel,54,"Text size","text_size",textSizeMode(),"Standard","Large","Extra Large");
             optionsH(panel,54,"Entrance","entrance",entranceMode(),"Instant","Fade","Glide","Zoom","Cascade","Horizon");
-            optionsH(panel,54,"Idle widget","widget",widgetMode(),"Quick","Trip","Status","Clean");
+            optionsH(panel,54,"Idle widget","widget",widgetMode(),"Quick","Trip","Status","Clean","Speed");
             cell(row(panel,42),photoNote.length()>0 ? photoNote : setting("wall",0)>=3 ? wallpaperView.photoStatus :
                 "Receive photo lets Hackura Launcher send a wallpaper from your phone.",17,0xFFB9C7DA,1f,null,false);
             LinearLayout lastRow=row(panel,54);
@@ -1644,21 +1760,35 @@ public final class CarLauncherView extends FrameLayout {
             choice(lastRow,"Right","side:1",panelSide()==1);
             break;
         case 1:
-            LinearLayout clkRow1 = row(panel, 66);
+            LinearLayout clkRow1 = row(panel, 56);
             cell(clkRow1, "Clock style", 20, Color.WHITE, 1.2f, null, false);
             cell(clkRow1, "Minimal", 19, Color.WHITE, 1f, "clock_style:0", clockStyle() == 0);
             cell(clkRow1, "Chrono", 19, Color.WHITE, 1f, "clock_style:1", clockStyle() == 1);
             cell(clkRow1, "Sport", 19, Color.WHITE, 1f, "clock_style:2", clockStyle() == 2);
             cell(clkRow1, "Stacked", 19, Color.WHITE, 1f, "clock_style:3", clockStyle() == 3);
-            LinearLayout clkRow2 = row(panel, 66);
+            LinearLayout clkRow2 = row(panel, 56);
             cell(clkRow2, "More styles", 20, Color.WHITE, 1.2f, null, false);
             cell(clkRow2, "Classic", 19, Color.WHITE, 1f, "clock_style:4", clockStyle() == 4);
             cell(clkRow2, "GT Digital", 19, Color.WHITE, 1f, "clock_style:5", clockStyle() == 5);
             cell(clkRow2, "Tacho", 19, Color.WHITE, 1f, "clock_style:6", clockStyle() == 6);
             cell(clkRow2, "", 19, Color.WHITE, 1f, null, false);
-            options(panel,"Digital format","hours",setting("hours",0),"12 hours","24 hours");
-            options(panel,"Date","date",setting("date",1),"Hidden","Visible");
-            note(panel,"7 cockpit clock designs: Minimal, Sport, Stacked, GT Digital and Chrono, Classic, Tacho dials.");
+            LinearLayout fmtDate = row(panel, 56);
+            cell(fmtDate, "Format", 20, Color.WHITE, 1.0f, null, false);
+            choice(fmtDate, "12h", "hours:0", setting("hours", 0) == 0);
+            choice(fmtDate, "24h", "hours:1", setting("hours", 0) == 1);
+            cell(fmtDate, "Date", 20, Color.WHITE, 0.9f, null, false);
+            choice(fmtDate, "Hidden", "date:0", setting("date", 1) == 0);
+            choice(fmtDate, "Visible", "date:1", setting("date", 1) == 1);
+            optionsH(panel, 58, "Cluster MID", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", "0-60", "Speed+Clk");
+            optionsH(panel, 58, "MID top line", "cluster_top", clusterTopMode(), "Time", "Max Spd", "Altitude", "Drive", "Compass");
+            LinearLayout spdRow = row(panel, 58);
+            cell(spdRow, "Speed units", 20, Color.WHITE, 1.25f, null, false);
+            choice(spdRow, "MPH", "speed_kmh:0", setting("speed_kmh", 0) == 0);
+            choice(spdRow, "KM/H", "speed_kmh:1", setting("speed_kmh", 0) == 1);
+            cell(spdRow, "MID trip", 20, Color.WHITE, 1.05f, null, false);
+            choice(spdRow, "Off", "cluster_trip:0", setting("cluster_trip", 0) == 0);
+            choice(spdRow, "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
+            note(panel, "Cluster MID draws live gauges on the Acura Navigation MID and auto-yields to Google Maps / Waze.");
             break;
         case 2:
             List<AppItem> items=arranged(true);
@@ -1990,6 +2120,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             statusCard.setVisibility(View.GONE);
             if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
             if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+            if (speedCard != null) speedCard.setVisibility(View.GONE);
             nowPlayingCard.setVisibility(View.VISIBLE);
             setMusicExpanded(true);
             npBackdrop.setArt(npArt, theme.cardGlass);
@@ -2016,11 +2147,32 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             statusCard.setVisibility(View.GONE);
             if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
             if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+            if (speedCard != null) speedCard.setVisibility(View.GONE);
+            return;
+        }
+        if (wMode == 4 && speedCard != null) { // Digital Speedometer
+            statusCard.setVisibility(View.GONE);
+            if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
+            if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+            speedCard.setVisibility(View.VISIBLE);
+            speedCard.setBackground(makeRounded(theme.cardGlass, 20f, 0x24FFFFFF, 1));
+            speedKickerView.setTextColor(theme.accent);
+            boolean kmh = setting("speed_kmh", 0) == 1;
+            int val = CockpitLogic.speedDisplay(speedMps, kmh);
+            speedValueView.setText(String.valueOf(val));
+            speedValueView.setShadowLayer(10f, 0f, 2f, withAlpha(theme.accent, 0x50));
+            speedUnitBtn.setText(kmh ? "KM/H" : "MPH");
+            speedUnitBtn.setBackground(makeRounded(withAlpha(theme.accent, 0x28), 11f, withAlpha(theme.accent, 0x80), 1));
+            String meta = !speedHasFix ? "GPS  \u00B7  WAITING"
+                : (val == 0 ? "GPS  \u00B7  PARKED"
+                    : "GPS  \u00B7  " + CockpitLogic.compassHeading(speedBearing));
+            speedMetaView.setText(meta);
             return;
         }
         if (wMode == 0 && quickDriveCard != null) { // Quick Drive
             statusCard.setVisibility(View.GONE);
             if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+            if (speedCard != null) speedCard.setVisibility(View.GONE);
             quickDriveCard.setVisibility(View.VISIBLE);
             quickDriveCard.setBackground(makeRounded(theme.cardGlass, 20f, 0x24FFFFFF, 1));
             qdDotView.setTextColor(phoneConnected ? 0xFF22C55E : 0xFFF59E0B);
@@ -2035,6 +2187,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         if (wMode == 1 && tripTimerCard != null) { // Trip Timer
             statusCard.setVisibility(View.GONE);
             if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
+            if (speedCard != null) speedCard.setVisibility(View.GONE);
             tripTimerCard.setVisibility(View.VISIBLE);
             tripTimerCard.setBackground(makeRounded(theme.cardGlass, 20f, 0x24FFFFFF, 1));
             tripKickerView.setTextColor(theme.accent);
@@ -2049,6 +2202,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         // wMode == 2: Classic Status Card
         if (quickDriveCard != null) quickDriveCard.setVisibility(View.GONE);
         if (tripTimerCard != null) tripTimerCard.setVisibility(View.GONE);
+        if (speedCard != null) speedCard.setVisibility(View.GONE);
         statusCard.setVisibility(View.VISIBLE);
         statusCard.setBackground(makeRounded(theme.cardGlass, 20f, 0x24FFFFFF, 1));
         if (phoneConnected) {
@@ -2133,6 +2287,9 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         if (statusDotView != null) statusDotView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
         if (statusMainView != null) statusMainView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f * s);
         if (ipInfoView != null) ipInfoView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
+        if (speedKickerView != null) speedKickerView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 12f * s);
+        if (speedUnitBtn != null) speedUnitBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 13f * ms);
+        if (speedMetaView != null) speedMetaView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
         if (menuBtn != null) menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
         if (quickThemeBtn != null) quickThemeBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
         if (stageHeaderLabel != null) stageHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
@@ -2140,9 +2297,16 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         if (pageNextBtn != null) pageNextBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ms);
     }
 
+    private void syncClusterGauge() {
+        HondaNavBridge.configureClusterGauge(getContext(), clusterMode(), clusterTopMode(),
+            setting("speed_kmh", 0) == 1, setting("cluster_trip", 0) == 1, setting("hours", 0) == 1, theme.accent);
+    }
+
     private void applyThemeAndApps() {
         applyPanelSide();
         applyTextScale();
+        syncSpeedGps();
+        syncClusterGauge();
         int cStyle = clockStyle();
         boolean isAnalog = (cStyle == 1 || cStyle == 4 || cStyle == 6);
         boolean isStacked = (cStyle == 3);

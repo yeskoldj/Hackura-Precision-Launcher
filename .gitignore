@@ -40,3 +40,6 @@ preview-*.html
 .DS_Store
 __pycache__/
 *.pyc
+
+# Owner-only local R&D / ADB inspection scripts (never tracked on public main)
+private-tools/

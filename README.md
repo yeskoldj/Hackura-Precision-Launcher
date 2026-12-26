@@ -40,6 +40,7 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 - **Hands-free:** the phone connects by itself when the car starts.
 - **Split screen with Android Auto:** watch video in one of Android Auto's two cards while maps and navigation stay visible beside it — works with Coolwalk, Android Auto 18.3+ (Cielo edge-to-edge), Dark & Light Mode, with touchpad control on both sides.
 - **Optional Trackpad pointer mode & precision edge scroll:** keep the default 1:1 `Direct` touchpad or switch to relative laptop-style `Trackpad` mode in *Cockpit Menu → Touchpad*, paired with an overhauled right-edge scroll strip.
+- **OEM Speedometer MID Gauges (no root, no extra hardware):** turn the Acura gauge cluster's `Navigation` tab into a live full-color `120×120` **Digital Speedometer**, **Sport Arc (Type S)**, **0–60 Timer**, or **Speed + Clock** with configurable top info (`Time`, `Max Speed`, `Altitude`, `Drive Time`, `Compass`) and automatic Google Maps / Waze yield. *(Upcoming OBD-II Bluetooth / ECU telemetry expansion: see [Cluster Telemetry Roadmap](docs/CLUSTER-TELEMETRY-ROADMAP.md)).*
 - **Car App Now Playing on Gauge Cluster & Launcher:** what is playing in YouTube, Spotify, Plex, or Netflix appears on the Launcher's Now Playing card and forwards to the Acura speedometer MID / HUD.
 - **One button for everything:** the side-panel button cycles Android Auto, your open app, split screen and the launcher.
 - **Welcome animation** with your car (RDX or TLX, Type S style) and your name each time you start it.
@@ -155,24 +156,31 @@ chmod +x install-hackura-launcher.sh
 ### Option B — Windows PowerShell (`install-hackura-launcher.ps1`)
 Works on **Windows PowerShell 5.1** (built into Windows 10/11) and **PowerShell 7+**.
 
-Open PowerShell inside the project folder:
+> **Important for Windows Users — Do NOT Double-Click `install-hackura-launcher.ps1`:**
+> Double-clicking a `.ps1` file in Windows File Explorer will **not** run the installer (Windows opens it in Notepad or closes it immediately). You must open **PowerShell inside the extracted project folder** and run the command there.
 
-```powershell
-# Interactive CLI menu
-.\install-hackura-launcher.ps1
+#### Step-by-Step (Windows)
+1. Extract the downloaded ZIP file.
+2. Open the extracted folder containing `install-hackura-launcher.ps1`.
+3. Open PowerShell directly in that directory by typing `powershell` in the File Explorer address bar and pressing **Enter**.
+4. If Windows blocks script execution (`Running scripts is disabled on this system` / `PSSecurityException` / `UnauthorizedAccess`), allow scripts for this PowerShell session only:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   ```
+5. Run the installer from the same PowerShell window:
+   ```powershell
+   # Interactive CLI menu
+   .\install-hackura-launcher.ps1
 
-# Direct commands
-.\install-hackura-launcher.ps1 auto          # Guided full install: RDX/TLX -> Phone
-.\install-hackura-launcher.ps1 vehicle       # Install/update on Acura RDX or TLX (aliases: car, rdx, tlx)
-.\install-hackura-launcher.ps1 phone         # Install Hackura Launcher on connected Android phone
-.\install-hackura-launcher.ps1 build-phone   # Rebuild & sign HackuraLauncher.apk from phone-app\ source
-.\install-hackura-launcher.ps1 vehicle-menu  # Vehicle tools: Check, Compat, Uninstall, SaveLogs, Devices
-```
+   # Or direct commands
+   .\install-hackura-launcher.ps1 auto          # Guided full install: RDX/TLX -> Phone
+   .\install-hackura-launcher.ps1 vehicle       # Install/update on Acura RDX or TLX (aliases: car, rdx, tlx)
+   .\install-hackura-launcher.ps1 phone         # Install Hackura Launcher on connected Android phone
+   .\install-hackura-launcher.ps1 build-phone   # Rebuild & sign HackuraLauncher.apk from phone-app\ source
+   .\install-hackura-launcher.ps1 vehicle-menu  # Vehicle tools: Check, Compat, Uninstall, SaveLogs, Devices
+   ```
 
-> If Windows blocks local PowerShell scripts (`ExecutionPolicy`), run:
-> ```powershell
-> powershell -ExecutionPolicy Bypass -File .\install-hackura-launcher.ps1 auto
-> ```
+> **Note:** `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force` is temporary, requires **no Administrator privileges**, applies only to the current PowerShell window, and automatically restores your previous policy when you close PowerShell. (See also [Windows — PowerShell Script Execution Disabled](#windows--powershell-script-execution-disabled) in Troubleshooting.)
 
 ### After Installing
 1. Unplug the laptop from the vehicle and switch car **USB Mode** back from **ADB** to **CARPLAY / Android Auto**.
@@ -352,7 +360,8 @@ One phone, one driver: the car greets whoever's phone is connected, using the na
 - **Welcome animation** (phone **Settings → Welcome animation**): your car and your name, each time you start the car. `Precision` (3 s), `Sport` (5 s) or `Off`, with an RDX in Type S style. Any touch, touchpad move or button ends it, and it never plays more than 3 minutes after the start.
 - **6 Entrance Animations** (`Cockpit Menu → Appearance → Entrance` or phone **Settings**):
   - `Instant`, `Fade`, `Glide`, `Zoom`, `Cascade` (staggered card waterfall), `Horizon` (luminous horizon sweep).
-- **4 Left-Panel Idle Widgets** (`Cockpit Menu → Appearance → Idle widget`):
+- **4 Left-Panel Idle Widgets + Optional Speed Widget** (`Cockpit Menu → Appearance → Idle widget`): `Quick`, `Trip`, `Status`, `Clean`, or `Speed`.
+- **OEM Speedometer MID Gauges** (`Cockpit Menu → Clock → Cluster MID`): `Off`, `Digital`, `Sport Arc`, `0-60`, or `Speed+Clk`, with `MID top line` (`Time`, `Max Spd`, `Altitude`, `Drive`, `Compass`), `MPH` / `KM/H`, and optional `MID trip` odometer. Auto-yields to Google Maps / Waze turn-by-turn directions. See [docs/CLUSTER-TELEMETRY-ROADMAP.md](docs/CLUSTER-TELEMETRY-ROADMAP.md) for the upcoming separate **OBD-II Bluetooth / KTuner ECU telemetry** expansion (requires an external OBD-II Bluetooth adapter).
   - `Quick` (Phone status + your name + 1-tap `Open Android Auto`), `Trip` (live `DRIVE TIME` timer with `Reset`), `Status` (classic card), `Clean` (open wallpaper).
   - Whenever music plays in Android Auto, the **Now Playing** card (live album art, track info, and vector `|◀`, `▶/||`, `▶|` controls) automatically takes over.
 - **Your name:** set it in **Hackura Launcher → Settings** on your phone to personalize the greeting (`GOOD EVENING · YEREMI`). Leave it blank to show the greeting alone.
@@ -382,8 +391,36 @@ Mode 1 runs web apps on an independent 2nd screen while your phone stays free. U
   - On the car: confirm USB Mode is set to **ADB**, then accept the RSA fingerprint prompt on screen if shown.
   - On the phone: unlock the phone screen and tap **Allow USB debugging (Always allow)**.
 - **Linux `no permissions` on ADB:** Install `android-udev` rules and run `sudo udevadm control --reload-rules && sudo udevadm trigger`.
-- **Windows blocks `.ps1` script execution:** Run `powershell -ExecutionPolicy Bypass -File .\install-hackura-launcher.ps1 auto`.
 - **`Compat` did not match:** Do **not** force-install on an untested firmware version. Share the report saved in `rdx-kit/installer/reports/` first.
+
+### Windows — PowerShell Script Execution Disabled
+
+**Error:**
+- `Running scripts is disabled on this system`
+- `PSSecurityException`
+- `UnauthorizedAccess`
+
+This occurs when Windows PowerShell's execution policy prevents the Hackura installer from running. It is **not** a Hackura Launcher bug.
+
+**Solution:**
+1. Extract the downloaded ZIP file.
+2. Open the extracted folder containing `install-hackura-launcher.ps1`.
+3. Open PowerShell directly in that directory by typing `powershell` in the File Explorer address bar and pressing **Enter**.
+4. Execute the following command:
+   ```powershell
+   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
+   ```
+5. Run the installer from the same PowerShell window:
+   ```powershell
+   .\install-hackura-launcher.ps1
+   ```
+
+**Important:**
+- Do not simply double-click the `.ps1` file.
+- Only run the installer downloaded from the official Hackura repository.
+- This execution policy change is temporary and applies only to the current PowerShell session.
+- Administrator privileges are not required to change the process-level execution policy.
+- Closing PowerShell automatically restores the previous policy.
 
 ### Network, IP & Wireless Dongle Connection
 - **`Receiver unreachable` / `EHOSTUNREACH` / `No route to host`:**
