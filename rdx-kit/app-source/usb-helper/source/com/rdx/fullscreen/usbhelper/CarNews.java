@@ -8,11 +8,11 @@ final class CarNews {
     /** title, then up to seven lines. The first page is the installed version. */
     static final String[][] PAGES = {
         {"What\u2019s new",
+            "Fixed Cluster MID startup race when already enabled on boot, with automatic recovery.",
+            "MID top line now includes Auto mode: rotates Time, Max Speed, Altitude, and Drive Time every 6 s.",
             "OEM Speedometer MID Gauges: Digital Speed, Sport Arc (Type S), 0-60 Timer, and Speed + Clock.",
             "Turn it on in Cockpit Menu \u2192 Clock \u2192 Cluster MID (Off by default; auto-yields to Google Maps / Waze).",
-            "Configurable MID top line: Compass + Time, Max Speed, Altitude, Drive Time, or Compass only.",
-            "MPH / KM/H toggle and optional MID trip odometer (keeps the left distance slot clean when Off).",
-            "Optional Digital Speed idle widget added in Cockpit Menu \u2192 Appearance \u2192 Idle widget."},
+            "MPH / KM/H toggle, optional MID trip odometer, and optional Speed idle widget."},
         {"What you can do: video and sound",
             "Car apps: YouTube, Netflix, Spotify, Plex, a browser and the sites you add on the phone.",
             "Side-panel button: moves between Android Auto and what you left open.",

@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.1** | Update from the app | **Yes: mirror29**, with a computer |
 | **5.6** | Update from the app | **Yes: mirror28**, with a computer |
 | **5.5** | Update from the app | **Yes: mirror27**, with a computer |
 | **5.4** | Update from the app | **Yes: mirror26**, with a computer |
@@ -17,6 +18,16 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.1 / Vehicle mirror29] - 2026-12-26
+
+Hotfix for **Cluster MID** startup reliability plus an **`Auto`** rotating top-line mode.
+
+### Added
+- **Vehicle:** **`Auto`** mode in *Cockpit Menu → Clock → MID top line* (`Auto` | `Time` | `Max Spd` | `Altitude` | `Compass`) that automatically rotates every 6 seconds between **Compass + Time**, **Max Speed**, **Altitude**, and **Drive Time**.
+
+### Fixed
+- **Vehicle:** eliminated a startup race condition between `CarLauncherView` and `AaSessionService` when `Cluster MID` was already enabled on boot (moved all `HondaNavBridge` registration/focus handoffs onto a single process-wide serial worker, guarded stale `onGuidingFocusLost` callbacks, added automatic recovery when `setManeuvers` returns `< 0`, and cleared early-boot `dead` state on user selection).
 
 ## [Phone 5.6 / Vehicle mirror28] - 2026-12-26
 
