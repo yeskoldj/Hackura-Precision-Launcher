@@ -46,7 +46,7 @@ public class CheckCockpit {
         expect(CockpitLogic.cursorDelay(0)==1800 && CockpitLogic.cursorDelay(2)==6000);
         Set<String> keys = new HashSet<String>();
         for(int i=0;i<3;i++) {
-            for(String key:Arrays.asList("wall","dim","text_size","cluster_mid","cluster_top","cluster_trip","entrance","analog","clock_style","widget","speed_kmh","side","icons","hours","date","response","pointer_mode","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
+            for(String key:Arrays.asList("wall","dim","text_size","cluster_mid","cluster_top","cluster_trip","cluster_nav_speed","entrance","analog","clock_style","widget","speed_kmh","side","icons","hours","date","response","pointer_mode","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
                 expect(keys.add(CockpitLogic.key(i,key)));
             float previous=-1;
             for(int j=0;j<=1000;j++){

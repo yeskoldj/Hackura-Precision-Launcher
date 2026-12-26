@@ -6,10 +6,12 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 30;
+    static final int LATEST_VEHICLE = 31;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.3", "31",
+            "31|Nav MID Arrow + Speed: Google Maps / Waze turn arrows inside the Acura speedometer MID now match your active Hackura theme color (e.g. Racing Red) and show live digital speed underneath by default, alongside street name and turn distance (switchable between Arrow + Speed and Arrow only in Cockpit Menu \u2192 Clock)."},
         {"5.6.2", "30",
             "30|Fixed missing Google Maps / Waze turn-by-turn arrows in the Acura speedometer MID when Cluster MID gauges are enabled: renders crisp 120x120 vector turn arrows (straight, left/right, slight/sharp, ramps, fork, merge, U-turn, roundabouts, and destination) with seamless handoff back to live gauges when guidance ends."},
         {"5.6.1", "29",

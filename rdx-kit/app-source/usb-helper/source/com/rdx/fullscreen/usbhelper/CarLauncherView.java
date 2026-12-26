@@ -1760,35 +1760,39 @@ public final class CarLauncherView extends FrameLayout {
             choice(lastRow,"Right","side:1",panelSide()==1);
             break;
         case 1:
-            LinearLayout clkRow1 = row(panel, 56);
+            LinearLayout clkRow1 = row(panel, 50);
             cell(clkRow1, "Clock style", 20, Color.WHITE, 1.2f, null, false);
             cell(clkRow1, "Minimal", 19, Color.WHITE, 1f, "clock_style:0", clockStyle() == 0);
             cell(clkRow1, "Chrono", 19, Color.WHITE, 1f, "clock_style:1", clockStyle() == 1);
             cell(clkRow1, "Sport", 19, Color.WHITE, 1f, "clock_style:2", clockStyle() == 2);
             cell(clkRow1, "Stacked", 19, Color.WHITE, 1f, "clock_style:3", clockStyle() == 3);
-            LinearLayout clkRow2 = row(panel, 56);
+            LinearLayout clkRow2 = row(panel, 50);
             cell(clkRow2, "More styles", 20, Color.WHITE, 1.2f, null, false);
             cell(clkRow2, "Classic", 19, Color.WHITE, 1f, "clock_style:4", clockStyle() == 4);
             cell(clkRow2, "GT Digital", 19, Color.WHITE, 1f, "clock_style:5", clockStyle() == 5);
             cell(clkRow2, "Tacho", 19, Color.WHITE, 1f, "clock_style:6", clockStyle() == 6);
             cell(clkRow2, "", 19, Color.WHITE, 1f, null, false);
-            LinearLayout fmtDate = row(panel, 56);
+            LinearLayout fmtDate = row(panel, 50);
             cell(fmtDate, "Format", 20, Color.WHITE, 1.0f, null, false);
             choice(fmtDate, "12h", "hours:0", setting("hours", 0) == 0);
             choice(fmtDate, "24h", "hours:1", setting("hours", 0) == 1);
             cell(fmtDate, "Date", 20, Color.WHITE, 0.9f, null, false);
             choice(fmtDate, "Hidden", "date:0", setting("date", 1) == 0);
             choice(fmtDate, "Visible", "date:1", setting("date", 1) == 1);
-            optionsH(panel, 58, "Cluster MID", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", "0-60", "Speed+Clk");
-            optionsH(panel, 58, "MID top line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
-            LinearLayout spdRow = row(panel, 58);
+            optionsH(panel, 52, "Cluster MID", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", "0-60", "Speed+Clk");
+            optionsH(panel, 52, "MID top line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
+            LinearLayout spdRow = row(panel, 52);
             cell(spdRow, "Speed units", 20, Color.WHITE, 1.25f, null, false);
             choice(spdRow, "MPH", "speed_kmh:0", setting("speed_kmh", 0) == 0);
             choice(spdRow, "KM/H", "speed_kmh:1", setting("speed_kmh", 0) == 1);
             cell(spdRow, "MID trip", 20, Color.WHITE, 1.05f, null, false);
             choice(spdRow, "Off", "cluster_trip:0", setting("cluster_trip", 0) == 0);
             choice(spdRow, "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
-            note(panel, "Cluster MID draws live gauges on the Acura Navigation MID and auto-yields to Google Maps / Waze.");
+            LinearLayout navRow = row(panel, 52);
+            cell(navRow, "Nav MID", 20, Color.WHITE, 1.25f, null, false);
+            choice(navRow, "Arrow + Speed", "cluster_nav_speed:1", setting("cluster_nav_speed", 1) == 1);
+            choice(navRow, "Arrow only", "cluster_nav_speed:0", setting("cluster_nav_speed", 1) == 0);
+            note(panel, "Cluster MID draws live gauges on the Acura Navigation MID; Nav MID shows theme-colored arrows + speed in Google Maps / Waze.");
             break;
         case 2:
             List<AppItem> items=arranged(true);
@@ -2299,7 +2303,8 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
 
     private void syncClusterGauge() {
         HondaNavBridge.configureClusterGauge(getContext(), clusterMode(), clusterTopMode(),
-            setting("speed_kmh", 0) == 1, setting("cluster_trip", 0) == 1, setting("hours", 0) == 1, theme.accent);
+            setting("speed_kmh", 0) == 1, setting("cluster_trip", 0) == 1,
+            setting("cluster_nav_speed", 1) == 1, setting("hours", 0) == 1, theme.accent);
     }
 
     private void applyThemeAndApps() {

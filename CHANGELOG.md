@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.3** | Update from the app | **Yes: mirror31**, with a computer |
 | **5.6.2** | Update from the app | **Yes: mirror30**, with a computer |
 | **5.6.1** | Update from the app | **Yes: mirror29**, with a computer |
 | **5.6** | Update from the app | **Yes: mirror28**, with a computer |
@@ -19,6 +20,16 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.3 / Vehicle mirror31] - 2026-12-26
+
+Upgrades active Google Maps / Waze navigation in the Acura speedometer MID with **theme-colored turn arrows + live digital speed**.
+
+### Added
+- **Vehicle:** **Nav MID (`Arrow + Speed` | `Arrow only`)** in *Cockpit Menu → Clock* (`Arrow + Speed` enabled by default when `Cluster MID` is active).
+  - Turn arrows automatically match your active Hackura theme accent color (e.g. Racing Red `#FF0033` in Type S / Sport theme).
+  - Displays live GPS digital speed (`MPH` / `KM/H`) right beneath the turn arrow inside the `120×120` OEM MID canvas while preserving the native street name on top and live turn distance on the left.
+  - Updates speed cleanly on the fly without flickering or clearing the OEM turn distance, and reacts immediately if you change theme, units, or `Nav MID` mode mid-route.
 
 ## [Phone 5.6.2 / Vehicle mirror30] - 2026-12-26
 

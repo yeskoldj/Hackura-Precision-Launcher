@@ -8,8 +8,8 @@ final class CarNews {
     /** title, then up to seven lines. The first page is the installed version. */
     static final String[][] PAGES = {
         {"What\u2019s new",
-            "Fixed missing Google Maps / Waze turn arrows in the speedometer MID when Cluster MID is enabled.",
-            "Renders crisp 120x120 vector turn arrows during navigation and returns cleanly to live gauges after.",
+            "Nav MID Arrow + Speed: Google Maps / Waze turn arrows match your Hackura theme color + live speed below.",
+            "Switchable between Arrow + Speed (default) and Arrow only in Cockpit Menu \u2192 Clock \u2192 Nav MID.",
             "Auto-rotating MID top line cycles Time, Max Speed, Altitude, and Drive Time every 6 s.",
             "OEM Speedometer MID Gauges: Digital Speed, Sport Arc (Type S), 0-60 Timer, and Speed + Clock.",
             "Turn it on in Cockpit Menu \u2192 Clock \u2192 Cluster MID (Off by default; MPH / KM/H + optional MID trip)."},
