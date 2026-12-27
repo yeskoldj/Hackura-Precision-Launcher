@@ -50,6 +50,7 @@ public final class MainActivity extends Activity {
     private static final int REQ_VOICE_SEARCH = 104;
     private static final int REQ_VOICE_TYPE = 105;
     private static final int REQ_COMPANION_BT = 106;
+    private static final int REQ_PICK_VEHICLE_OTA = 108; // 107 is WallpaperPicker.REQUEST
     private static final String PREFS = "hackura_cast_prefs";
 
     private static final int BG_PAGE = 0xFF0A0E17;
@@ -74,8 +75,8 @@ public final class MainActivity extends Activity {
     private TextView statusView;
     private TextView photoLabel;
     private WallpaperPicker wallpaper;
-    private TextView updateLabel, vehicleLabel;
-    private Button vehicleBtn;
+    private TextView updateLabel, vehicleLabel, otaStatusLabel;
+    private Button vehicleBtn, sendVehicleOtaBtn;
     private boolean resumed;
     private Button updateBtn;
     private TextView carBtStatusView;
@@ -1092,6 +1093,12 @@ public final class MainActivity extends Activity {
             if(resultCode==RESULT_OK && data!=null && data.getData()!=null) wallpaper.prepare(data.getData());
             return;
         }
+        if (requestCode == REQ_PICK_VEHICLE_OTA) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                stageAndSendVehicleOta(data.getData());
+            }
+            return;
+        }
         if (requestCode == REQ_COMPANION_BT && resultCode == RESULT_OK && data != null) {
             BluetoothDevice dev = data.getParcelableExtra(CompanionDeviceManager.EXTRA_DEVICE);
             if (dev != null) {
@@ -1474,16 +1481,66 @@ public final class MainActivity extends Activity {
             if (AppUpdater.available != null) AppUpdater.install(this); else AppUpdater.check(this, true);
         });
         card.addView(updateBtn, marginBottom(8));
+        sendVehicleOtaBtn = makeRowBtn("Send Vehicle Update (.apk over Wi-Fi)", 0xFF0F2E22, 0x6622C55E, v -> pickVehicleOtaApk());
+        card.addView(sendVehicleOtaBtn, marginBottom(6));
+        otaStatusLabel = makeText("", 12, 0xFF93C5FD, false);
+        otaStatusLabel.setVisibility(View.GONE);
+        card.addView(otaStatusLabel, marginBottom(8));
         card.addView(makeRowBtn("Features and versions", 0xFF1E293B, BORDER_SUBTLE, v -> showEverything()));
         paintUpdate();
         return card;
+    }
+
+    private void pickVehicleOtaApk() {
+        if (!CastService.isRunning || CastService.activeMode != CastService.MODE_STANDBY) {
+            showInfoDialog("Connect to Vehicle First",
+                "Connect Hackura Launcher in Hands-Free Standby over Wi-Fi, then select your signed vehicle update .apk.");
+            return;
+        }
+        Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        pick.addCategory(Intent.CATEGORY_OPENABLE);
+        pick.setType("*/*");
+        pick.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        pick.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "application/vnd.android.package-archive", "application/octet-stream" });
+        try {
+            startActivityForResult(pick, REQ_PICK_VEHICLE_OTA);
+        } catch (Exception e) {
+            Toast.makeText(this, "Could not open file picker: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void stageAndSendVehicleOta(final Uri uri) {
+        CastService.otaStatus = "Reading selected APK...";
+        paintUpdate();
+        new Thread(() -> {
+            java.io.File out = new java.io.File(getCacheDir(), "vehicle-ota.apk");
+            try (java.io.InputStream in = getContentResolver().openInputStream(uri);
+                 java.io.FileOutputStream fos = new java.io.FileOutputStream(out)) {
+                if (in == null) throw new java.io.IOException("Cannot open selected file");
+                byte[] buf = new byte[32768];
+                long total = 0L;
+                int n;
+                while ((n = in.read(buf)) > 0) {
+                    total += n;
+                    if (total > VehicleOtaSender.MAX_APK_BYTES) throw new java.io.IOException("APK exceeds 64 MB limit");
+                    fos.write(buf, 0, n);
+                }
+                Intent svc = new Intent(MainActivity.this, CastService.class)
+                    .setAction(CastService.ACTION_SEND_VEHICLE_OTA)
+                    .putExtra(CastService.EXTRA_OTA_PATH, out.getAbsolutePath());
+                startService(svc);
+            } catch (Exception e) {
+                CastService.otaStatus = "Could not read APK: " + e.getMessage();
+                runOnUiThread(this::paintUpdate);
+            }
+        }, "Hackura-StageOta").start();
     }
 
     private void paintUpdate() {
         if (updateLabel == null || isDestroyed()) return;
         int car = carVersion(), latest = AppUpdater.latestVehicle(this);
         boolean behind = WhatsNew.vehicleBehind(car, latest);
-        vehicleLabel.setText("Vehicle update available: mirror" + latest + ". It needs a computer.");
+        vehicleLabel.setText("Vehicle update available: mirror" + latest + " (Wi-Fi OTA or computer).");
         vehicleLabel.setVisibility(behind ? View.VISIBLE : View.GONE);
         vehicleBtn.setVisibility(behind ? View.VISIBLE : View.GONE);
         showVehicleNoticeOnce();
@@ -1491,6 +1548,15 @@ public final class MainActivity extends Activity {
         updateLabel.setText(AppUpdater.status.isEmpty() ? text : text + "\n" + AppUpdater.status);
         updateBtn.setEnabled(!AppUpdater.busy);
         updateBtn.setText(AppUpdater.available != null ? "Update to " + AppUpdater.available.version : "Check for updates");
+        if (sendVehicleOtaBtn != null) {
+            sendVehicleOtaBtn.setEnabled(!CastService.otaBusy);
+            sendVehicleOtaBtn.setText(CastService.otaBusy ? "Sending vehicle update..." : "Send Vehicle Update (.apk over Wi-Fi)");
+        }
+        if (otaStatusLabel != null) {
+            boolean showOta = CastService.otaStatus != null && !CastService.otaStatus.isEmpty();
+            otaStatusLabel.setText(showOta ? CastService.otaStatus : "");
+            otaStatusLabel.setVisibility(showOta ? View.VISIBLE : View.GONE);
+        }
     }
 
     private View makeSyncRow(final SharedPreferences prefs) {

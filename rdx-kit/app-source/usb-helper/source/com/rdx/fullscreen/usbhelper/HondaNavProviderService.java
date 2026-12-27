@@ -33,11 +33,13 @@ public final class HondaNavProviderService extends Service {
         TX_GET_MANEUVER_TYPE_IMAGE = 0x0c, TX_IS_PROVIDER_ENABLED = 0x24, TX_GET_GUIDANCE_STATUS = 0x26;
     private static final String FRAMEWORK_PKG = "com.honda.navigationframework";
 
-    /** 0 = off, 1 = Digital Speed, 2 = Sport Arc, 3 = 0-60 Timer, 4 = Speed + Clock. */
+    /** 0 = off, 1..4 = standard Cluster MID gauges, 5..7 = Sport Cockpit v1 (240x120 2x scaled, 7.9 FPS, 100% real data). */
     static volatile int liveGaugeMode = 0;
     static volatile int liveSpeed = 0;
     static volatile boolean liveKmh = false;
     static volatile int liveAccent = 0xFFFF0033;
+    static volatile boolean liveLcdNight = true;
+    static volatile boolean liveAllowSimulated = false;
     static volatile String liveClock = "";
     /** 0 = waiting/stop to arm, 1 = armed at 0, 2 = running sprint, 3 = finished run. */
     static volatile int liveSprintState = 0;
@@ -435,7 +437,12 @@ public final class HondaNavProviderService extends Service {
                         boolean kmh = liveKmh;
                         int accent = liveAccent;
                         Bitmap bmp;
-                        if (mode == 1) {
+                        if (mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+                                && mode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR) {
+                            bmp = SportCockpitMidRenderer.render(mode, TelemetryBus.get(),
+                                SystemClock.elapsedRealtime(), val, kmh, accent,
+                                liveLcdNight, false);
+                        } else if (mode == 1) {
                             bmp = renderDigitalSpeedBitmap(dims[0], dims[1], val, kmh, accent);
                         } else if (mode == 3) {
                             bmp = renderSprintBitmap(dims[0], dims[1], val, kmh,

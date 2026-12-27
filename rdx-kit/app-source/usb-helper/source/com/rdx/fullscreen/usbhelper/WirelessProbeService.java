@@ -142,11 +142,21 @@ public final class WirelessProbeService extends Service {
     static void linkDevice(Context c, String serial, String address) {
         if (serial == null || address == null) return;
         android.content.SharedPreferences p = c.getSharedPreferences(POLICY_PREFS, MODE_PRIVATE);
-        java.util.LinkedHashMap<String, String> m = Peers.parse(p.getString(BT_LINKS, ""));
-        if (address.equalsIgnoreCase(m.get(serial))) return;
-        m.put(serial, address);
-        p.edit().putString(BT_LINKS, Peers.join(m)).commit();
+        java.util.LinkedHashMap<String, String> prev = Peers.parse(p.getString(BT_LINKS, ""));
+        java.util.LinkedHashMap<String, String> next = HondaPhonePolicy.Wireless.withUniqueLink(prev, serial, address);
+        if (Peers.join(prev).equals(Peers.join(next))) return;
+        p.edit().putString(BT_LINKS, Peers.join(next)).commit();
         log("P7_DEVICE_LINKED (USB device linked to its Bluetooth phone)");
+    }
+    /** Removes any Bluetooth MAC link owned by serial (prevents a USB-only dongle from blocking the phone's BT MAC). */
+    static void unlinkDevice(Context c, String serial) {
+        if (serial == null) return;
+        android.content.SharedPreferences p = c.getSharedPreferences(POLICY_PREFS, MODE_PRIVATE);
+        java.util.LinkedHashMap<String, String> prev = Peers.parse(p.getString(BT_LINKS, ""));
+        if (!prev.containsKey(serial)) return;
+        java.util.LinkedHashMap<String, String> next = HondaPhonePolicy.Wireless.withoutSerial(prev, serial);
+        p.edit().putString(BT_LINKS, Peers.join(next)).commit();
+        log("P7_DEVICE_UNLINKED (cleared stale BT link for USB-only/removed device)");
     }
     private boolean peerAllowed(BluetoothSocket c) {
         return ownerAllowed(this, peerOwner(c));
@@ -413,8 +423,9 @@ public final class WirelessProbeService extends Service {
         if (callActive()) { log("P6_OEM_SKIPPED reason=call"); return; }
         if (AaSessionService.sessionActiveNow()) { log("P6_OEM_SKIPPED reason=phone-plugged-in-again"); return; }
         final String addr = phoneAddress;
-        if (addr == null) { log("P6_OEM_SKIPPED reason=no-phone-this-session"); return; }
-        final android.bluetooth.BluetoothDevice d = BluetoothAdapter.getDefaultAdapter().getRemoteDevice(addr);
+        BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
+        if (addr == null || adapter == null) { log("P6_OEM_SKIPPED reason=" + (addr == null ? "no-phone-this-session" : "no-bt-adapter")); return; }
+        final android.bluetooth.BluetoothDevice d = adapter.getRemoteDevice(addr);
         unbindHonda();
         hondaConn = new android.content.ServiceConnection() {
             final int op = ++hondaOp;
@@ -592,6 +603,7 @@ public final class WirelessProbeService extends Service {
                 log("P5_SESSION_ENDED variant=" + AppSettings.WIRELESS_VARIANTS[variant]);
                 BluetoothSocket held = btEstablished;
                 if (held != null) { btEstablished = null; closeQuietly(held); log("P4_BT_CHANNEL_RELEASED (session ended; the phone can start again)"); }
+                if (running) status = network != null ? "ready" : "starting";
                 fetchPhoneServices("unplugged");
                 if (AppSettings.variantHondaReconnect(variant) && !nudgedThisSession) {
                     nudgedThisSession = true;
@@ -672,7 +684,7 @@ public final class WirelessProbeService extends Service {
     private void startGroup() {
         p2p = (WifiP2pManager) getSystemService(WIFI_P2P_SERVICE);
         if (p2p == null) { status = "no Wi-Fi Direct"; log("P4_NO_P2P"); return; }
-        channel = p2p.initialize(this, Looper.getMainLooper(), null);
+        if (channel == null) channel = p2p.initialize(this, Looper.getMainLooper(), null);
         if (AppSettings.variantQuiet(variant) && AppSettings.feature(this, AppSettings.WIRELESS_QUIET_SCANS)) quietScans();
         if (AppSettings.variantQuiet(variant)) pauseStation();
         if (AppSettings.variant5GHz(variant) && !AppSettings.setP2pChannelsSet(this, true)) log("P4_5GHZ_SKIPPED (recovery flag not saved)");
@@ -797,8 +809,13 @@ public final class WirelessProbeService extends Service {
     // ---------- 3. Bluetooth bootstrap ----------
 
     private void startBluetooth() {
+        if (!running || btServer != null) return;
         BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
-        if (adapter == null || !adapter.isEnabled()) { log("P4_BT_OFF"); return; }
+        if (adapter == null || !adapter.isEnabled()) {
+            log("P4_BT_OFF (retrying in 5s)");
+            handler.postDelayed(new Runnable() { public void run() { if (running && btServer == null) startBluetooth(); } }, 5000);
+            return;
+        }
         final BluetoothServerSocket s;
         final boolean insecure = AppSettings.variantInsecure(variant);
         try { s = insecure ? adapter.listenUsingInsecureRfcommWithServiceRecord("Android Auto", AA_WIRELESS_UUID)

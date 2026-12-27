@@ -51,11 +51,20 @@ public final class PermissionClickService extends AccessibilityService {
         String cls = className.toString();
         String pkg = pkgName != null ? pkgName.toString() : "";
 
+        // Hard security guard: NEVER automate or click Android PackageInstaller confirmation.
+        if (VehicleOtaManager.PACKAGE_INSTALLER_PKG.equals(pkg)) return;
+
         if (DETECTOR_PKG.equals(pkg) && AppSettings.feature(this, AppSettings.AUTO_DISMISS)) {
             Log.i(TAG, "DETECTOR_WINDOW class=" + cls);
             handler.removeCallbacks(detectorRetry);
             detectorRetries = 0;
             dismissDetectorWarning();
+            return;
+        }
+
+        // Passive IDS Drive Mode observer (com.honda.ids.VehicleIDSDialog -> TelemetryBus).
+        if ("com.honda.ids".equals(pkg)) {
+            observeIdsDialog();
             return;
         }
 
@@ -130,6 +139,47 @@ public final class PermissionClickService extends AccessibilityService {
         }
     }
 
+    /** Passive read-only scan of com.honda.ids.VehicleIDSDialog to publish active IDS Drive Mode. */
+    private void observeIdsDialog() {
+        AccessibilityNodeInfo root = getRootInActiveWindow();
+        if (root == null) return;
+        try {
+            int found = findSelectedIdsMode(root, 0);
+            if (found != TelemetrySample.IDS_UNKNOWN) {
+                NativeOemTelemetryProvider.onIdsModeObserved(
+                    TelemetryBus.get(), found, android.os.SystemClock.elapsedRealtime());
+                Log.i(TAG, "IDS_MODE_OBSERVED mode=" + TelemetrySample.idsModeLabel(found));
+            }
+        } catch (Throwable ignored) {
+        } finally {
+            root.recycle();
+        }
+    }
+
+    private int findSelectedIdsMode(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 10) return TelemetrySample.IDS_UNKNOWN;
+        if (node.isSelected() || node.isChecked() || node.isFocused()) {
+            CharSequence txt = node.getText();
+            if (txt == null) txt = node.getContentDescription();
+            if (txt != null) {
+                int m = NativeOemTelemetryProvider.parseIdsModeLabel(txt.toString());
+                if (m != TelemetrySample.IDS_UNKNOWN) return m;
+            }
+        }
+        int n = node.getChildCount();
+        for (int i = 0; i < n; i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                int m = findSelectedIdsMode(child, depth + 1);
+                if (m != TelemetrySample.IDS_UNKNOWN) return m;
+            } finally {
+                child.recycle();
+            }
+        }
+        return TelemetrySample.IDS_UNKNOWN;
+    }
+
     private boolean isUsbPermissionWindow(AccessibilityNodeInfo root) {
         // Verify this is a USB permission dialog, not some other SystemUI dialog.
         // Look for "USB" text anywhere in the tree as content validation.
@@ -143,13 +193,16 @@ public final class PermissionClickService extends AccessibilityService {
     }
 
     private boolean tryClickInRoot(AccessibilityNodeInfo root) {
+        // Only auto-accept USB permission dialogs that explicitly name our app (never Honda's dialogs or ADB debugging prompts).
+        if (!namesOurApp(root)) {
+            Log.i(TAG, "USB_PERM_SKIPPED: dialog does not name Hackura");
+            return false;
+        }
         // T73 (switch): tick SystemUI's "Use by default for this USB device" first. Android then saves
         // this phone (usb_device_manager.xml) and grants it without any popup on later plug-ins,
         // even after a power-off with auto-accept off. Undo: Honda Settings > Apps > Hackura > Clear defaults.
-        // Only a dialog that names our app: Honda's own permission request (GalService) must never become the default.
         if (AppSettings.feature(this, AppSettings.REMEMBER_PHONE)) {
-            if (namesOurApp(root)) tickUseByDefault(root, 0);
-            else Log.i(TAG, "REMEMBER_PHONE skipped: dialog does not name Hackura");
+            tickUseByDefault(root, 0);
         }
         if (clickButton(root, "OK") || clickButton(root, "Allow")) {
             long t = android.os.SystemClock.elapsedRealtime();

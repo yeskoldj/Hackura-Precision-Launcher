@@ -45,8 +45,11 @@ public final class GalReceiver {
     private native void nativeSendByeByeResponse();
     public GalReceiver(Listener listener) { this.listener=listener; }
     public void initialize(String[] creds) {
+        initialize(null, creds);
+    }
+    public void initialize(android.content.Context ctx, String[] creds) {
         if(initialized) throw new IllegalStateException("Already initialized");
-        System.loadLibrary("autoreceiver_jni");
+        com.rdx.fullscreen.usbhelper.OemAssetLoader.ensureNativeLibraryLoaded(ctx);
         nativeInit(); initialized=true;
         if(mNativeGalReceiver==0) throw new IllegalStateException("Native receiver handle is zero");
         if(!nativeSetCreds(creds[0],creds[1],creds[2])) throw new IllegalStateException("Protocol credential initialization rejected");

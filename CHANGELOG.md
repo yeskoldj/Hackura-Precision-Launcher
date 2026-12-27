@@ -6,6 +6,8 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.5** | Update from the app | **Yes: mirror33**, via Wi-Fi OTA (once enabled) or computer |
+| **5.6.4** | Update from the app | **Yes: mirror32**, with a computer |
 | **5.6.3** | Update from the app | **Yes: mirror31**, with a computer |
 | **5.6.2** | Update from the app | **Yes: mirror30**, with a computer |
 | **5.6.1** | Update from the app | **Yes: mirror29**, with a computer |
@@ -20,6 +22,27 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.5 / Vehicle mirror33] - 2026-12-27
+
+Major UI, stability, and wireless-update release: brings **Phone Wi-Fi Vehicle Updates (OTA)**, a **fullscreen 6-category Cockpit Menu**, a **Precision dark-glass redesign of Hackura Settings**, **Native Sport Cockpit & 120×120 Sport MID**, **2-tap Clean Uninstall (Dealer Mode)**, and **13 verified base stability fixes**.
+
+### Added
+- **Vehicle + Phone:** **Phone Wi-Fi Vehicle Updates (OTA):** transfer a signed vehicle `.apk` directly from **Hackura Launcher → Send Vehicle Update (.apk over Wi-Fi)** to the vehicle over TCP with live SHA-256 verification and signature matching, then confirm installation directly on the Acura screen in **Cockpit Menu → System → Updates** (parked-only, native Android `PackageInstaller`, zero Accessibility automation).
+- **Installer:** `Hackura-Installer.ps1` now enables `install_non_market_apps=1` during initial USB setup so future in-place signed vehicle updates work wirelessly from the phone, and cleanly restores it to `0` on Uninstall.
+- **Vehicle:** **6-Category Fullscreen Cockpit Menu** (`Appearance`, `Home & Layout`, `Cluster & Sport`, `Apps & Media`, `Controls`, `System`) with live previews, larger driver-legible typography (`Standard` / `Large` / `Extra Large`), per-category Reset to Default, and full `1920×720` layout.
+- **Vehicle:** **Precision Dark-Glass Hackura Settings** (`1920×720` fullscreen inside Launcher and standalone), synced with the active Hackura theme, with a clean 2-tab Developer view (`Persistence & OEM` / `Wireless & Logs`), right-edge touchpad scroll strip support, and **2-tap Clean Uninstall (Dealer Mode)** that restores stock Wi-Fi, disables Persistent Mode & Accessibility, resets `install_non_market_apps=0`, cleans private OTA/OEM caches, and opens the native Android Uninstall dialog.
+- **Vehicle:** **Native Sport Cockpit & 120×120 Sport MID:** real Acura OEM G-Force radar (`com.honda.auto.autovcs.g_forces`), IDS Drive Mode theme sync (`Snow`, `Comfort`, `Sport`, `Sport+`), automatic Solar/LCD Day & Night mode, fullscreen `1920×720` Sport View above Zone B, and crisp native `120×120` 1:1 Sport MID cluster gauges (`G+Speed`, `G-Radar`, `IDS Bar`).
+- **Vehicle:** **Modular OEM Runtime Loader (`OemAssetLoader`):** preserves 100% compatibility with per-owner bundled APKs while supporting zero-OEM builds that load `libautoreceiver_jni.so` and platform credentials directly from the vehicle's own preinstalled `/system/app/AndroidAuto/`.
+
+### Fixed
+- **Vehicle:** opening Hackura with no phone connected now opens **Precision Launcher** directly instead of bare Settings.
+- **Vehicle:** fixed Wireless AA `btLinks` collision when switching between a USB-only Wireless AA dongle (e.g., SmartBox) and a main phone on built-in Wireless AA.
+- **Vehicle + Phone:** resolved 13 legacy stability bugs across `AaSessionService`, `AaOverlayService`, `AudioSource`, `VideoDecoder`, `UsbHelperService`, `UsbBulkTransport`, `WirelessProbeService`, `MirrorReceiver`, `PermissionClickService`, `HondaNavBridge`, `PersistentMode`, `AaMediaSourceService`, and `CastService` (clean BT/RFCOMM release on Wireless AA shutdown, ALSA capture unblock on teardown, fast USB disconnect handling, transient decoder recovery, strict `namesOurApp` guard in `PermissionClickService`, Nav MID arrows when idle gauge is OFF, and full+short Accessibility component matching).
+
+## [Phone 5.6.4 / Vehicle mirror32] - 2026-12-26
+
+Hardens in-place updates with a **Persistent Owner Signing Key** stored outside each release ZIP (`%LOCALAPPDATA%\Hackura\owner-key\` on Windows, `~/.config/hackura/owner-key/` on Linux/macOS), auto-migrating unambiguous legacy keys, verifying SHA-256 certificates before installing, and preserving all settings, profiles, wallpapers, and phone pairings across non-consecutive version jumps (e.g. `mirror26 → mirror32`).
 
 ## [Phone 5.6.3 / Vehicle mirror31] - 2026-12-26
 

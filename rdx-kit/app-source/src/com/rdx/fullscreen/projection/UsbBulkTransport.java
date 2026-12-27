@@ -116,8 +116,11 @@ public final class UsbBulkTransport {
                 Log.w(TAG,"Write fail "+retries+"/"+WRITE_MAX_RETRIES
                     +" rc="+n+" "+dt+"ms pos="+pos+"/"+length
                     +" ep=0x"+Integer.toHexString(out.getAddress()));
+                if(closed) break;
                 int clr=connection.controlTransfer(0x02,0x01,0x00,out.getAddress(),null,0,500);
                 Log.i(TAG,"CLEAR_HALT OUT rc="+clr+" before retry "+(retries+1));
+                if(clr<0 && dt<500 && retries>=2)
+                    throw new IOException("USB device disconnected (write rc="+n+" clr="+clr+" dt="+dt+"ms)");
             }
             if(retries>=WRITE_MAX_RETRIES)
                 throw new IOException("USB write failed after "+WRITE_MAX_RETRIES

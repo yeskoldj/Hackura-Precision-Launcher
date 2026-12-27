@@ -8,11 +8,11 @@ final class CarNews {
     /** title, then up to seven lines. The first page is the installed version. */
     static final String[][] PAGES = {
         {"What\u2019s new",
-            "Seamless Updates (Persistent Owner Key): your car signing key now persists outside each release ZIP so jumping versions (e.g. mirror26 \u2192 mirror32) keeps all settings, profiles, and phone pairings.",
-            "Nav MID Arrow + Speed: Google Maps / Waze turn arrows match your Hackura theme color + live speed below.",
-            "Switchable between Arrow + Speed (default) and Arrow only in Cockpit Menu \u2192 Clock \u2192 Nav MID.",
-            "Auto-rotating MID top line cycles Time, Max Speed, Altitude, and Drive Time every 6 s.",
-            "OEM Speedometer MID Gauges: Digital Speed, Sport Arc (Type S), 0-60 Timer, and Speed + Clock."},
+            "Phone Wi-Fi Vehicle Updates (OTA): send signed vehicle updates straight from Hackura Launcher over Wi-Fi and install from Cockpit Menu \u2192 System \u2192 Updates.",
+            "6-Category Fullscreen Cockpit Menu & Redesigned Hackura Settings: full 1920\u00D7720 dark-glass Precision UI, larger car-legible typography, right-strip scroll, and 2-tap Clean Uninstall (Dealer Mode).",
+            "Native Sport Cockpit & 120\u00D7120 Sport MID: live OEM G-Force radar, IDS Drive Mode theme sync, automatic Day/Night, and crisp 1:1 cluster gauges (G+Speed, G-Radar, IDS Bar).",
+            "Standalone Launcher & Stability Overhaul: opens Precision Launcher even with no phone connected, plus 13 base fixes across Wireless AA, SmartBox USB-only switching, audio, and Nav MID.",
+            "Persistent Owner Key: signing key persists outside each release ZIP so version jumps keep all settings, profiles, and phone pairings."},
         {"What you can do: video and sound",
             "Car apps: YouTube, Netflix, Spotify, Plex, a browser and the sites you add on the phone.",
             "Side-panel button: moves between Android Auto and what you left open.",

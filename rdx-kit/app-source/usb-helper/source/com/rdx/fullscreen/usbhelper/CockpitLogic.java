@@ -408,4 +408,20 @@ final class CockpitLogic {
     static int clampPage(int page, int totalPages) {
         return Math.max(0, Math.min(Math.max(1, totalPages) - 1, page));
     }
+
+    /**
+     * Exact preference keys reset by "Reset to Default" for each of the 6 Cockpit Menu categories:
+     * 0=Appearance, 1=Home & Layout, 2=Cluster & Sport, 3=Apps & Media, 4=Controls, 5=System.
+     * NEVER includes driver profiles, driver names, saved wallpaper files, synced phone config, or pairings.
+     */
+    static String[] categoryResetKeys(int category) {
+        switch (category) {
+            case 0: return new String[] { "local_theme_override", "ids_theme_sync", "auto_day_night", "dim", "text_size", "wall", "entrance" };
+            case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "local_boot_launcher" };
+            case 2: return new String[] { "cluster_mid", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed" };
+            case 3: return new String[] { "order", "favorites", "hidden", "icons", "split_small", "gain" };
+            case 4: return new String[] { "pointer_mode", "response", "cursor" };
+            default: return new String[0];
+        }
+    }
 }

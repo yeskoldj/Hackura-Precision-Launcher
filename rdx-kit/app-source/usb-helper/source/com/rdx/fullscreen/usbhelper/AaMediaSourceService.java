@@ -44,6 +44,10 @@ public final class AaMediaSourceService extends MediaBrowserService {
     private static volatile int carDuration = 0;
     private static volatile long carPositionMs = PlaybackState.PLAYBACK_POSITION_UNKNOWN;
 
+    /** Optional experimental Sport Cockpit Zona B right-side Now Playing graphic override (OFF by default; preserves AA media). */
+    private static volatile Bitmap sportArt = null;
+    private static volatile String sportTitle = "", sportSubtitle = "";
+
     /** Called by AaSessionService when AA starts or stops: state and activity follow the session. */
     static void sessionChanged() {
         final AaMediaSourceService s = instance;
@@ -158,8 +162,41 @@ public final class AaMediaSourceService extends MediaBrowserService {
         }});
     }
 
+    /** Publishes a 512x512 Sport Cockpit graphic card to the Zona B Now Playing card (10.2" right side / Advance HUD; RDX Tech has no cluster Audio MID). */
+    static void setSportAudioArt(final Bitmap art, final String title, final String subtitle) {
+        sportArt = art;
+        sportTitle = title == null ? "" : title;
+        sportSubtitle = subtitle == null ? "" : subtitle;
+        final AaMediaSourceService s = instance;
+        if (s == null) return;
+        s.main.post(new Runnable() { public void run() { s.refreshSession(); }});
+    }
+
+    /** Clears Sport Cockpit Zona B Now Playing graphic override and immediately restores normal AA/Car album art. */
+    static void clearSportAudioArt() {
+        if (sportArt == null && sportTitle.isEmpty()) return;
+        sportArt = null;
+        sportTitle = "";
+        sportSubtitle = "";
+        final AaMediaSourceService s = instance;
+        if (s == null) return;
+        s.main.post(new Runnable() { public void run() { s.refreshSession(); }});
+    }
+
     private void applyAaMetadata() {
         if (session == null) return;
+        if (sportArt != null) {
+            MediaMetadata.Builder sb = new MediaMetadata.Builder()
+                .putString(HONDA_SOURCE_NAME, "Hackura")
+                .putString(MediaMetadata.METADATA_KEY_TITLE, sportTitle.isEmpty() ? aaSong : sportTitle)
+                .putString(MediaMetadata.METADATA_KEY_ARTIST, sportSubtitle.isEmpty() ? aaArtist : sportSubtitle)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE, sportTitle.isEmpty() ? aaSong : sportTitle)
+                .putString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE, sportSubtitle.isEmpty() ? aaArtist : sportSubtitle)
+                .putBitmap(MediaMetadata.METADATA_KEY_ART, sportArt)
+                .putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, sportArt);
+            session.setMetadata(sb.build());
+            return;
+        }
         if (aaSong.isEmpty()) { setBaseMetadata(); return; }
         MediaMetadata.Builder b = new MediaMetadata.Builder()
             .putString(HONDA_SOURCE_NAME, "Hackura")
@@ -315,6 +352,8 @@ public final class AaMediaSourceService extends MediaBrowserService {
     @Override
     public void onDestroy() {
         if (instance == this) instance = null;
+        aaArt = null;
+        sportArt = null;
         if (session != null) { session.setActive(false); session.release(); session = null; }
         Log.i(TAG, "MEDIASRC_DESTROYED");
         super.onDestroy();

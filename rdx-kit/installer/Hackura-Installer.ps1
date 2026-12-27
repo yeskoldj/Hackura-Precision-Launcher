@@ -654,6 +654,14 @@ function Invoke-Install([string]$Phone) {
     if (-not @(Get-A11yList | Where-Object { Test-OwnA11y $_ }).Count -or (Get-Setting secure accessibility_enabled) -ne '1') { throw 'Auto-accept (accessibility) did not turn on.' }
     Say OK 'Start without laptop is on.'
 
+    Say STEP 'Enabling wireless in-place vehicle updates from your phone...'
+    $null = Sh 'settings put secure install_non_market_apps 1'
+    if ((Get-Setting secure install_non_market_apps) -eq '1') {
+        Say OK 'Phone Wi-Fi vehicle updates enabled (signed in-place updates only).'
+    } else {
+        Say WARN 'Could not pre-enable wireless vehicle updates; USB updates still work anytime.'
+    }
+
     Say STEP 'Starting Hackura the way the car does at power-on...'
     $bootMarker = Set-Marker
     $booted = Send-Broadcast 'android.intent.action.BOOT_COMPLETED'
@@ -725,6 +733,9 @@ function Invoke-Uninstall([bool]$CopyLogs, [bool]$Stock = $false) {
     if (@(Get-A11yList | Where-Object { Test-OwnA11y $_ }).Count) { throw 'Hackura''s accessibility entry could not be removed.' }
     if ((Get-Settings).a11yWasOff -and @(Get-A11yList).Count -and (Get-Setting secure accessibility_enabled) -eq '1') { $null = Sh 'settings put secure accessibility_enabled 0' }
     Say OK 'Accessibility entry removed (other entries kept).'
+    Say STEP 'Restoring stock unknown-sources setting...'
+    $null = Sh 'settings put secure install_non_market_apps 0'
+    Say OK 'Unknown-sources setting restored to stock (0).'
     if ($s.Installed) {
         Say STEP 'Removing the app...'
         $r = Sh "pm uninstall $($Rdx.Pkg)" 180

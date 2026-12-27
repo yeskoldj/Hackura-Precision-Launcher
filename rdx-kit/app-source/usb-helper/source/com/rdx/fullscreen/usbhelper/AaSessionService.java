@@ -631,21 +631,24 @@ public final class AaSessionService extends Service
 
     private static final long SURFACE_TIMEOUT_MS = 10000;
     private Runnable surfaceTimeoutRunnable;
+    private int overlayRequestEpoch;
 
     private void startOverlay() {
-        log("Starting AaOverlayService (VIDEO mode)...");
+        final int expectedEpoch = ++overlayRequestEpoch;
+        log("Starting AaOverlayService (VIDEO mode) epoch=" + expectedEpoch + "...");
         Intent overlayIntent = new Intent(this, AaOverlayService.class);
         overlayIntent.setAction("aa.overlay.VIDEO");
+        overlayIntent.putExtra("epoch", expectedEpoch);
         startService(overlayIntent);
 
         handler.postDelayed(new Runnable() {
             int attempts = 0;
             @Override
             public void run() {
-                if (stopping.get()) return;
+                if (stopping.get() || destroyed || !sessionActive || expectedEpoch != overlayRequestEpoch) return;
                 AaOverlayService overlay = AaOverlayService.getInstance();
-                if (overlay != null) {
-                    log("Overlay instance acquired");
+                if (overlay != null && overlay.videoEpoch() == expectedEpoch) {
+                    log("Overlay instance acquired epoch=" + expectedEpoch);
                     startWarmupMask(); // T394: show the logo now for a wireless session, before the stuttery first seconds
                     overlay.setSurfaceReadyListener(AaSessionService.this);
                     overlay.setTouchListener(AaSessionService.this);
@@ -662,10 +665,10 @@ public final class AaSessionService extends Service
                         };
                         handler.postDelayed(surfaceTimeoutRunnable, SURFACE_TIMEOUT_MS);
                     }
-                } else if (++attempts < 20) {
+                } else if (++attempts < 30) {
                     handler.postDelayed(this, 100);
                 } else {
-                    log("ERROR: Overlay instance not available after 2s");
+                    log("ERROR: Overlay instance not available after 3s epoch=" + expectedEpoch);
                     shutdown();
                 }
             }
@@ -801,10 +804,10 @@ public final class AaSessionService extends Service
     private void runDiagnostics() {
         log("=== DIAGNOSTICS START ===");
 
-        // Step 1: Native library load
+        // Step 1: Native library load (supports both bundled and zero-OEM modular APK)
         try {
-            System.loadLibrary("autoreceiver_jni");
-            log("DIAG [1/5] PASS: libautoreceiver_jni.so loaded");
+            OemAssetLoader.ensureNativeLibraryLoaded(this);
+            log("DIAG [1/5] PASS: libautoreceiver_jni.so loaded source=" + OemAssetLoader.nativeSource());
         } catch (UnsatisfiedLinkError e) {
             log("DIAG [1/5] FAIL: native lib load: " + e.getMessage());
             stopSelf();
@@ -834,7 +837,7 @@ public final class AaSessionService extends Service
 
         // Step 4: GalReceiver.initialize with credentials
         try {
-            testReceiver.initialize(loadCredentials());
+            testReceiver.initialize(this, loadCredentials());
             log("DIAG [4/5] PASS: GalReceiver initialized, handle=" + testReceiver.handle());
         } catch (Throwable e) {
             log("DIAG [4/5] FAIL: GalReceiver.initialize: " + e);
@@ -868,14 +871,16 @@ public final class AaSessionService extends Service
     // --- Protocol initialization ---
 
     private void initializeProtocol(Surface surface) {
-        if (protocolInitialized) return;
+        if (protocolInitialized || stopping.get() || destroyed || !sessionActive
+                || (pendingDevice == null && pendingSocket == null)
+                || surface == null || !surface.isValid()) return;
         protocolInitialized = true;
         log("Initializing AA protocol stack...");
 
         try {
-            // Load native library and credentials
+            // Load native library and credentials (bundled or on-device OEM modular loader)
             receiver = new GalReceiver(this);
-            receiver.initialize(loadCredentials());
+            receiver.initialize(this, loadCredentials());
 
             // Video service (ID 1) — 1920x1080 nominal with 360px margin = 1920x720 active
             videoSink = new VideoSink(this);
@@ -1129,7 +1134,7 @@ public final class AaSessionService extends Service
                         log("P3_PAIRING_REQUEST method=" + method + " alreadyPaired=" + bonded);
                         WirelessProbeService.phoneAddress = phoneAddress; // T170 P5: the phone to ask / nudge after unplug
                         UsbDevice ud = pendingDevice;
-                        if (ud != null) { try { WirelessProbeService.linkDevice(AaSessionService.this, ud.getSerialNumber(), phoneAddress); } catch (RuntimeException ignored) { } } // T230
+                        if (ud != null && !UsbHelperService.isKnownDongle(ud)) { try { WirelessProbeService.linkDevice(AaSessionService.this, ud.getSerialNumber(), phoneAddress); } catch (RuntimeException ignored) { } } // T230 (never let a USB dongle steal the phone's BT MAC)
                         final boolean paired = bonded;
                         handler.post(new Runnable() { public void run() {
                             com.google.android.projection.protocol.BluetoothEndpoint e = bluetoothEndpoint;
@@ -1168,22 +1173,7 @@ public final class AaSessionService extends Service
     }
 
     private String[] loadCredentials() throws IOException {
-        DataInputStream input = new DataInputStream(
-            getAssets().open("private-test-material/platform.creds"));
-        try {
-            String[] result = new String[3];
-            for (int i = 0; i < result.length; i++) {
-                int length = input.readInt();
-                if (length < 1 || length > 32768)
-                    throw new IOException("Invalid credential container");
-                byte[] data = new byte[length];
-                input.readFully(data);
-                result[i] = new String(data, "UTF-8");
-            }
-            return result;
-        } finally {
-            input.close();
-        }
+        return OemAssetLoader.loadCredentials(this);
     }
 
     // --- Transport loops (same pattern as ProjectionSession) ---
@@ -1886,7 +1876,9 @@ public final class AaSessionService extends Service
         if (!stopping.compareAndSet(false, true)) return;
         log("Shutting down AA session...");
         AaOverlayService.clearMedia();
-        if (AppSettings.feature(this, AppSettings.WIRELESS_TEST)) WirelessProbeService.sessionEnded(this); // T170 P5
+        if (AppSettings.feature(this, AppSettings.WIRELESS_AA) || AppSettings.feature(this, AppSettings.WIRELESS_TEST)) {
+            WirelessProbeService.sessionEnded(this); // release btEstablished in both everyday Wireless AA and test mode
+        }
         if (talkBridge != null) { talkBridge.stop(); talkBridge = null; }
         if (siriBridge != null) { siriBridge.stop(); siriBridge = null; }
         endWarmupMask("shutdown"); // T394: clear the logo / unmute before the overlay and sinks go away
@@ -1899,6 +1891,7 @@ public final class AaSessionService extends Service
         running = false;
         AaMediaSourceService.sessionChanged();
         if (transport != null) transport.close();
+        if (pendingSocket != null) { try { pendingSocket.close(); } catch (IOException ignored) { } pendingSocket = null; tcpStatus = "ended"; }
         if (receiver != null) receiver.prepare();
         if (inputThread != null) inputThread.interrupt();   // wake it out of poll()
 

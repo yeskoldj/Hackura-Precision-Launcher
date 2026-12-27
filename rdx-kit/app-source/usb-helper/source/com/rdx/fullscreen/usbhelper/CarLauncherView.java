@@ -73,6 +73,7 @@ public final class CarLauncherView extends FrameLayout {
         void onCastGain(float gain);
         void onSplitChanged();
         void onMediaKey(int keyCode);
+        boolean isVehicleMoving();
     }
 
     public static final class AppItem {
@@ -197,6 +198,7 @@ public final class CarLauncherView extends FrameLayout {
     private float speedBearing = Float.NaN;
     private TextView menuBtn;
     private TextView quickThemeBtn;
+    private TextView sportShortcutBtn;
 
     private TextView stageHeaderLabel;
     private LinearLayout pageNavRow;
@@ -217,7 +219,12 @@ public final class CarLauncherView extends FrameLayout {
 
     private FrameLayout menuOverlay;
     private LinearLayout menuSheet;
+    private android.widget.ScrollView menuPanelScroll;
     private LinearLayout menuThemeRow;
+    private FrameLayout settingsOverlay;
+    private HackuraSettingsView settingsView;
+    private FrameLayout sportOverlay;
+    private SportCockpitView sportView;
     private FrameLayout safetyOverlay;
     private LinearLayout safetyCard;
 
@@ -253,8 +260,20 @@ public final class CarLauncherView extends FrameLayout {
         return startInLauncher;
     }
 
+    /** Scrolls the active fullscreen Cockpit Menu or Hackura Settings pane via the Acura right-side scroll strip. */
+    public void onSideStripScroll(int dy) {
+        if (dy == 0) return;
+        if (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE && settingsView != null) {
+            settingsView.scrollByDelta(dy);
+        } else if (menuOverlay != null && menuOverlay.getVisibility() == View.VISIBLE && menuPanelScroll != null) {
+            menuPanelScroll.smoothScrollBy(0, dy);
+        }
+    }
+
     public boolean isMenuOpen() {
-        return (menuOverlay != null && menuOverlay.getVisibility() == View.VISIBLE && !menuClosing)
+        return (sportOverlay != null && sportOverlay.getVisibility() == View.VISIBLE)
+            || (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE)
+            || (menuOverlay != null && menuOverlay.getVisibility() == View.VISIBLE && !menuClosing)
             || newsOverlay != null || (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE);
     }
 
@@ -449,6 +468,12 @@ public final class CarLauncherView extends FrameLayout {
 
     public void closeMenuImmediate() {
         menuClosing = false;
+        if (sportOverlay != null) {
+            sportOverlay.setVisibility(View.GONE);
+        }
+        if (settingsOverlay != null) {
+            settingsOverlay.setVisibility(View.GONE);
+        }
         if (menuOverlay != null) {
             menuOverlay.animate().cancel();
             menuOverlay.setAlpha(1f);
@@ -464,6 +489,15 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     public void closeMenu() {
+        if (sportOverlay != null && sportOverlay.getVisibility() == View.VISIBLE) {
+            sportOverlay.setVisibility(View.GONE);
+            return;
+        }
+        if (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE) {
+            if (settingsView != null && settingsView.handleBack()) return;
+            settingsOverlay.setVisibility(View.GONE);
+            return;
+        }
         if (newsOverlay != null) { closeWhatsNew(); return; }
         if (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE) {
             // Only dismiss safety notice via Back if already acknowledged once (when opened from About)
@@ -496,6 +530,7 @@ public final class CarLauncherView extends FrameLayout {
     public void openMenu() {
         if (menuOverlay == null) return;
         menuClosing = false;
+        confirmResetSection = -1;
         refreshMenuContent();
         menuOverlay.animate().cancel();
         if (menuSheet != null) menuSheet.animate().cancel();
@@ -596,7 +631,7 @@ public final class CarLauncherView extends FrameLayout {
     public void setPhoneConnected(boolean connected) {
         this.phoneConnected = connected;
         if(connected) connectionNote="";
-        if(isMenuOpen() && (section==3 || section==7)) refreshMenuContent();
+        if(isMenuOpen() && section==5) refreshMenuContent();
         updateStatusCard();
     }
 
@@ -1386,6 +1421,25 @@ public final class CarLauncherView extends FrameLayout {
         stageHeaderLabel.setLetterSpacing(0.22f);
         stageHdr.addView(stageHeaderLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        sportShortcutBtn = new TextView(getContext());
+        sportShortcutBtn.setText(MenuCatIcon.label(2, "Sport View", Color.WHITE));
+        sportShortcutBtn.setTextColor(Color.WHITE);
+        sportShortcutBtn.setTypeface(null, Typeface.BOLD);
+        sportShortcutBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        sportShortcutBtn.setSingleLine(true);
+        sportShortcutBtn.setEllipsize(TextUtils.TruncateAt.END);
+        sportShortcutBtn.setGravity(Gravity.CENTER);
+        sportShortcutBtn.setPadding(18, 8, 18, 8);
+        sportShortcutBtn.setFocusable(true);
+        sportShortcutBtn.setVisibility(SportCockpitService.EXPERIMENTAL_FEATURES ? View.VISIBLE : View.GONE);
+        sportShortcutBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { openSportCockpitOverlay(); }
+        });
+        LinearLayout.LayoutParams spBtnLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        spBtnLp.setMargins(0, 0, 14, 0);
+        stageHdr.addView(sportShortcutBtn, spBtnLp);
+
         pageNavRow = new LinearLayout(getContext());
         pageNavRow.setOrientation(LinearLayout.HORIZONTAL);
         pageNavRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1595,12 +1649,13 @@ public final class CarLauncherView extends FrameLayout {
         addView(safetyOverlay, new FrameLayout.LayoutParams(-1, -1));
     }
 
-    private final String[] sections = {"Appearance", "Clock", "App Manager", "Connectivity",
-        "Touchpad", "Video & Audio", "Driver", "About"};
+    private final String[] sections = {"Appearance", "Home & Layout", "Cluster & Sport",
+        "Apps & Media", "Controls", "System"};
     private final SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     /** Settings slot. One driver per phone now; whoever had picked slot 1 or 2 keeps those settings. */
     private final int driver = Math.max(0, Math.min(2, prefs.getInt("driver", 0)));
     private int section, appPage;
+    private int confirmResetSection = -1;
     private CockpitDial dial;
     private LinearLayout timeRow;
     private View dimmer;
@@ -1620,6 +1675,15 @@ public final class CarLauncherView extends FrameLayout {
         if(isMenuOpen() && section==0) refreshMenuContent();
     }
     private String updateNote = "";
+    private VehicleOtaManager.ValidationResult stagedOta;
+
+    public void onOtaStaged(VehicleOtaManager.ValidationResult vr) {
+        stagedOta = (vr != null && vr.ok) ? vr : null;
+        if (stagedOta != null) {
+            updateNote = "Verified update ready: " + stagedOta.versionName + " (tap Install Update while parked).";
+        }
+        if (isMenuOpen() && section == 5) refreshMenuContent();
+    }
 
     private String key(String name) { return CockpitLogic.key(driver, name); }
     private int setting(String name, int fallback) { return prefs.getInt(key(name), fallback); }
@@ -1627,7 +1691,11 @@ public final class CarLauncherView extends FrameLayout {
     int padResponse() { return setting("response", 1); }
     boolean trackpadMode() { return setting("pointer_mode", 0) == 1; }
     int textSizeMode() { return CockpitLogic.normalizeTextSize(setting("text_size", 0)); }
-    int clusterMode() { return CockpitLogic.normalizeClusterMode(setting("cluster_mid", 0)); }
+    int clusterMode() {
+        int m = setting("cluster_mid", 0);
+        if (m >= SportCockpitMidRenderer.MID_SPORT_G_SPEED && m <= SportCockpitMidRenderer.MID_IDS_PERF_BAR) return m;
+        return CockpitLogic.normalizeClusterMode(m);
+    }
     int clusterTopMode() { return CockpitLogic.normalizeClusterTop(setting("cluster_top", 0)); }
     float textScale() { return CockpitLogic.textScale(textSizeMode()); }
     float menuTextScale() { return CockpitLogic.menuTextScale(textSizeMode()); }
@@ -1662,16 +1730,47 @@ public final class CarLauncherView extends FrameLayout {
 
     private void buildInCarMenuOverlay() {
         menuOverlay = new FrameLayout(getContext());
-        menuOverlay.setBackgroundColor(0xBC04060B);
+        menuOverlay.setBackgroundColor(0xFF070A10);
         menuOverlay.setVisibility(View.GONE);
-        menuOverlay.setOnClickListener(new OnClickListener() {
-            public void onClick(View v) { closeMenu(); }
-        });
+        menuOverlay.setClickable(true);
         menuSheet = new LinearLayout(getContext());
         menuSheet.setClickable(true);
-        menuSheet.setPadding(36,26,36,26);
-        menuOverlay.addView(menuSheet, new FrameLayout.LayoutParams(1640,658,Gravity.CENTER));
-        addView(menuOverlay, new FrameLayout.LayoutParams(-1,-1));
+        menuSheet.setPadding(28, 20, 28, 20);
+        menuOverlay.addView(menuSheet, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        addView(menuOverlay, new FrameLayout.LayoutParams(-1, -1));
+
+        settingsOverlay = new FrameLayout(getContext());
+        settingsOverlay.setBackgroundColor(0xFF070A10);
+        settingsOverlay.setVisibility(View.GONE);
+        settingsOverlay.setClickable(true);
+        addView(settingsOverlay, new FrameLayout.LayoutParams(-1, -1));
+
+        sportOverlay = new FrameLayout(getContext());
+        sportOverlay.setBackgroundColor(0xFF070A10);
+        sportOverlay.setVisibility(View.GONE);
+        sportOverlay.setClickable(true);
+        addView(sportOverlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void openFullscreenHackuraSettings() {
+        if (settingsOverlay == null) {
+            if (listener != null) listener.onOpenSettings();
+            return;
+        }
+        if (settingsView == null) {
+            settingsView = new HackuraSettingsView(getContext(), true, false, new Runnable() {
+                @Override public void run() {
+                    if (settingsOverlay != null) settingsOverlay.setVisibility(View.GONE);
+                }
+            });
+            settingsOverlay.addView(settingsView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        } else {
+            settingsView.refresh();
+        }
+        settingsOverlay.setVisibility(View.VISIBLE);
+        settingsOverlay.bringToFront();
     }
 
     private LinearLayout row(LinearLayout parent, int height) {
@@ -1683,190 +1782,314 @@ public final class CarLauncherView extends FrameLayout {
     private TextView cell(LinearLayout line, String title, int size, int color, float weight, final String action, boolean selected) {
         TextView t = new TextView(getContext());
         t.setText(title);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(34f, size * menuTextScale()));
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(44f, size * menuTextScale()));
         t.setTextColor(selected ? theme.accent : color);
         t.setGravity(Gravity.CENTER_VERTICAL | (action==null ? Gravity.START : Gravity.CENTER_HORIZONTAL));
-        t.setPadding(12,0,12,0);
+        t.setPadding(14,0,14,0);
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setMaxLines(2);
         if (action!=null) {
             t.setSingleLine(true);
+            t.setFocusable(true);
+            t.setClickable(true);
             boolean rail = action.startsWith("section:");
             t.setTextColor(selected ? Color.WHITE : 0xFFC7CED9);
             t.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
-            t.setBackground(makeRounded(selected ? withAlpha(theme.accent, 0x3C) : rail ? 0x00000000 : 0x14FFFFFF,
-                12, selected ? withAlpha(theme.accent, 0xCC) : 0, selected ? 1 : 0));
+            t.setBackground(makeRounded(selected ? withAlpha(theme.accent, 0x3C) : rail ? 0x00000000 : 0x16FFFFFF,
+                14, selected ? withAlpha(theme.accent, 0xDD) : (rail ? 0 : 0x22FFFFFF), selected ? 2 : (rail ? 0 : 1)));
             if (rail) {
                 t.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-                t.setPadding(20, 0, 12, 0);
+                t.setPadding(20, 0, 16, 0);
             }
             t.setOnClickListener(new OnClickListener(){public void onClick(View view){ performOption(action); }});
         }
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0,-1,weight);
-        lp.setMargins(0,5,10,5);
+        lp.setMargins(0,5,12,5);
         line.addView(t,lp);
         return t;
     }
+    private void subHeader(LinearLayout panel, String label) {
+        LinearLayout r = row(panel, 34);
+        TextView t = new TextView(getContext());
+        t.setText(label);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(22f, 16f * menuTextScale()));
+        t.setTextColor(blendColor(theme.accent, Color.WHITE, 0.45f));
+        t.setTypeface(null, Typeface.BOLD);
+        t.setLetterSpacing(0.14f);
+        t.setSingleLine(true);
+        t.setPadding(4, 4, 14, 0);
+        r.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        View div = new View(getContext());
+        div.setBackgroundColor(0x28FFFFFF);
+        LinearLayout.LayoutParams dlp = new LinearLayout.LayoutParams(0, 1, 1f);
+        dlp.setMargins(0, 4, 12, 0);
+        r.addView(div, dlp);
+    }
+    private TextView mutedPill(LinearLayout line, String label, float weight) {
+        TextView t = new TextView(getContext());
+        t.setText(label);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(28f, 20f * menuTextScale()));
+        t.setTextColor(0xFF64748B);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        t.setPadding(12, 0, 12, 0);
+        t.setBackground(makeRounded(0x0AFFFFFF, 14, 0x14FFFFFF, 1));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, -1, weight);
+        lp.setMargins(0, 5, 12, 5);
+        line.addView(t, lp);
+        return t;
+    }
     private void choice(LinearLayout line,String label,String action,boolean active) {
-        cell(line,label,20,Color.WHITE,1f,action,active);
+        cell(line,label,22,Color.WHITE,1f,action,active);
     }
     private void note(LinearLayout panel,String text) {
-        cell(row(panel,68),text,19,0xFFB9C7DA,1f,null,false);
+        cell(row(panel,48),text,19,0xFFB9C7DA,1f,null,false);
     }
     private void options(LinearLayout panel,String title,String name,int current,String... labels) {
-        optionsH(panel,66,title,name,current,labels);
+        optionsH(panel,64,title,name,current,labels);
     }
     private void optionsH(LinearLayout panel,int height,String title,String name,int current,String... labels) {
-        LinearLayout line=row(panel,height);
-        cell(line,title,20,Color.WHITE,labels.length>=5 ? 1.15f : 1.25f,null,false);
-        int textSz = labels.length >= 6 ? 16 : (labels.length >= 5 ? 18 : 20);
+        LinearLayout line=row(panel,Math.max(height, 60));
+        cell(line,title,22,Color.WHITE,labels.length>=5 ? 1.15f : 1.25f,null,false);
+        int textSz = labels.length >= 6 ? 19 : (labels.length >= 5 ? 20 : 22);
         for(int i=0;i<labels.length;i++) cell(line,labels[i],textSz,Color.WHITE,1f,name+":"+i,current==i);
     }
 
     private void refreshMenuContent() {
         if (menuSheet == null) return;
+        section = Math.max(0, Math.min(sections.length - 1, section));
         menuSheet.removeAllViews();
-        menuSheet.setBackground(makeRounded(0xFC0C0D11,24,0x24FFFFFF,1));
+        menuSheet.setBackgroundColor(0xFF0A0E16);
+
+        boolean rightRail = panelSide() == 1;
         LinearLayout rail = new LinearLayout(getContext());
         rail.setOrientation(LinearLayout.VERTICAL);
-        menuSheet.addView(rail,new LinearLayout.LayoutParams(310,-1));
-        cell(row(rail,66),"COCKPIT MENU",20,0xFFC7CED9,1,null,false).setLetterSpacing(0.14f);
-        for(int i=0;i<sections.length;i++) choice(row(rail,67),sections[i],"section:"+i,section==i);
+        rail.setBackground(makeRounded(0xFF0E1420, 18, 0x22FFFFFF, 1));
+        rail.setPadding(12, 12, 12, 12);
+        cell(row(rail, 64), "COCKPIT MENU", 20, 0xFFC7CED9, 1, null, false).setLetterSpacing(0.14f);
+        for (int i = 0; i < sections.length; i++) {
+            boolean active = (section == i);
+            TextView rt = cell(row(rail, 88), "", 22, Color.WHITE, 1f, "section:" + i, active);
+            rt.setText(MenuCatIcon.label(i, sections[i], active ? Color.WHITE : 0xFF94A3B8));
+        }
+
+        LinearLayout panelOuter = new LinearLayout(getContext());
+        panelOuter.setOrientation(LinearLayout.VERTICAL);
+        panelOuter.setPadding(rightRail ? 0 : 32, 0, rightRail ? 32 : 0, 0);
+
+        if (rightRail) {
+            menuSheet.addView(panelOuter, new LinearLayout.LayoutParams(0, -1, 1f));
+            menuSheet.addView(rail, new LinearLayout.LayoutParams(356, -1));
+        } else {
+            menuSheet.addView(rail, new LinearLayout.LayoutParams(356, -1));
+            menuSheet.addView(panelOuter, new LinearLayout.LayoutParams(0, -1, 1f));
+        }
+
+        LinearLayout title = row(panelOuter, 66);
+        cell(title, sections[section] + (ownerName().isEmpty() ? "" : "  \u00B7  " + ownerName()), 30, Color.WHITE, 4.4f, null, false);
+        if (CockpitLogic.categoryResetKeys(section).length > 0) {
+            cell(title, "Reset", 20, 0xFFCBD5E1, 0.9f, "reset_ask", confirmResetSection == section);
+        }
+        choice(title, "Close", "close", false);
+
+        if (confirmResetSection == section) {
+            LinearLayout conf = row(panelOuter, 60);
+            conf.setBackground(makeRounded(0x28F59E0B, 14, 0x88F59E0B, 1));
+            cell(conf, "Reset " + sections[section] + " to default? Keeps profiles, wallpapers & pairings.", 19, 0xFFFDE68A, 3.3f, null, false);
+            cell(conf, "Confirm Reset", 19, Color.WHITE, 1.15f, "reset_confirm", true);
+            cell(conf, "Cancel", 19, Color.WHITE, 0.85f, "reset_cancel", false);
+        }
+
+        android.widget.ScrollView panelScroll = new android.widget.ScrollView(getContext());
+        panelScroll.setFillViewport(true);
+        panelScroll.setVerticalScrollBarEnabled(false);
+        menuPanelScroll = panelScroll;
         LinearLayout panel = new LinearLayout(getContext());
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(38,0,0,0);
-        menuSheet.addView(panel,new LinearLayout.LayoutParams(0,-1,1f));
-        LinearLayout title=row(panel,66);
-        cell(title,sections[section]+(ownerName().isEmpty() ? "" : "    /    "+ownerName()),28,Color.WHITE,5,null,false);
-        choice(title,"Close","close",false);
+        panelScroll.addView(panel);
+        panelOuter.addView(panelScroll, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        boolean exp = SportCockpitService.EXPERIMENTAL_FEATURES;
         switch(section) {
-        case 0:
-            LinearLayout photoRow=row(panel,46);
-            cell(photoRow,"Ambient theme",20,0xFFB9C7DA,3,null,false);
-            choice(photoRow,"Receive photo","receive",false);
-            menuThemeRow=row(panel,92);
+        case 0: // 1. Appearance (Theme & Display, Wallpaper, Animations)
+            subHeader(panel, "THEME & DISPLAY");
+            menuThemeRow = row(panel, 94);
             buildSwatches();
-            optionsH(panel,54,"Wallpaper","wall",setting("wall",0),"Sport","Aurora","Minimal","File","Phone");
-            optionsH(panel,52,"Brightness","dim",setting("dim",2),"60%","80%","100%");
-            optionsH(panel,54,"Text size","text_size",textSizeMode(),"Standard","Large","Extra Large");
-            optionsH(panel,54,"Entrance","entrance",entranceMode(),"Instant","Fade","Glide","Zoom","Cascade","Horizon");
-            optionsH(panel,54,"Idle widget","widget",widgetMode(),"Quick","Trip","Status","Clean","Speed");
-            cell(row(panel,42),photoNote.length()>0 ? photoNote : setting("wall",0)>=3 ? wallpaperView.photoStatus :
-                "Receive photo lets Hackura Launcher send a wallpaper from your phone.",17,0xFFB9C7DA,1f,null,false);
-            LinearLayout lastRow=row(panel,54);
-            cell(lastRow,startInLauncher ? "Start in Precision Launcher" : "Start in Android Auto",20,Color.WHITE,2.4f,"boot",true);
-            cell(lastRow,"Panel side",20,Color.WHITE,1.1f,null,false);
-            choice(lastRow,"Left","side:0",panelSide()==0);
-            choice(lastRow,"Right","side:1",panelSide()==1);
+            if (exp) {
+                LinearLayout smartThemeRow = row(panel, 60);
+                cell(smartThemeRow, "IDS Theme Sync", 21, Color.WHITE, 1.25f, null, false);
+                choice(smartThemeRow, "Off", "ids_theme_sync:0", setting("ids_theme_sync", 1) == 0);
+                choice(smartThemeRow, "On", "ids_theme_sync:1", setting("ids_theme_sync", 1) == 1);
+                cell(smartThemeRow, "Auto Day/Night", 21, Color.WHITE, 1.25f, null, false);
+                choice(smartThemeRow, "Off", "auto_day_night:0", setting("auto_day_night", 1) == 0);
+                choice(smartThemeRow, "On", "auto_day_night:1", setting("auto_day_night", 1) == 1);
+            }
+            optionsH(panel, 60, "Brightness", "dim", setting("dim", 2), "60%", "80%", "100%");
+            optionsH(panel, 60, "Text Size", "text_size", textSizeMode(), "Standard", "Large", "Extra Large");
+            subHeader(panel, "WALLPAPER");
+            LinearLayout wallRow = row(panel, 62);
+            cell(wallRow, "Wallpaper", 21, Color.WHITE, 1.1f, null, false);
+            String[] walls = {"Sport", "Aurora", "Minimal", "File", "Phone"};
+            int curWall = setting("wall", 0);
+            for (int i = 0; i < walls.length; i++) cell(wallRow, walls[i], 19, Color.WHITE, 0.88f, "wall:" + i, curWall == i);
+            cell(wallRow, "Receive Photo", 19, Color.WHITE, 1.25f, "receive", false);
+            if (photoNote.length() > 0 || curWall >= 3) {
+                cell(row(panel, 36), photoNote.length() > 0 ? photoNote : wallpaperView.photoStatus, 18, 0xFFB9C7DA, 1f, null, false);
+            }
+            subHeader(panel, "ANIMATIONS");
+            optionsH(panel, 62, "Entrance", "entrance", entranceMode(), "Instant", "Fade", "Glide", "Zoom", "Cascade", "Horizon");
             break;
-        case 1:
-            LinearLayout clkRow1 = row(panel, 50);
-            cell(clkRow1, "Clock style", 20, Color.WHITE, 1.2f, null, false);
-            cell(clkRow1, "Minimal", 19, Color.WHITE, 1f, "clock_style:0", clockStyle() == 0);
-            cell(clkRow1, "Chrono", 19, Color.WHITE, 1f, "clock_style:1", clockStyle() == 1);
-            cell(clkRow1, "Sport", 19, Color.WHITE, 1f, "clock_style:2", clockStyle() == 2);
-            cell(clkRow1, "Stacked", 19, Color.WHITE, 1f, "clock_style:3", clockStyle() == 3);
-            LinearLayout clkRow2 = row(panel, 50);
-            cell(clkRow2, "More styles", 20, Color.WHITE, 1.2f, null, false);
-            cell(clkRow2, "Classic", 19, Color.WHITE, 1f, "clock_style:4", clockStyle() == 4);
-            cell(clkRow2, "GT Digital", 19, Color.WHITE, 1f, "clock_style:5", clockStyle() == 5);
-            cell(clkRow2, "Tacho", 19, Color.WHITE, 1f, "clock_style:6", clockStyle() == 6);
-            cell(clkRow2, "", 19, Color.WHITE, 1f, null, false);
-            LinearLayout fmtDate = row(panel, 50);
-            cell(fmtDate, "Format", 20, Color.WHITE, 1.0f, null, false);
+
+        case 1: // 2. Home & Layout (Clock, Layout, Driver)
+            subHeader(panel, "CLOCK");
+            LinearLayout clkRow1 = row(panel, 60);
+            cell(clkRow1, "Clock Style", 21, Color.WHITE, 1.2f, null, false);
+            cell(clkRow1, "Minimal", 21, Color.WHITE, 1f, "clock_style:0", clockStyle() == 0);
+            cell(clkRow1, "Chrono", 21, Color.WHITE, 1f, "clock_style:1", clockStyle() == 1);
+            cell(clkRow1, "Sport", 21, Color.WHITE, 1f, "clock_style:2", clockStyle() == 2);
+            cell(clkRow1, "Stacked", 21, Color.WHITE, 1f, "clock_style:3", clockStyle() == 3);
+            LinearLayout clkRow2 = row(panel, 60);
+            cell(clkRow2, "More Styles", 21, Color.WHITE, 1.2f, null, false);
+            cell(clkRow2, "Classic", 21, Color.WHITE, 1f, "clock_style:4", clockStyle() == 4);
+            cell(clkRow2, "GT Digital", 21, Color.WHITE, 1f, "clock_style:5", clockStyle() == 5);
+            cell(clkRow2, "Tacho", 21, Color.WHITE, 1f, "clock_style:6", clockStyle() == 6);
+            cell(clkRow2, "", 21, Color.WHITE, 1f, null, false);
+            LinearLayout fmtDate = row(panel, 60);
+            cell(fmtDate, "Time Format", 21, Color.WHITE, 1.15f, null, false);
             choice(fmtDate, "12h", "hours:0", setting("hours", 0) == 0);
             choice(fmtDate, "24h", "hours:1", setting("hours", 0) == 1);
-            cell(fmtDate, "Date", 20, Color.WHITE, 0.9f, null, false);
+            cell(fmtDate, "Show Date", 21, Color.WHITE, 1.05f, null, false);
             choice(fmtDate, "Hidden", "date:0", setting("date", 1) == 0);
             choice(fmtDate, "Visible", "date:1", setting("date", 1) == 1);
-            optionsH(panel, 52, "Cluster MID", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", "0-60", "Speed+Clk");
-            optionsH(panel, 52, "MID top line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
-            LinearLayout spdRow = row(panel, 52);
-            cell(spdRow, "Speed units", 20, Color.WHITE, 1.25f, null, false);
+
+            subHeader(panel, "LAYOUT");
+            optionsH(panel, 62, "Idle Widget", "widget", widgetMode(), "Quick", "Trip", "Status", "Clean", "Speed");
+            LinearLayout layRow = row(panel, 62);
+            cell(layRow, "Panel Position", 21, Color.WHITE, 1.15f, null, false);
+            choice(layRow, "Left", "side:0", panelSide() == 0);
+            choice(layRow, "Right", "side:1", panelSide() == 1);
+            cell(layRow, "Startup", 21, Color.WHITE, 0.85f, null, false);
+            choice(layRow, "Launcher", "boot:1", startInLauncher);
+            choice(layRow, "Android Auto", "boot:0", !startInLauncher);
+
+            subHeader(panel, "DRIVER");
+            LinearLayout drvRow = row(panel, 54);
+            cell(drvRow, "Driver Name", 21, Color.WHITE, 1.2f, null, false);
+            cell(drvRow, ownerName().isEmpty() ? "Not set  \u00B7  Set in Hackura Phone Settings" : ownerName(),
+                21, ownerName().isEmpty() ? 0xFF94A3B8 : Color.WHITE, 3.8f, null, false);
+            break;
+
+        case 2: // 3. Cluster & Sport (Instrument Cluster, Navigation, Sport Cockpit)
+            subHeader(panel, "INSTRUMENT CLUSTER");
+            optionsH(panel, 62, "MID Gauge", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", "0-60", "Speed+Clk");
+            optionsH(panel, 62, "MID Top Line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
+            LinearLayout spdRow = row(panel, 62);
+            cell(spdRow, "Speed Units", 21, Color.WHITE, 1.2f, null, false);
             choice(spdRow, "MPH", "speed_kmh:0", setting("speed_kmh", 0) == 0);
             choice(spdRow, "KM/H", "speed_kmh:1", setting("speed_kmh", 0) == 1);
-            cell(spdRow, "MID trip", 20, Color.WHITE, 1.05f, null, false);
+            cell(spdRow, "MID Trip", 21, Color.WHITE, 1.0f, null, false);
             choice(spdRow, "Off", "cluster_trip:0", setting("cluster_trip", 0) == 0);
             choice(spdRow, "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
-            LinearLayout navRow = row(panel, 52);
-            cell(navRow, "Nav MID", 20, Color.WHITE, 1.25f, null, false);
+
+            subHeader(panel, "NAVIGATION");
+            LinearLayout navRow = row(panel, 62);
+            cell(navRow, "Nav MID", 21, Color.WHITE, 1.25f, null, false);
             choice(navRow, "Arrow + Speed", "cluster_nav_speed:1", setting("cluster_nav_speed", 1) == 1);
-            choice(navRow, "Arrow only", "cluster_nav_speed:0", setting("cluster_nav_speed", 1) == 0);
-            note(panel, "Cluster MID draws live gauges on the Acura Navigation MID; Nav MID shows theme-colored arrows + speed in Google Maps / Waze.");
+            choice(navRow, "Arrow Only", "cluster_nav_speed:0", setting("cluster_nav_speed", 1) == 0);
+
+            if (exp) {
+                subHeader(panel, "SPORT COCKPIT");
+                LinearLayout sportRow = row(panel, 64);
+                cell(sportRow, "Sport MID", 21, Color.WHITE, 1.15f, null, false);
+                cell(sportRow, "G + Speed", 20, Color.WHITE, 1f, "cluster_mid:5", clusterMode() == 5);
+                cell(sportRow, "G-Radar", 20, Color.WHITE, 1f, "cluster_mid:6", clusterMode() == 6);
+                cell(sportRow, "IDS Bar", 20, Color.WHITE, 1f, "cluster_mid:7", clusterMode() == 7);
+                cell(sportRow, "Open Sport View", 20, Color.WHITE, 1.25f, "sport_ui", false);
+            }
             break;
-        case 2:
-            List<AppItem> items=arranged(true);
-            java.util.Set<String> stars=ids("favorites"),hidden=ids("hidden");
-            appPage=Math.min(appPage,Math.max(0,(items.size()-1)/5));
-            for(int i=appPage*5;i<Math.min(items.size(),appPage*5+5);i++) {
-                AppItem item=items.get(i);
-                LinearLayout line=row(panel,74);
-                cell(line,item.name,21,Color.WHITE,2.1f,null,false);
-                choice(line,"Favorite","star:"+i,stars.contains(item.id));
-                if (ACTION_ANDROID_AUTO.equals(item.url)) cell(line,"Always on",18,theme.accent,1,null,false);
-                else choice(line,hidden.contains(item.id)?"Show":"Hide","hide:"+i,false);
-                for(int dir=-1;dir<=1;dir+=2) {
-                    int to=i+dir;
-                    boolean can=to>=0 && to<items.size() && stars.contains(item.id)==stars.contains(items.get(to).id);
-                    cell(line,dir<0?"Earlier":"Later",18,can?Color.WHITE:0xFF64748B,1,can?(dir<0?"up:":"down:")+i:null,false);
+
+        case 3: // 4. Apps & Media (App Manager, Playback)
+            subHeader(panel, "APP MANAGER");
+            List<AppItem> items = arranged(true);
+            java.util.Set<String> stars = ids("favorites"), hidden = ids("hidden");
+            int perPage = 4;
+            int totalPages = Math.max(1, (items.size() + perPage - 1) / perPage);
+            appPage = Math.min(appPage, totalPages - 1);
+            for (int i = appPage * perPage; i < Math.min(items.size(), appPage * perPage + perPage); i++) {
+                AppItem item = items.get(i);
+                LinearLayout line = row(panel, 62);
+                cell(line, item.name, 22, Color.WHITE, 2.1f, null, false);
+                choice(line, "Favorite", "star:" + i, stars.contains(item.id));
+                if (ACTION_ANDROID_AUTO.equals(item.url)) mutedPill(line, "Always On", 1f);
+                else choice(line, hidden.contains(item.id) ? "Hidden" : "Visible", "hide:" + i, !hidden.contains(item.id));
+                for (int dir = -1; dir <= 1; dir += 2) {
+                    int to = i + dir;
+                    boolean can = to >= 0 && to < items.size() && stars.contains(item.id) == stars.contains(items.get(to).id);
+                    if (can) cell(line, dir < 0 ? "Up" : "Down", 20, Color.WHITE, 0.85f, (dir < 0 ? "up:" : "down:") + i, false);
+                    else mutedPill(line, dir < 0 ? "Up" : "Down", 0.85f);
                 }
             }
-            LinearLayout pages=row(panel,75);
-            cell(pages,"Favorites first   ·   Page "+(appPage+1)+" / "+Math.max(1,(items.size()+4)/5),18,0xFFB9C7DA,2,null,false);
-            if(appPage>0) choice(pages,"Previous","prev",false);
-            if((appPage+1)*5<items.size()) choice(pages,"Next","next",false);
-            choice(pages,"Phone order","order",false);
-                        optionsH(panel,62,"Icon style","icons",setting("icons",0),"Sport","Brand colors");
-cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9C7DA,1f,null,false);
+            LinearLayout pages = row(panel, 58);
+            cell(pages, "Page " + (appPage + 1) + " / " + totalPages, 20, 0xFFB9C7DA, 1.3f, null, false);
+            if (appPage > 0) choice(pages, "Prev", "prev", false);
+            else mutedPill(pages, "Prev", 1f);
+            if ((appPage + 1) * perPage < items.size()) choice(pages, "Next", "next", false);
+            else mutedPill(pages, "Next", 1f);
+            choice(pages, "Phone Order", "order", false);
+            optionsH(panel, 60, "Icon Style", "icons", setting("icons", 0), "Sport", "Brand Colors");
+
+            subHeader(panel, "PLAYBACK");
+            optionsH(panel, 60, "Split Screen Size", "split_small", setting("split_small", 0), "Large", "Small");
+            optionsH(panel, 60, "Stream Audio", "gain", setting("gain", 4), "Mute", "25%", "50%", "75%", "100%");
             break;
-        case 3:
-            note(panel,phoneConnected?"Hackura Launcher connected":"Waiting for Hackura Launcher");
-            String ips=MirrorReceiver.getAllLocalIpsSummary();
-            note(panel,ips.isEmpty()?"No vehicle IPv4 address detected.":ips);
-            note(panel,"Receiver   TCP "+MirrorReceiver.PORT+"     /     Discovery   UDP "+MirrorReceiver.DISCOVERY_PORT);
-            note(panel,"On the phone, open Settings and select Find vehicle on Wi-Fi.");
-            LinearLayout actions=row(panel,80);
-            choice(actions,"Refresh","refresh",false);
-            choice(actions,phoneConnected?"Reconnect phone":"Check receiver","retry",false);
-            note(panel,connectionNote);
+
+        case 4: // 5. Controls (Touchpad - dedicated for future TouchBridge, gestures & physical buttons)
+            subHeader(panel, "TOUCHPAD");
+            optionsH(panel, 68, "Pointer Mode", "pointer_mode", setting("pointer_mode", 0), "Direct", "Trackpad");
+            optionsH(panel, 68, "Pad Response", "response", setting("response", 1), "Precise", "Normal", "Fast");
+            optionsH(panel, 68, "Auto-hide Cursor", "cursor", setting("cursor", 1), "1.8 s", "3.5 s", "6 s");
+            note(panel, trackpadMode()
+                ? "Trackpad: slide anywhere on the pad to move; press anywhere to click."
+                : "Direct: each point on the pad maps 1:1 to the display.");
             break;
-        case 4:
-            options(panel,"Pointer mode","pointer_mode",setting("pointer_mode",0),"Direct","Trackpad");
-            options(panel,"Pad response","response",setting("response",1),"Precise","Normal","Fast");
-            options(panel,"Hide cursor","cursor",setting("cursor",1),"1.8 s","3.5 s","6 s");
-            note(panel,trackpadMode()
-                ? "Trackpad keeps the cursor where you left it. Slide anywhere on the main pad; press anywhere to click."
-                : "Direct maps each spot on the pad to the same spot on screen. Response changes movement near the center.");
-            break;
-        case 5:
-            options(panel,"Video size","split_small",setting("split_small",0),"Large","Small");
-            note(panel,"Side-panel button cycles Android Auto, your open app, split screen, and Launcher.");
-            note(panel,"In split screen, the video takes one of Android Auto's two cards. Map in the video toolbar also toggles split screen.");
-            options(panel,"Stream audio","gain",setting("gain",4),"Mute","25%","50%","75%","100%");
-            note(panel,"Applies only to audio streamed from Hackura Launcher on this display.");
-            note(panel,"Android Auto, Bluetooth playback and the vehicle volume are unchanged.");
-            break;
-        case 6:
-            note(panel,ownerName().isEmpty() ? "No name yet. Add yours in Hackura Launcher Settings on your phone." : "Hello, "+ownerName());
-            note(panel,"The name comes from the connected phone. Change it there and it updates here and in the greeting.");
-            choice(row(panel,76),startInLauncher?"Start in Precision Launcher":"Start in Android Auto","boot",true);
-            break;
-        case 7:
-            String version="Unavailable";
-            try {version=getContext().getPackageManager().getPackageInfo(getContext().getPackageName(),0).versionName;}
-            catch(android.content.pm.PackageManager.NameNotFoundException ignored) { }
-            note(panel,"Hackura Precision Launcher    /    "+version);
-            if (prefs.getInt("vehicle_latest",0) > installedVersion() && installedVersion() > 0)
-                note(panel,"Vehicle update available: mirror"+prefs.getInt("vehicle_latest",0)+". Install it with a computer.");
-            note(panel,"Welcome animation    /    "+prefs.getString("welcome_note","not asked yet"));
-            note(panel,"Android "+android.os.Build.VERSION.RELEASE+"    ·    "+getWidth()+" × "+getHeight()+"    ·    "+apps.size()+" catalog apps");
-            note(panel,phoneConnected?"Cast connected":"Cast standby");
-            choice(row(panel,76),"Check local update","update",false);
-            note(panel,updateNote.length()==0?"Offline updates use the vehicle installer. No automatic download.":updateNote);
-            LinearLayout aboutBtns = row(panel, 76);
-            choice(aboutBtns,"Hackura Settings","settings",false);
-            choice(aboutBtns,"What\u2019s New","news",false);
-            choice(aboutBtns,"Safety Notice","safety",false);
+
+        case 5: // 6. System (Connectivity, Updates, About)
+            subHeader(panel, "CONNECTIVITY");
+            LinearLayout connRow = row(panel, 50);
+            cell(connRow, phoneConnected ? "\u25CF  Phone Connected" : "\u25CB  Phone Standby",
+                21, phoneConnected ? 0xFF22C55E : 0xFF94A3B8, 1.6f, null, false);
+            String ips = MirrorReceiver.getAllLocalIpsSummary();
+            cell(connRow, ips.isEmpty() ? "IP: Not detected" : ("IP: " + ips), 20, 0xFFCBD5E1, 2.4f, null, false);
+            LinearLayout connBtns = row(panel, 62);
+            choice(connBtns, "Refresh", "refresh", false);
+            choice(connBtns, phoneConnected ? "Reconnect" : "Check Receiver", "retry", false);
+
+            subHeader(panel, "UPDATES");
+            String version = "Unavailable";
+            try { version = getContext().getPackageManager().getPackageInfo(getContext().getPackageName(), 0).versionName; }
+            catch (android.content.pm.PackageManager.NameNotFoundException ignored) { }
+            int latest = prefs.getInt("vehicle_latest", 0);
+            boolean hasNewer = latest > installedVersion() && installedVersion() > 0;
+            LinearLayout verRow = row(panel, 50);
+            cell(verRow, "Vehicle Version:  " + version, 21, Color.WHITE, 2.4f, null, false);
+            cell(verRow, hasNewer ? ("Update Available: mirror" + latest) : "Android " + android.os.Build.VERSION.RELEASE,
+                20, hasNewer ? 0xFFF59E0B : 0xFF94A3B8, 1.8f, null, false);
+            LinearLayout updBtns = row(panel, 62);
+            choice(updBtns, "Check for Updates", "check_updates", false);
+            choice(updBtns, "Check Local Update", "update", false);
+            if (stagedOta != null && stagedOta.ok) {
+                choice(updBtns, "Install " + stagedOta.versionName, "install_ota", true);
+            }
+            String sysMsg = updateNote.length() > 0 ? updateNote : connectionNote;
+            if (sysMsg.length() > 0) cell(row(panel, 44), sysMsg, 19, 0xFFB9C7DA, 1f, null, false);
+
+            subHeader(panel, "ABOUT");
+            LinearLayout aboutBtns = row(panel, 64);
+            choice(aboutBtns, "Hackura Settings", "settings", false);
+            choice(aboutBtns, "What\u2019s New", "news", false);
+            choice(aboutBtns, "Safety Notice", "safety", false);
             break;
         }
     }
@@ -1874,10 +2097,46 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         String[] fields=command.split(":");
         String action=fields[0];
         int value=fields.length==2 ? Integer.parseInt(fields[1]) : 0;
-        if ("close".equals(action)) { closeMenu(); return; }
-        if ("settings".equals(action)) { closeMenu(); listener.onOpenSettings(); return; }
-        if ("news".equals(action)) { closeMenuImmediate(); openWhatsNew(); return; }
+        if ("close".equals(action)) { confirmResetSection = -1; closeMenu(); return; }
+        if ("sport_ui".equals(action)) {
+            confirmResetSection = -1;
+            closeMenu();
+            openSportCockpitOverlay();
+            return;
+        }
+        if ("reset_ask".equals(action)) {
+            confirmResetSection = (confirmResetSection == section) ? -1 : section;
+            refreshMenuContent();
+            return;
+        }
+        if ("reset_cancel".equals(action)) {
+            confirmResetSection = -1;
+            refreshMenuContent();
+            return;
+        }
+        if ("reset_confirm".equals(action)) {
+            resetCategoryToDefaults(section);
+            confirmResetSection = -1;
+            refreshMenuContent();
+            return;
+        }
+        if ("check_updates".equals(action)) {
+            int latest = prefs.getInt("vehicle_latest", 0);
+            int cur = installedVersion();
+            if (latest > cur && cur > 0) {
+                updateNote = "Update available: mirror" + latest + " (installed: mirror" + cur + ").";
+            } else if (phoneConnected) {
+                updateNote = "Vehicle app is up to date" + (cur > 0 ? (" (mirror" + cur + ").") : ".");
+            } else {
+                updateNote = "Connect Hackura on your phone to check for updates.";
+            }
+            refreshMenuContent();
+            return;
+        }
+        if ("settings".equals(action)) { confirmResetSection = -1; openFullscreenHackuraSettings(); return; }
+        if ("news".equals(action)) { confirmResetSection = -1; closeMenuImmediate(); openWhatsNew(); return; }
         if ("safety".equals(action)) {
+            confirmResetSection = -1;
             closeMenuImmediate();
             if (safetyOverlay != null) {
                 if (safetyCard != null) safetyCard.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
@@ -1886,7 +2145,11 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             }
             return;
         }
-        if ("boot".equals(action)) { toggleBootInLauncherLocally(); return; }
+        if ("boot".equals(action)) {
+            if (fields.length == 2) setBootInLauncherLocally(value == 1);
+            else toggleBootInLauncherLocally();
+            return;
+        }
         SharedPreferences.Editor edit=prefs.edit();
         boolean repaint=false;
         if ("receive".equals(action)) {
@@ -1894,12 +2157,14 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             photoNote=listener.receivePhoto(driver) ? "Ready for two minutes. On the phone, choose a wallpaper and tap Send photo." :
                 "Connect Hackura Launcher in Standby first.";
             clockHandler.postDelayed(photoTimeout,120000);
-        } else if ("section".equals(action)) section=value;
-        else if ("refresh".equals(action)) connectionNote="";
+        } else if ("section".equals(action)) { section = value; confirmResetSection = -1; }
+        else if ("refresh".equals(action)) { connectionNote = ""; updateNote = ""; }
         else if ("retry".equals(action)) {
             connectionNote=listener.onRetryCast();
         } else if ("update".equals(action)) {
             checkPackage();
+        } else if ("install_ota".equals(action)) {
+            triggerStagedInstall();
         } else if ("next".equals(action)) appPage++;
         else if ("prev".equals(action)) appPage=Math.max(0,appPage-1);
         else if ("order".equals(action)) {
@@ -1918,7 +2183,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
                 int step="up".equals(action)?-1:1;
                 if(CockpitLogic.move(order,value,step,ids("favorites"))) {
                     edit.putString(key("order"),new JSONArray(order).toString()).apply();
-                    appPage=(value+step)/5;
+                    appPage=(value+step)/4;
                 }
             }
             repaint=true;
@@ -1945,36 +2210,142 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
 
     private boolean disposed;
     private void checkPackage() {
-        updateNote="Checking local package…";
-        final Context context=getContext().getApplicationContext();
-        new Thread(new Runnable(){ public void run() {
-            String status="Place update.apk in the Hackura app files folder.";
+        updateNote = "Checking staged update package\u2026";
+        stagedOta = null;
+        refreshMenuContent();
+        final Context context = getContext().getApplicationContext();
+        new Thread(new Runnable() { public void run() {
+            String status = "No staged update found. Send one from Hackura Launcher on your phone.";
+            VehicleOtaManager.ValidationResult found = null;
             try {
-                java.io.File dir=context.getExternalFilesDir(null);
-                if(dir!=null) {
-                    java.io.File file=new java.io.File(dir,"update.apk");
-                    status="No file at "+file.getAbsolutePath();
-                    if(file.isFile()) {
-                        android.content.pm.PackageManager pm=context.getPackageManager();
-                        android.content.pm.PackageInfo candidate=pm.getPackageArchiveInfo(file.getPath(),android.content.pm.PackageManager.GET_SIGNATURES);
-                        android.content.pm.PackageInfo current=pm.getPackageInfo(context.getPackageName(),android.content.pm.PackageManager.GET_SIGNATURES);
-                        if(candidate==null || !current.packageName.equals(candidate.packageName)
-                                || candidate.signatures==null || candidate.signatures.length==0
-                                || !java.util.Arrays.equals(current.signatures,candidate.signatures))
-                            status="Package or signer mismatch. Use the vehicle installer.";
-                        else if(current.versionCode==candidate.versionCode && TextUtils.equals(current.versionName,candidate.versionName))
-                            status="Local package matches this version.";
-                        else status="Local package: "+candidate.versionName+" · Use the vehicle installer to check compatibility.";
+                java.io.File file = VehicleOtaManager.findStagedApk(context);
+                if (file != null) {
+                    VehicleOtaManager.ValidationResult vr = VehicleOtaManager.validateApk(context, file, "", false);
+                    if (vr.ok) {
+                        found = vr;
+                        status = "Verified update ready: " + vr.versionName + " (tap Install while parked).";
+                    } else if ("ERR_DOWNGRADE".equals(vr.code)) {
+                        status = "Staged package (" + vr.versionName + ") is not newer than installed version.";
+                    } else {
+                        status = "Update rejected (" + vr.code + "): " + vr.detail;
                     }
                 }
-            } catch(Exception ignored) { status="Cannot read local update package."; }
-            final String message=status;
-            clockHandler.post(new Runnable(){ public void run(){
-                if(disposed) return;
-                updateNote=message;
-                if(isMenuOpen() && section==7) refreshMenuContent();
+            } catch (Exception ignored) {
+                status = "Cannot read local update package.";
+            }
+            final String message = status;
+            final VehicleOtaManager.ValidationResult finalFound = found;
+            clockHandler.post(new Runnable() { public void run() {
+                if (disposed) return;
+                stagedOta = finalFound;
+                updateNote = message;
+                if (isMenuOpen() && section == 5) refreshMenuContent();
             }});
-        }},"Cockpit-update-info").start();
+        }}, "Cockpit-update-info").start();
+    }
+
+    private void triggerStagedInstall() {
+        if (listener != null && listener.isVehicleMoving()) {
+            updateNote = "Park the vehicle before installing an update.";
+            refreshMenuContent();
+            return;
+        }
+        Context context = getContext().getApplicationContext();
+        java.io.File staged = VehicleOtaManager.findStagedApk(context);
+        if (staged == null) {
+            stagedOta = null;
+            updateNote = "Staged APK no longer present. Send it again from your phone.";
+            refreshMenuContent();
+            return;
+        }
+        if (!VehicleOtaManager.isUnknownSourcesEnabled(context)) {
+            updateNote = "Verified package ready, but Unknown Sources is OFF on this unit (use laptop installer or enable once).";
+            refreshMenuContent();
+            return;
+        }
+        VehicleOtaManager.ValidationResult vr = VehicleOtaManager.launchInstallPrompt(
+            context, staged, stagedOta != null ? stagedOta.sha256 : "", false);
+        if (vr.ok) {
+            updateNote = "Confirm 'Install' with the touchpad on Android's installer prompt.";
+            closeMenu();
+            AaOverlayService.releaseOverlayForInstall(context);
+        } else {
+            stagedOta = null;
+            updateNote = "Install aborted (" + vr.code + "): " + vr.detail;
+        }
+        refreshMenuContent();
+    }
+
+    private void openSportCockpitOverlay() {
+        if (!SportCockpitService.EXPERIMENTAL_FEATURES) return;
+        // Start telemetry service in background so real G-Force/IDS/Solar streams stay active.
+        try {
+            android.content.Intent si = new android.content.Intent(getContext(), SportCockpitService.class);
+            si.setAction(SportCockpitService.ACT_START);
+            getContext().startService(si);
+        } catch (Throwable ignored) { }
+        if (sportOverlay == null) return;
+        if (sportView == null) {
+            sportView = new SportCockpitView(getContext(), TelemetryBus.get(), new SportCockpitView.Listener() {
+                @Override public void onSelectMidMode(int midMode) {
+                    prefs.edit().putInt(key("cluster_mid"), midMode).apply();
+                    syncClusterGauge();
+                    if (sportView != null) {
+                        sportView.setConfig(setting("speed_kmh", 0) == 1, theme.accent,
+                            HondaNavProviderService.liveLcdNight, midMode, HondaNavProviderService.liveAllowSimulated);
+                    }
+                }
+                @Override public void onToggleSimObd(boolean enabled) {
+                    try {
+                        android.content.Intent si = new android.content.Intent(getContext(), SportCockpitService.class);
+                        si.setAction(enabled ? SportCockpitService.ACT_SIM_OBD_ON : SportCockpitService.ACT_SIM_OBD_OFF);
+                        getContext().startService(si);
+                    } catch (Throwable ignored) { }
+                    if (sportView != null) {
+                        sportView.setConfig(setting("speed_kmh", 0) == 1, theme.accent,
+                            HondaNavProviderService.liveLcdNight, clusterMode(), enabled);
+                    }
+                }
+                @Override public void onClose() {
+                    if (sportOverlay != null) sportOverlay.setVisibility(View.GONE);
+                }
+            });
+            sportOverlay.addView(sportView, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+        sportView.setConfig(setting("speed_kmh", 0) == 1, theme.accent,
+            HondaNavProviderService.liveLcdNight, clusterMode(), HondaNavProviderService.liveAllowSimulated);
+        sportOverlay.setVisibility(View.VISIBLE);
+        sportOverlay.bringToFront();
+    }
+
+    private void setBootInLauncherLocally(boolean launcher) {
+        startInLauncher = launcher;
+        try {
+            getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                .edit().putBoolean(key(KEY_LOCAL_BOOT_LAUNCHER), startInLauncher).apply();
+        } catch (Exception ignored) { }
+        refreshMenuContent();
+        Log.i(TAG, "LAUNCHER_LOCAL_BOOT=" + startInLauncher);
+    }
+
+    /** Resets ONLY the keys belonging to the given Cockpit Menu category; never deletes profiles, wallpapers, or pairings. */
+    private void resetCategoryToDefaults(int category) {
+        String[] resetKeys = CockpitLogic.categoryResetKeys(category);
+        if (resetKeys.length == 0) return;
+        SharedPreferences.Editor ed = prefs.edit();
+        for (int i = 0; i < resetKeys.length; i++) ed.remove(key(resetKeys[i]));
+        ed.apply();
+        if (category == 0) {
+            theme = themeForId("acura_precision");
+            photoNote = "";
+        } else if (category == 1) {
+            startInLauncher = true;
+        }
+        applyThemeAndApps();
+        listener.onCastGain(castGain());
+        listener.onSplitChanged();
+        Log.i(TAG, "COCKPIT_RESET_CATEGORY=" + category);
     }
 
     private void buildSwatches() {
@@ -1986,10 +2357,10 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             LinearLayout swatchCard = new LinearLayout(getContext());
             swatchCard.setOrientation(LinearLayout.VERTICAL);
             swatchCard.setGravity(Gravity.CENTER_HORIZONTAL);
-            swatchCard.setPadding(12, 10, 12, 8);
+            swatchCard.setPadding(10, 8, 10, 6);
             swatchCard.setBackground(makeRounded(
                 active ? withAlpha(ts.accent, 0x30) : 0x80131926,
-                20f,
+                16f,
                 active ? ts.accent : 0x33FFFFFF,
                 active ? 3 : 1));
 
@@ -1998,10 +2369,10 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             GradientDrawable pg = new GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
                 new int[] { ts.bgBase, ts.glowPrimary, ts.accent });
-            pg.setCornerRadius(12f);
+            pg.setCornerRadius(10f);
             pg.setStroke(1, 0x44FFFFFF);
-            LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 38);
-            pvLp.setMargins(0, 0, 0, 6);
+            LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 30);
+            pvLp.setMargins(0, 0, 0, 5);
             preview.setBackground(pg);
             swatchCard.addView(preview, pvLp);
 
@@ -2009,7 +2380,7 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
             lbl.setText(ts.label);
             lbl.setTextColor(active ? Color.WHITE : 0xFFCBD5E1);
             lbl.setTypeface(null, Typeface.BOLD);
-            lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * menuTextScale());
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(18f, 14f * menuTextScale()));
             lbl.setSingleLine(true);
             lbl.setEllipsize(TextUtils.TruncateAt.END);
             swatchCard.addView(lbl);
@@ -2296,13 +2667,26 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
         if (speedMetaView != null) speedMetaView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
         if (menuBtn != null) menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
         if (quickThemeBtn != null) quickThemeBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
+        if (sportShortcutBtn != null) sportShortcutBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(20f, 15f * ms));
         if (stageHeaderLabel != null) stageHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
         if (pagePrevBtn != null) pagePrevBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ms);
         if (pageNextBtn != null) pageNextBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ms);
     }
 
     private void syncClusterGauge() {
-        HondaNavBridge.configureClusterGauge(getContext(), clusterMode(), clusterTopMode(),
+        SportCockpitTheme.idsThemeSyncEnabled = setting("ids_theme_sync", 1) == 1;
+        SportCockpitTheme.autoDayNightEnabled = setting("auto_day_night", 1) == 1;
+        int cm = clusterMode();
+        if (SportCockpitService.EXPERIMENTAL_FEATURES
+                && cm >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+                && cm <= SportCockpitMidRenderer.MID_IDS_PERF_BAR) {
+            try {
+                android.content.Intent si = new android.content.Intent(getContext(), SportCockpitService.class);
+                si.setAction(SportCockpitService.ACT_START);
+                getContext().startService(si);
+            } catch (Throwable ignored) { }
+        }
+        HondaNavBridge.configureClusterGauge(getContext(), cm, clusterTopMode(),
             setting("speed_kmh", 0) == 1, setting("cluster_trip", 0) == 1,
             setting("cluster_nav_speed", 1) == 1, setting("hours", 0) == 1, theme.accent);
     }
@@ -2390,6 +2774,9 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
 
         menuBtn.setBackground(makeRounded(0x1CFFFFFF, 16f, 0x24FFFFFF, 1));
         quickThemeBtn.setBackground(makeRounded(0x0EFFFFFF, 16f, 0x1CFFFFFF, 1));
+        if (sportShortcutBtn != null) {
+            sportShortcutBtn.setBackground(makeRounded(withAlpha(theme.accent, 0x28), 14f, withAlpha(theme.accent, 0x99), 1));
+        }
 
         updateClockAndNetwork();
 
@@ -3304,6 +3691,64 @@ cell(row(panel,40),"Phone order clears custom ordering and favorites.",17,0xFFB9
                 c.drawCircle(11f, 13f, 8f, p);
                 p.setStyle(Paint.Style.FILL);
                 c.drawArc(new RectF(3f, 5f, 19f, 21f), 90f, 180f, true, p);
+            }
+        }
+        @Override public void setAlpha(int alpha) { }
+        @Override public void setColorFilter(android.graphics.ColorFilter filter) { }
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Consistent hand-drawn vector icons for the 6 Cockpit Menu categories (Android 5.1 font-independent). */
+    private static final class MenuCatIcon extends android.graphics.drawable.Drawable {
+        private final int cat;
+        private final int color;
+        private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+        MenuCatIcon(int cat, int color) { this.cat = cat; this.color = color; setBounds(0, 0, 32, 22); }
+        static CharSequence label(int cat, String text, int color) {
+            android.text.SpannableString s = new android.text.SpannableString("i  " + text);
+            s.setSpan(new android.text.style.ImageSpan(new MenuCatIcon(cat, color), android.text.style.ImageSpan.ALIGN_BASELINE), 0, 1, 0);
+            return s;
+        }
+        @Override public void draw(Canvas c) {
+            p.setColor(color);
+            p.setStrokeWidth(2.1f);
+            p.setStrokeCap(Paint.Cap.ROUND);
+            p.setStrokeJoin(Paint.Join.ROUND);
+            if (cat == 0) { // Appearance: contrast/palette circle
+                p.setStyle(Paint.Style.STROKE);
+                c.drawCircle(11f, 12f, 8f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawArc(new RectF(3f, 4f, 19f, 20f), 90f, 180f, true, p);
+            } else if (cat == 1) { // Home & Layout: split layout frame
+                p.setStyle(Paint.Style.STROKE);
+                c.drawRoundRect(new RectF(2.5f, 4.5f, 19.5f, 19.5f), 3f, 3f, p);
+                c.drawLine(8.5f, 4.5f, 8.5f, 19.5f, p);
+            } else if (cat == 2) { // Cluster & Sport: speedometer arc + needle
+                p.setStyle(Paint.Style.STROKE);
+                c.drawArc(new RectF(2.5f, 4.5f, 19.5f, 21.5f), 180f, 180f, false, p);
+                c.drawLine(11f, 14f, 16.5f, 8.5f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(11f, 14f, 2f, p);
+            } else if (cat == 3) { // Apps & Media: 2x2 grid
+                p.setStyle(Paint.Style.FILL);
+                c.drawRoundRect(new RectF(3f, 4.5f, 9.5f, 11f), 2f, 2f, p);
+                c.drawRoundRect(new RectF(12.5f, 4.5f, 19f, 11f), 2f, 2f, p);
+                c.drawRoundRect(new RectF(3f, 13.5f, 9.5f, 20f), 2f, 2f, p);
+                c.drawRoundRect(new RectF(12.5f, 13.5f, 19f, 20f), 2f, 2f, p);
+            } else if (cat == 4) { // Controls: touchpad surface + cursor dot
+                p.setStyle(Paint.Style.STROKE);
+                c.drawRoundRect(new RectF(2.5f, 4.5f, 19.5f, 19.5f), 3f, 3f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(11f, 12f, 2.5f, p);
+            } else { // System: 3 precision sliders
+                p.setStyle(Paint.Style.STROKE);
+                c.drawLine(3f, 7f, 19f, 7f, p);
+                c.drawLine(3f, 12f, 19f, 12f, p);
+                c.drawLine(3f, 17f, 19f, 17f, p);
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(8f, 7f, 2.2f, p);
+                c.drawCircle(14.5f, 12f, 2.2f, p);
+                c.drawCircle(9.5f, 17f, 2.2f, p);
             }
         }
         @Override public void setAlpha(int alpha) { }

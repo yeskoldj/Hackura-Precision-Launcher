@@ -27,10 +27,30 @@ final class PersistentMode {
         return c.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean(KEY, on).commit();
     }
 
-    /** Colon-separated list contains exactly this component. */
+    /** Matches both full ("pkg/pkg.Class") and Android short ("pkg/.Class") forms of component me. */
+    private static boolean matchesComponent(String part, String me) {
+        if (part == null || me == null) return false;
+        if (part.equals(me)) return true;
+        int slash = me.indexOf('/');
+        if (slash > 0) {
+            String pkg = me.substring(0, slash);
+            String cls = me.substring(slash + 1);
+            if (cls.startsWith(pkg + ".")) {
+                String shortForm = pkg + "/" + cls.substring(pkg.length());
+                return part.equals(shortForm);
+            }
+            if (cls.startsWith(".")) {
+                String fullForm = pkg + "/" + pkg + cls;
+                return part.equals(fullForm);
+            }
+        }
+        return false;
+    }
+
+    /** Colon-separated list contains this component (full or short form). */
     static boolean contains(String list, String me) {
         if (list == null || list.isEmpty()) return false;
-        for (String part : list.split(":")) if (part.equals(me)) return true;
+        for (String part : list.split(":")) if (matchesComponent(part, me)) return true;
         return false;
     }
 
@@ -40,12 +60,12 @@ final class PersistentMode {
         return list == null || list.isEmpty() ? me : list + ":" + me;
     }
 
-    /** List with only our component removed. */
+    /** List with only our component removed (full or short form). */
     static String withoutComponent(String list, String me) {
         if (list == null || list.isEmpty()) return "";
         StringBuilder out = new StringBuilder();
         for (String part : list.split(":")) {
-            if (part.isEmpty() || part.equals(me)) continue;
+            if (part.isEmpty() || matchesComponent(part, me)) continue;
             if (out.length() > 0) out.append(':');
             out.append(part);
         }

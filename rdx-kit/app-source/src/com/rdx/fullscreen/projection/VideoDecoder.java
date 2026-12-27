@@ -14,8 +14,8 @@ public final class VideoDecoder {
     private MediaCodec codec;
     private volatile Surface surface;
     private volatile int width=1920,height=1080;
-    private byte[] config;
-    private boolean configFed;
+    private volatile byte[] config;
+    private volatile boolean configFed;
     private int dropCount;
     private static final class Packet {
         final byte[] data; final boolean config; final Runnable ack;
@@ -94,7 +94,15 @@ public final class VideoDecoder {
                 if(packet!=null) {
                     try {
                         if(!broken) {
-                            if(codec==null) createCodec();
+                            if(codec==null) {
+                                Surface target=surface;
+                                if(target==null||!target.isValid()) {
+                                    dropCount++;
+                                    if(dropCount<=3||dropCount%100==0) listener.event("Decoder waiting for valid surface drop #"+dropCount);
+                                    continue;
+                                }
+                                createCodec();
+                            }
                             if(ensureConfig()) {
                                 feed(packet.data,packet.config);
                                 dropCount=0;

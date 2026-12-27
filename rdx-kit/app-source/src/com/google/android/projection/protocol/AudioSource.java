@@ -97,8 +97,9 @@ public final class AudioSource {
 
     private final class Capture extends Thread {
         private final Object pauseLock = new Object();
+        private final Object recordLock = new Object();
         private volatile boolean paused = true, finished;
-        private AudioRecord record;
+        private volatile AudioRecord record;
 
         Capture() { super("RDX-mic"); }
 
@@ -145,17 +146,21 @@ public final class AudioSource {
                 while (!paused && !finished && record != null && readErrors < MAX_READ_ERRORS) {
                     byte[] buf = new byte[BUFFER];
                     int filled = 0;
+                    boolean readFailed = false;
                     while (filled < BUFFER && !paused && !finished) {
-                        int len = record.read(buf, filled, BUFFER - filled);
+                        AudioRecord r = record;
+                        if (r == null) { readFailed = true; break; }
+                        int len = r.read(buf, filled, BUFFER - filled);
                         if (len <= 0) {
                             Log.w(TAG, "MIC_READ_ERROR code=" + len);
                             readErrors++;
+                            readFailed = true;
                             sleepQuietly(100);
                             break;
                         }
                         filled += len;
                     }
-                    if (finished) break;
+                    if (finished || paused || readFailed || filled < BUFFER) continue;
                     for (int i = 0; i + 1 < filled; i += 2) {
                         int s = (short) ((buf[i] & 0xff) | (buf[i + 1] << 8));
                         sumSquares += (long) s * s; samples++;
@@ -179,11 +184,12 @@ public final class AudioSource {
             Log.i(TAG, "MIC_THREAD_END");
         }
 
-        private synchronized void release(int frames) {
-            if (record != null) {
-                try { record.stop(); } catch (RuntimeException ignored) { }
-                record.release();
-                record = null;
+        private void release(int frames) {
+            AudioRecord r;
+            synchronized (recordLock) { r = record; record = null; }
+            if (r != null) {
+                try { r.stop(); } catch (RuntimeException ignored) { }
+                try { r.release(); } catch (RuntimeException ignored) { }
                 Log.i(TAG, "MIC_STOPPED frames=" + frames);
             }
         }
@@ -202,6 +208,12 @@ public final class AudioSource {
         boolean shutdown() {
             finished = true;
             paused = true;
+            // Stop AudioRecord first so any blocking native ALSA read() returns immediately instead of ignoring interrupt().
+            synchronized (recordLock) {
+                if (record != null) {
+                    try { record.stop(); } catch (RuntimeException ignored) { }
+                }
+            }
             interrupt();
             synchronized (pauseLock) { pauseLock.notifyAll(); }
             try { join(JOIN_MS); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }

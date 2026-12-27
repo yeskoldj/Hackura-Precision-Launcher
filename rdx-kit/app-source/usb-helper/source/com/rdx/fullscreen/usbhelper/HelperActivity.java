@@ -11,9 +11,9 @@ import com.rdx.fullscreen.projection.UsbBulkTransport;
 
 /**
  * "Hackura" Home / app-list entry (Honda's list opens this component). One tap, no screen of its own:
- *  - AA session running: bring a minimized AA back;
+ *  - AA session or Precision Launcher running: bring a minimized overlay back;
  *  - no session but a phone is plugged in: ask the USB helper to start AA (normal permission/AOAP path);
- *  - no phone: open Hackura Settings with a "plug in your phone" note.
+ *  - no phone: open Precision Launcher directly (Cockpit Menu -> System -> Hackura Settings stays 1 tap away).
  * Replaces the old USB-permission screen that used to live here.
  */
 public final class HelperActivity extends Activity {
@@ -36,10 +36,15 @@ public final class HelperActivity extends Activity {
             }
         } else {
             try {
-                startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_NO_PHONE, true));
-                did = "settings";
+                startService(new Intent(this, AaOverlayService.class).setAction(AaOverlayService.ACTION_LAUNCHER));
+                did = "launcher";
             } catch (RuntimeException e) {
-                did = "settings-failed " + e.getClass().getSimpleName();
+                try {
+                    startActivity(new Intent(this, SettingsActivity.class).putExtra(SettingsActivity.EXTRA_NO_PHONE, true));
+                    did = "settings-fallback";
+                } catch (RuntimeException e2) {
+                    did = "launcher-failed " + e.getClass().getSimpleName();
+                }
             }
         }
         Log.i(TAG, "HACKURA_TAP action=" + did);

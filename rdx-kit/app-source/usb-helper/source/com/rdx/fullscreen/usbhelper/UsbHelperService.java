@@ -44,6 +44,7 @@ public final class UsbHelperService extends Service {
     private static final long STABLE_MS = 1000;
     private static final int MAX_RETRIES = 15;
     private static final long POLL_MS = 500;
+    private static final long REQUEST_TIMEOUT_MS = 20000;
 
     private static final int WAITING = 0, STABILIZING = 1, REQUESTING = 2, GRANTED = 3, FAILED = 4;
 
@@ -53,6 +54,7 @@ public final class UsbHelperService extends Service {
 
     private int phase = WAITING;
     private long targetStableSince;
+    private long requestingSince;
     private String targetPath;
     private boolean targetIsAoap;
     private int attempts;
@@ -210,8 +212,10 @@ public final class UsbHelperService extends Service {
                 log("POLICY_REJECTED: that device is not plugged in now; plug it in and choose again");
                 return START_STICKY;
             }
+            String cleanedOff = SettingsActivity.DeviceMode.setListed(p.getString(WirelessProbeService.WIRELESS_OFF, ""), chosen, false);
             boolean saved = p.edit().putString("phoneSerial", chosen).remove("extraSerials").remove(MAIN_DISABLED)
-                .remove(HondaPhonePolicy.LEGACY_ANY_PHONE).commit();
+                .remove(HondaPhonePolicy.LEGACY_ANY_PHONE)
+                .putString(WirelessProbeService.WIRELESS_OFF, cleanedOff).commit();
             phonePolicy = loadPolicy();
             log("HONDA_PHONE_NEVER_V1: main phone chosen in Settings saved=" + saved);
             if (!saved) return START_STICKY;
@@ -230,7 +234,9 @@ public final class UsbHelperService extends Service {
         if (ACTION_CLEAR_MAIN.equals(action)) {
             SharedPreferences p = getSharedPreferences("honda_phone_policy", MODE_PRIVATE);
             boolean saved = p.edit().remove("phoneSerial").remove("extraSerials").remove(MAIN_DISABLED)
-                .remove(HondaPhonePolicy.LEGACY_ANY_PHONE).commit();
+                .remove(HondaPhonePolicy.LEGACY_ANY_PHONE)
+                .remove(WirelessProbeService.BT_LINKS)
+                .remove(WirelessProbeService.WIRELESS_OFF).commit();
             phonePolicy = loadPolicy();
             // Stop taking over any phone right now and return to listing only.
             WirelessProbeService.stop(this);
@@ -283,8 +289,11 @@ public final class UsbHelperService extends Service {
                 String extras = HondaPhonePolicy.withoutExtra(p.getString("extraSerials", ""), serial);
                 String names = HondaPhonePolicy.withName(p.getString(HondaPhonePolicy.DEVICE_NAMES, ""), serial, "");
                 if (names == null) names = p.getString(HondaPhonePolicy.DEVICE_NAMES, "");
+                String cleanedOff = SettingsActivity.DeviceMode.setListed(p.getString(WirelessProbeService.WIRELESS_OFF, ""), serial, false);
                 boolean saved = p.edit().putString("recentDevices", recent).putString("extraSerials", extras)
-                    .putString(HondaPhonePolicy.DEVICE_NAMES, names).commit();
+                    .putString(HondaPhonePolicy.DEVICE_NAMES, names)
+                    .putString(WirelessProbeService.WIRELESS_OFF, cleanedOff).commit();
+                WirelessProbeService.unlinkDevice(this, serial);
                 phonePolicy = loadPolicy();
                 log("T400_DEVICE_FORGOTTEN saved=" + saved);
             }
@@ -500,9 +509,19 @@ public final class UsbHelperService extends Service {
                 phase = WAITING;
                 targetPath = null;
             } else if (phase == REQUESTING) {
-                log("Device disconnected while permission request pending");
+                log("Device disconnected while permission request pending — resetting to WAITING");
+                phase = WAITING;
+                targetPath = null;
+                removePermissionOverlay();
             }
             return;
+        }
+
+        if (phase == REQUESTING && requestingSince > 0 && (now - requestingSince) > REQUEST_TIMEOUT_MS) {
+            log("Permission request timed out after " + (now - requestingSince) + "ms — resetting to WAITING");
+            phase = WAITING;
+            targetPath = null;
+            removePermissionOverlay();
         }
 
         String path = target.getDeviceName();
@@ -600,6 +619,7 @@ public final class UsbHelperService extends Service {
     private void doRequest(UsbDevice device) {
         if (!policyAllows(device)) { log("POLICY_REJECTED: permission request identity"); return; }
         phase = REQUESTING;
+        requestingSince = SystemClock.elapsedRealtime();
 
         if (receiverRegistered) {
             try { unregisterReceiver(resultReceiver); } catch (Exception ignored) { }

@@ -17,13 +17,18 @@ public final class PersistentBootService extends Service {
     private Handler handler;
     private boolean helperStarted;
 
-    /** One boot path per process: the boot broadcast and the OEM boot-time media-source bind both ask (T60: only the bind arrived). */
+    /** Coalesces rapid boot triggers while still allowing re-checks after ACC sleep/wake if the process survives. */
     private static boolean requested;
+    private static long lastStartMs;
+    private static final long REARM_COOLDOWN_MS = 60000L;
 
     static void startOnce(android.content.Context c, String via) {
         WirelessProbeService.startDaily(c); // T220: everyday wireless rides every boot path (idempotent)
-        if (requested || !PersistentMode.isEnabled(c)) return;
+        if (!PersistentMode.isEnabled(c)) return;
+        long now = android.os.SystemClock.elapsedRealtime();
+        if (requested && (now - lastStartMs) < REARM_COOLDOWN_MS) return;
         requested = true;
+        lastStartMs = now;
         Log.i(TAG, "PERSIST_BOOT_PATH via=" + via);
         try { c.startService(new Intent(c, PersistentBootService.class)); }
         catch (RuntimeException e) { requested = false; Log.w(TAG, "PERSIST_BOOT_PATH_FAILED " + e.getClass().getSimpleName()); }
@@ -52,9 +57,9 @@ public final class PersistentBootService extends Service {
             startService(new Intent(this, UsbHelperService.class));
             Log.i(TAG, "PERSIST_HELPER_STARTED");
         }
-        if (last) { Log.i(TAG, "PERSIST_BOOT_DONE a11y=" + on); stopSelf(); }
+        if (last) { requested = false; Log.i(TAG, "PERSIST_BOOT_DONE a11y=" + on); stopSelf(); }
     }
 
-    @Override public void onDestroy() { if (handler != null) handler.removeCallbacksAndMessages(null); super.onDestroy(); }
+    @Override public void onDestroy() { requested = false; if (handler != null) handler.removeCallbacksAndMessages(null); super.onDestroy(); }
     @Override public IBinder onBind(Intent intent) { return null; }
 }

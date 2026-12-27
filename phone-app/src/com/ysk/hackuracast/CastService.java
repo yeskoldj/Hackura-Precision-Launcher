@@ -61,6 +61,8 @@ public final class CastService extends Service {
     public static final String ACTION_NAVIGATE = "com.ysk.hackuracast.NAVIGATE";
     public static final String ACTION_TYPE_IN_PAGE = "com.ysk.hackuracast.TYPE_IN_PAGE";
     public static final String ACTION_VOICE_START = "com.ysk.hackuracast.VOICE_START";
+    public static final String ACTION_SEND_VEHICLE_OTA = "com.ysk.hackuracast.SEND_VEHICLE_OTA";
+    public static final String EXTRA_OTA_PATH = "ota_path";
     static final String ACTION_CAR_GONE = "com.ysk.hackuracast.CAR_GONE";
     static final String EXTRA_FROM_CAR = "from_car";
     private static final long CAR_GONE_GRACE_MS = 180000L;
@@ -105,8 +107,14 @@ public final class CastService extends Service {
     private static final int TYPE_WELCOME = 10;
     private static final int TYPE_SPLIT = 11;
     private static final int TYPE_MEDIA_META = 12;
+    private static final int TYPE_OTA_START = 13;
+    private static final int TYPE_OTA_CHUNK = 14;
+    private static final int TYPE_OTA_FINISH = 15;
     public static final int CTRL_SPLIT = 0x20; // + 1 byte: bit 0 on, the rest the width / 16 on a 720 row screen (0x81: 1280, vehicle mirror24)
     public static final int CTRL_COVER = 0x21; // legacy (+ 1 byte), ignored so video always stays visible
+    public static final int CTRL_OTA_STATUS = 0x22; // + 1B code + 2B utf8_len + utf8_msg
+    static volatile String otaStatus = "";
+    static volatile boolean otaBusy = false;
     /** The vehicle shows its map beside the video. */
     private volatile int split; // columns the vehicle shows, 0 = all
 
@@ -248,6 +256,15 @@ public final class CastService extends Service {
         }
         if (ACTION_VOICE_START.equals(action)) {
             mainHandler.post(new Runnable() { @Override public void run() { startVoiceOnMainThread(); } });
+            return START_NOT_STICKY;
+        }
+        if (ACTION_SEND_VEHICLE_OTA.equals(action)) {
+            final String path = intent.getStringExtra(EXTRA_OTA_PATH);
+            if (path != null && !path.isEmpty()) {
+                new Thread(new Runnable() {
+                    @Override public void run() { sendVehicleOta(new java.io.File(path)); }
+                }, "HackuraCast-OtaTx").start();
+            }
             return START_NOT_STICKY;
         }
 
@@ -702,6 +719,12 @@ public final class CastService extends Service {
             try { vd.setSurface(null); } catch (Throwable ignored) { }
         }
 
+        Thread pump = encoderPumpThread;
+        encoderPumpThread = null;
+        if (pump != null && pump != Thread.currentThread() && pump.isAlive()) {
+            try { pump.join(500); } catch (InterruptedException ignored) { }
+        }
+
         MediaCodec enc = encoder;
         encoder = null;
         if (enc != null) {
@@ -745,6 +768,12 @@ public final class CastService extends Service {
         VirtualDisplay vd = virtualDisplay;
         virtualDisplay = null;
         if (vd != null) { try { vd.release(); } catch (Throwable ignored) { } }
+
+        Thread pump = encoderPumpThread;
+        encoderPumpThread = null;
+        if (pump != null && pump != Thread.currentThread() && pump.isAlive()) {
+            try { pump.join(500); } catch (InterruptedException ignored) { }
+        }
 
         MediaCodec enc = encoder;
         encoder = null;
@@ -928,6 +957,18 @@ public final class CastService extends Service {
                     } });
                 } else if (cmd == CTRL_COVER) {
                     in.readUnsignedByte(); // ignored: keep video visible in split screen at all times
+                } else if (cmd == CTRL_OTA_STATUS) {
+                    int code = in.readUnsignedByte();
+                    int mlen = in.readUnsignedShort();
+                    String msg = "";
+                    if (mlen > 0 && mlen <= 2048) {
+                        byte[] mbuf = new byte[mlen];
+                        in.readFully(mbuf);
+                        msg = new String(mbuf, "UTF-8");
+                    }
+                    otaStatus = msg;
+                    if (code != 0) otaBusy = false;
+                    broadcastState(isRunning, activeMode, lastStatus);
                 } else if (cmd == CTRL_VOICE) {
                     if (browserCapable) mainHandler.post(new Runnable() { @Override public void run() { startVoiceOnMainThread(); } });
                 } else if (cmd == CTRL_BACK) {
@@ -975,6 +1016,59 @@ public final class CastService extends Service {
             sendPacket(TYPE_WELCOME, pack);
             Log.i(TAG, "WELCOME_SENT " + car.id + " style=" + style + " bytes=" + pack.length);
         } catch (IOException e) { Log.w(TAG, "WELCOME_SEND_ERR " + e); }
+    }
+
+    private void sendVehicleOta(java.io.File apkFile) {
+        if (otaBusy) return;
+        if (!isRunning || activeMode != MODE_STANDBY || outStream == null) {
+            otaStatus = "Connect Hands-Free Standby to the vehicle before sending an update.";
+            broadcastState(isRunning, activeMode, lastStatus);
+            return;
+        }
+        otaBusy = true;
+        otaStatus = "Checking APK integrity and v1 signature...";
+        broadcastState(isRunning, activeMode, lastStatus);
+        try {
+            VehicleOtaSender.PrepResult prep = VehicleOtaSender.validateLocalApk(this, apkFile);
+            if (!prep.ok) {
+                otaBusy = false;
+                otaStatus = prep.error;
+                broadcastState(isRunning, activeMode, lastStatus);
+                return;
+            }
+            sendPacket(TYPE_OTA_START, VehicleOtaSender.encodeStartPayload(
+                (int) prep.sizeBytes, prep.versionCode, prep.sha256));
+            java.io.FileInputStream fis = new java.io.FileInputStream(apkFile);
+            try {
+                byte[] buf = new byte[VehicleOtaSender.CHUNK_BYTES];
+                long sent = 0L;
+                int lastPct = -1;
+                int n;
+                while ((n = fis.read(buf)) > 0) {
+                    if (stopping || outStream == null || activeMode != MODE_STANDBY) {
+                        throw new IOException("Connection interrupted during transfer");
+                    }
+                    byte[] chunk = (n == buf.length) ? buf : java.util.Arrays.copyOf(buf, n);
+                    sendPacket(TYPE_OTA_CHUNK, chunk);
+                    sent += n;
+                    int pct = (int) ((sent * 100L) / prep.sizeBytes);
+                    if (pct >= lastPct + 10 || pct == 100) {
+                        lastPct = pct;
+                        otaStatus = "Sending " + prep.versionName + " to vehicle: " + pct + "%";
+                        broadcastState(isRunning, activeMode, lastStatus);
+                    }
+                }
+            } finally {
+                try { fis.close(); } catch (IOException ignored) { }
+            }
+            otaStatus = "Verifying signature on vehicle...";
+            broadcastState(isRunning, activeMode, lastStatus);
+            sendPacket(TYPE_OTA_FINISH, null);
+        } catch (Exception e) {
+            otaBusy = false;
+            otaStatus = "Vehicle transfer failed: " + e.getMessage();
+            broadcastState(isRunning, activeMode, lastStatus);
+        }
     }
 
     private void sendLauncherConfig() {

@@ -6,10 +6,15 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 32;
+    static final int LATEST_VEHICLE = 33;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.5", "33",
+            "33|Phone Wi-Fi Vehicle Updates (OTA): transfer signed vehicle APKs directly from Hackura Launcher over Wi-Fi and install on the car in Cockpit Menu \u2192 System \u2192 Updates with zero laptop needed.",
+            "33|Fullscreen 6-Category Cockpit Menu & Precision Hackura Settings: redesigned 1920\u00D7720 dark-glass UI with larger driver-legible text, right-edge touchpad scrolling, 2-tab Developer view, and 2-tap Clean Uninstall (Dealer Mode).",
+            "33|Native Sport Cockpit & 120\u00D7120 Sport MID: real Acura OEM G-Force meter, IDS Drive Mode theme sync, automatic Day/Night, fullscreen Sport View, and sharp 1:1 cluster gauges (G+Speed, G-Radar, IDS Bar).",
+            "33|Major stability overhaul: opens Precision Launcher standalone with no phone connected, fixes SmartBox USB-only + Wireless phone switching, and resolves 13 legacy bugs across Wireless AA, audio, decoder, and Nav MID."},
         {"5.6.4", "32",
             "32|Persistent Owner Signing Key & Seamless Non-Consecutive Updates: the Windows, Linux, and macOS installers now store your signing key outside each release ZIP, auto-migrate unambiguous legacy keys, verify SHA-256 certificates before installing, and preserve all car settings, profiles, and phone pairings across version jumps (e.g. mirror26 \u2192 mirror32)."},
         {"5.6.3", "31",
@@ -84,7 +89,9 @@ final class WhatsNew {
         {"", "Themes and wallpaper", "Choose the color of the launcher here and send your own photo as wallpaper."},
         {"16", "Cockpit Menu", "In the car: clock design, panel side, icon style, app order, touchpad and audio."},
         {"", "Screen Mirror", "Shows the whole phone screen in the car, for apps that only exist on the phone."},
-        {"", "Updates", "This app updates itself from GitHub. The vehicle app is updated from a computer."},
+        {"33", "Phone Wi-Fi Vehicle Updates", "Send signed vehicle updates from this app over Wi-Fi and install from Cockpit Menu \u2192 System \u2192 Updates \u2014 no laptop needed after initial setup."},
+        {"33", "Native Sport Cockpit & G-Meter", "Live OEM G-Force radar, IDS Drive Mode theme sync, automatic Day/Night, fullscreen Sport View, and sharp 120\u00D7120 Sport MID gauges."},
+        {"", "Updates", "This app updates itself from GitHub and can push signed vehicle updates to your Acura over Wi-Fi."},
     };
 
     private WhatsNew() { }

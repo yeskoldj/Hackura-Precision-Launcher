@@ -30,7 +30,8 @@ echo "=== 1/5 Compiling Java sources (JDK 17 -> Android API 29-33) ==="
   "$APP_DIR/src/com/ysk/hackuracast/WelcomeCars.java" \
   "$APP_DIR/src/com/ysk/hackuracast/AppIconView.java" \
   "$APP_DIR/src/com/ysk/hackuracast/CarCompanionService.java" \
-  "$APP_DIR/src/com/ysk/hackuracast/CarAutoConnectReceiver.java"
+  "$APP_DIR/src/com/ysk/hackuracast/CarAutoConnectReceiver.java" \
+  "$APP_DIR/src/com/ysk/hackuracast/VehicleOtaSender.java"
 
 echo "=== 2/5 DEXing with D8 ==="
 "$JDK/bin/jar" cf "$BUILD/classes.jar" -C "$BUILD/classes" .

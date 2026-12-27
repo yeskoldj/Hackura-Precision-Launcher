@@ -11,11 +11,15 @@ public final class HondaPhonePolicy {
         static String owner(java.util.Map<String, String> links, String address, String main) {
             if (address == null) return null;
             String found = null;
+            boolean ambiguous = false;
+            boolean mainMatched = false;
             for (java.util.Map.Entry<String, String> e : links.entrySet()) {
                 if (!address.equalsIgnoreCase(e.getValue())) continue;
-                if (found != null && !found.equals(e.getKey())) return null; // ambiguous link
+                if (main != null && main.equals(e.getKey())) mainMatched = true;
+                if (found != null && !found.equals(e.getKey())) ambiguous = true;
                 found = e.getKey();
             }
+            if (ambiguous) return mainMatched ? main : null;
             if (found != null) return found;
             // Preserve T230's first-pair bootstrap fallback, but bind it to the main phone now.
             return main != null && !links.containsKey(main) ? main : null;
@@ -31,6 +35,29 @@ public final class HondaPhonePolicy {
         /** Two different live bootstrap owners cannot safely identify a TCP arrival. */
         static String admissionOwner(String client, String held) {
             return client != null && held != null && !client.equals(held) ? null : client != null ? client : held;
+        }
+        /** Pure: bind serial -> address while stripping any stale serial that previously claimed the same BT MAC. */
+        static java.util.LinkedHashMap<String, String> withUniqueLink(java.util.Map<String, String> existing, String serial, String address) {
+            java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<String, String>();
+            if (existing != null) {
+                for (java.util.Map.Entry<String, String> e : existing.entrySet()) {
+                    if (e.getKey().equals(serial)) continue;
+                    if (address != null && address.equalsIgnoreCase(e.getValue())) continue;
+                    out.put(e.getKey(), e.getValue());
+                }
+            }
+            if (serial != null && address != null) out.put(serial, address);
+            return out;
+        }
+        /** Pure: remove one serial from btLinks. */
+        static java.util.LinkedHashMap<String, String> withoutSerial(java.util.Map<String, String> existing, String serial) {
+            java.util.LinkedHashMap<String, String> out = new java.util.LinkedHashMap<String, String>();
+            if (existing != null) {
+                for (java.util.Map.Entry<String, String> e : existing.entrySet()) {
+                    if (!e.getKey().equals(serial)) out.put(e.getKey(), e.getValue());
+                }
+            }
+            return out;
         }
     }
     static final int MAX_EXTRA = 4;

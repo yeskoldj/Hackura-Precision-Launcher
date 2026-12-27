@@ -84,6 +84,15 @@ public final class MirrorReceiver {
     public static final int TYPE_MEDIA_META = 12;
     /** + 1 byte: 0x80 | 1 when only the first 1280 columns of the picture are visible. */
     public static final int CTRL_SPLIT = 0x20;
+    /** Vehicle OTA over Wi-Fi (Standby TCP 5299): phone streams APK in 64 KB chunks with SHA-256 verification. */
+    public static final int TYPE_OTA_START = 13;
+    public static final int TYPE_OTA_CHUNK = 14;
+    public static final int TYPE_OTA_FINISH = 15;
+    /** Server -> Client OTA status: [0x22][1B code: 0=progress,1=ok,2=err][2B utf8_len][utf8_msg]. */
+    public static final int CTRL_OTA_STATUS = 0x22;
+    public static final int OTA_STATUS_PROGRESS = 0;
+    public static final int OTA_STATUS_OK = 1;
+    public static final int OTA_STATUS_ERR = 2;
 
     private static final int MAX_PACKET_BYTES = 2 * 1024 * 1024;
     private static final String TAG = "RDX.MIRROR";
@@ -99,6 +108,8 @@ public final class MirrorReceiver {
         void onMirrorFormat(int width, int height);
         void onSplitToggle();
         void onMediaMeta(String json);
+        java.io.File otaStagingDir();
+        String onOtaStaged(java.io.File apkFile, String expectedSha256);
     }
 
     public interface SurfaceCallback {
@@ -127,8 +138,14 @@ public final class MirrorReceiver {
     private volatile ServerSocket serverSocket;
     private volatile DatagramSocket discoverySocket;
     private volatile Socket activeClient;
+    private final Object ctrlOutLock = new Object();
+    private volatile AudioTrack activeAudioTrack;
     private volatile float castGain=1f;
-    void setCastGain(float gain) { castGain=Math.max(0f,Math.min(1f,gain)); }
+    void setCastGain(float gain) {
+        castGain=Math.max(0f,Math.min(1f,gain));
+        AudioTrack t=activeAudioTrack;
+        if(t!=null) { try { t.setVolume(castGain); } catch (RuntimeException ignored) { } }
+    }
     boolean listening() {
         ServerSocket server=serverSocket;
         return server!=null && !server.isClosed() && server.isBound();
@@ -187,9 +204,11 @@ public final class MirrorReceiver {
                 Socket s = activeClient;
                 if (s == null || s.isClosed()) continue;
                 try {
-                    OutputStream out = s.getOutputStream();
-                    out.write(pkt);
-                    out.flush();
+                    synchronized (ctrlOutLock) {
+                        OutputStream out = s.getOutputStream();
+                        out.write(pkt);
+                        out.flush();
+                    }
                 } catch (IOException ignored) { }
             } catch (InterruptedException e) {
                 if (stopping) break;
@@ -228,9 +247,11 @@ public final class MirrorReceiver {
         new Thread(new Runnable() {
             @Override public void run() {
                 try {
-                    OutputStream out = s.getOutputStream();
-                    out.write(CTRL_STOP_FROM_CAR);
-                    out.flush();
+                    synchronized (ctrlOutLock) {
+                        OutputStream out = s.getOutputStream();
+                        out.write(CTRL_STOP_FROM_CAR);
+                        out.flush();
+                    }
                 } catch (IOException ignored) { }
                 closeQuietly(s);
             }
@@ -271,6 +292,20 @@ public final class MirrorReceiver {
             (byte) CTRL_SCROLL,
             (byte) ((v >> 8) & 0xFF), (byte) (v & 0xFF)
         });
+    }
+
+    public void sendOtaStatus(int code, String message) {
+        try {
+            byte[] utf8 = (message == null ? "" : message).getBytes("UTF-8");
+            int len = Math.min(utf8.length, 512);
+            byte[] pkt = new byte[4 + len];
+            pkt[0] = (byte) CTRL_OTA_STATUS;
+            pkt[1] = (byte) (code & 0xFF);
+            pkt[2] = (byte) ((len >> 8) & 0xFF);
+            pkt[3] = (byte) (len & 0xFF);
+            if (len > 0) System.arraycopy(utf8, 0, pkt, 4, len);
+            enqueueControl(pkt);
+        } catch (Exception ignored) { }
     }
 
     private void enqueueControl(byte[] data) {
@@ -484,6 +519,12 @@ public final class MirrorReceiver {
         AudioTrack audioTrack = null;
         boolean audioEnabled = false;
         boolean hostStreaming = false;
+        java.io.File otaPartFile = null;
+        java.io.FileOutputStream otaOut = null;
+        java.security.MessageDigest otaDigest = null;
+        long otaExpectedBytes = 0L;
+        long otaReceivedBytes = 0L;
+        String otaExpectedSha = "";
         try {
             client.setTcpNoDelay(true);
             try { client.setKeepAlive(true); } catch (Exception ignored) { }
@@ -561,6 +602,90 @@ public final class MirrorReceiver {
                     host.onMediaMeta(new String(payload, "UTF-8"));
                     continue;
                 }
+                if (type == TYPE_OTA_START && payload != null && payload.length >= 72) {
+                    if (otaOut != null) { try { otaOut.close(); } catch (IOException ignored) { } otaOut = null; }
+                    if (otaPartFile != null) { otaPartFile.delete(); otaPartFile = null; }
+                    long totalBytes = ((long) (payload[0] & 0xFF) << 24)
+                        | ((long) (payload[1] & 0xFF) << 16)
+                        | ((long) (payload[2] & 0xFF) << 8)
+                        | ((long) (payload[3] & 0xFF));
+                    String sha = new String(payload, 8, 64, "US-ASCII").trim().toLowerCase(java.util.Locale.US);
+                    java.io.File dir = host.otaStagingDir();
+                    if (hostStreaming || dir == null || !dir.isDirectory() || totalBytes <= 0L || totalBytes > VehicleOtaManager.MAX_APK_BYTES) {
+                        sendOtaStatus(OTA_STATUS_ERR, hostStreaming ? "Stop video stream before sending vehicle update." : "Vehicle OTA staging unavailable or APK too large.");
+                        continue;
+                    }
+                    try {
+                        otaPartFile = new java.io.File(dir, "update.apk.part");
+                        if (otaPartFile.exists()) otaPartFile.delete();
+                        otaOut = new java.io.FileOutputStream(otaPartFile);
+                        otaDigest = java.security.MessageDigest.getInstance("SHA-256");
+                        otaExpectedBytes = totalBytes;
+                        otaReceivedBytes = 0L;
+                        otaExpectedSha = sha;
+                        Log.i(TAG, "OTA_RX_START bytes=" + totalBytes + " sha=" + sha);
+                        sendOtaStatus(OTA_STATUS_PROGRESS, "Receiving update on vehicle...");
+                    } catch (Exception ex) {
+                        if (otaOut != null) { try { otaOut.close(); } catch (IOException ignored) { } otaOut = null; }
+                        if (otaPartFile != null) { otaPartFile.delete(); otaPartFile = null; }
+                        sendOtaStatus(OTA_STATUS_ERR, "Vehicle failed to open OTA staging file.");
+                    }
+                    continue;
+                }
+                if (type == TYPE_OTA_CHUNK && payload != null) {
+                    if (otaOut != null && otaDigest != null) {
+                        if (otaReceivedBytes + payload.length > otaExpectedBytes) {
+                            try { otaOut.close(); } catch (IOException ignored) { }
+                            otaOut = null;
+                            if (otaPartFile != null) { otaPartFile.delete(); otaPartFile = null; }
+                            sendOtaStatus(OTA_STATUS_ERR, "OTA transfer exceeded declared size.");
+                            continue;
+                        }
+                        otaOut.write(payload);
+                        otaDigest.update(payload);
+                        otaReceivedBytes += payload.length;
+                    }
+                    continue;
+                }
+                if (type == TYPE_OTA_FINISH) {
+                    if (otaOut == null || otaPartFile == null || otaDigest == null) {
+                        sendOtaStatus(OTA_STATUS_ERR, "No active OTA transfer to finish.");
+                        continue;
+                    }
+                    try {
+                        otaOut.getFD().sync();
+                        otaOut.close();
+                    } catch (IOException ignored) { }
+                    otaOut = null;
+                    byte[] rawDigest = otaDigest.digest();
+                    otaDigest = null;
+                    StringBuilder hex = new StringBuilder(64);
+                    for (int di = 0; di < rawDigest.length; di++) hex.append(String.format(java.util.Locale.US, "%02x", rawDigest[di] & 0xFF));
+                    String actualSha = hex.toString();
+                    if (otaReceivedBytes != otaExpectedBytes || (otaExpectedSha.length() == 64 && !otaExpectedSha.equals(actualSha))) {
+                        otaPartFile.delete();
+                        otaPartFile = null;
+                        Log.w(TAG, "OTA_RX_MISMATCH got=" + otaReceivedBytes + "/" + otaExpectedBytes);
+                        sendOtaStatus(OTA_STATUS_ERR, "Transfer checksum mismatch. Retry on stable Wi-Fi.");
+                        continue;
+                    }
+                    java.io.File finalApk = new java.io.File(otaPartFile.getParentFile(), "update.apk");
+                    if (finalApk.exists()) finalApk.delete();
+                    if (!otaPartFile.renameTo(finalApk)) {
+                        otaPartFile.delete();
+                        otaPartFile = null;
+                        sendOtaStatus(OTA_STATUS_ERR, "Failed finalizing staged APK on vehicle.");
+                        continue;
+                    }
+                    otaPartFile = null;
+                    String verdict = host.onOtaStaged(finalApk, actualSha);
+                    if (verdict != null && verdict.startsWith("OK:")) {
+                        sendOtaStatus(OTA_STATUS_OK, verdict.substring(3));
+                    } else {
+                        sendOtaStatus(OTA_STATUS_ERR, verdict != null && verdict.startsWith("ERR:") ? verdict.substring(4) : "Vehicle rejected update package.");
+                    }
+                    continue;
+                }
                 if (type == TYPE_STOP) {
                     Log.i(TAG, "MIRROR_CLIENT_STOP frames=" + frames);
                     break;
@@ -609,6 +734,7 @@ public final class MirrorReceiver {
                 } else if (type == TYPE_AUDIO && payload != null && audioEnabled && hostStreaming) {
                     if (audioTrack == null) {
                         audioTrack = openAudioTrack();
+                        activeAudioTrack = audioTrack;
                         if (audioTrack != null) audioTrack.setVolume(castGain);
                     }
                     if (audioTrack != null) {
@@ -619,7 +745,10 @@ public final class MirrorReceiver {
         } catch (Exception e) {
             if (!stopping) Log.w(TAG, "MIRROR_CLIENT_END " + e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
+            if (otaOut != null) { try { otaOut.close(); } catch (IOException ignored) { } }
+            if (otaPartFile != null) otaPartFile.delete();
             releaseCodec(codec);
+            if (activeAudioTrack == audioTrack) activeAudioTrack = null;
             releaseAudio(audioTrack);
             closeQuietly(client);
             if (activeClient == client) {
@@ -630,6 +759,9 @@ public final class MirrorReceiver {
                 streamActive = false;
                 if (hostStreaming) host.onMirrorStop(true);
                 host.onPhoneConnectionChanged(false);
+            } else if (hostStreaming && !streamActive) {
+                // Preempted by a new non-streaming (Standby) client: still clear the old video overlay.
+                host.onMirrorStop(true);
             }
             Log.i(TAG, "MIRROR_SESSION_CLOSED");
         }

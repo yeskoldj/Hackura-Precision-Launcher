@@ -155,8 +155,9 @@ final class HondaNavBridge {
     private final Runnable gaugePeriodicTick = new Runnable() {
         @Override public void run() {
             if (!gaugeRunning || aaNavActive || dead) return;
-            pushGaugeFrame(false);
-            long interval = (wantedGaugeMode == 3 && sprintState == 2) ? 250L : 1000L;
+            boolean sportMode = wantedGaugeMode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED;
+            pushGaugeFrame(sportMode);
+            long interval = sportMode ? 135L : ((wantedGaugeMode == 3 && sprintState == 2) ? 250L : 1000L);
             worker.postDelayed(this, interval);
         }
     };
@@ -173,6 +174,18 @@ final class HondaNavBridge {
                 if (loc.hasAltitude()) {
                     gaugeHasAlt = true;
                     gaugeAltMeters = loc.getAltitude();
+                }
+                long nowMs = SystemClock.elapsedRealtime();
+                TelemetryBus bus = TelemetryBus.get();
+                bus.publish(TelemetrySample.CH_SPEED_MPS, TelemetrySample.SRC_GPS,
+                    spd, loc.hasAccuracy() ? loc.getAccuracy() : -1d, nowMs, 5000L, true, false);
+                if (loc.hasAltitude()) {
+                    bus.publish(TelemetrySample.CH_ALTITUDE_M, TelemetrySample.SRC_GPS,
+                        loc.getAltitude(), 0d, nowMs, 10000L, true, false);
+                }
+                if (loc.hasBearing() && spd >= 1.0f) {
+                    bus.publish(TelemetrySample.CH_BEARING_DEG, TelemetrySample.SRC_GPS,
+                        loc.getBearing(), 0d, nowMs, 10000L, true, false);
                 }
                 if (lastTripLoc != null && spd >= 1.0f && (!loc.hasAccuracy() || loc.getAccuracy() <= 25f)) {
                     float delta = lastTripLoc.distanceTo(loc);
@@ -217,14 +230,16 @@ final class HondaNavBridge {
             if (wantedGaugeMode > 0) {
                 syncGaugeOnWorker();
             } else {
-                registerInternal(false);
+                registerInternal(wantedNavSpeed);
             }
         }});
     }
 
     /** Called by CarLauncherView when the user changes Cluster MID style, top info, units, trip, Nav MID speed, clock, or theme. */
     static void configureClusterGauge(final Context ctx, int mode, int topMode, boolean kmh, boolean showTrip, boolean navSpeed, boolean full24h, int accent) {
-        wantedGaugeMode = CockpitLogic.normalizeClusterMode(mode);
+        wantedGaugeMode = (mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+            && mode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR)
+            ? mode : CockpitLogic.normalizeClusterMode(mode);
         wantedTopMode = CockpitLogic.normalizeClusterTop(topMode);
         wantedGaugeKmh = kmh;
         wantedShowTrip = showTrip;
@@ -540,9 +555,15 @@ final class HondaNavBridge {
                     // Keep existing bitmap-capable registration if active (Honda's CombiMeter caches
                     // hasManeuverTypeImage per app name, so re-registering false leaves 0x0c active);
                     // HondaNavProviderService serves theme-colored 120x120 vector turn arrows (+ live speed) on 0x0c.
-                    if (!registered) {
+                    if (!registered || (wantedNavSpeed && !registeredBitmaps)) {
+                        if (registered && appManager != null) {
+                            try { appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME); } catch (Throwable ignored) { }
+                            registered = false;
+                            registeredBitmaps = false;
+                            try { Thread.sleep(200L); } catch (InterruptedException ignored) { }
+                        }
                         long t0 = SystemClock.elapsedRealtime();
-                        if (!registerInternal(false)) return;
+                        if (!registerInternal(wantedNavSpeed)) return;
                         waitForProviderBind(t0);
                     }
                     if (registeredBitmaps && wantedNavSpeed) startGaugeGps();

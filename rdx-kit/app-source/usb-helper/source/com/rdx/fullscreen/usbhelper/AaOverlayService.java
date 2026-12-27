@@ -3,10 +3,7 @@ package com.rdx.fullscreen.usbhelper;
 import android.app.Service;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.BroadcastReceiver;
-import android.content.Context;
 import android.content.Intent;
-import android.content.IntentFilter;
 import android.content.IntentFilter;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -33,7 +30,6 @@ import android.view.WindowManager;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.TextView;
-import android.widget.TextView;
 
 /**
  * Fullscreen AA overlay using TYPE_SYSTEM_ERROR.
@@ -54,6 +50,7 @@ import android.widget.TextView;
  */
 public final class AaOverlayService extends Service {
     private static final String TAG = "RDX.AAOVERLAY";
+    static final String ACTION_LAUNCHER = "aa.overlay.LAUNCHER";
 
     private static final int OVERLAY_W = 1920;
     private static final int OVERLAY_H = 720;
@@ -134,7 +131,10 @@ public final class AaOverlayService extends Service {
     private Handler handler;
     private Surface videoSurface;
     private boolean testMode;
+    private boolean standaloneLauncher;
+    private volatile int videoEpoch = -1;
     private boolean surfaceReady;
+    int videoEpoch() { return videoEpoch; }
     // Accessed only on the service/UI thread. Producer callbacks post changes here.
     private VideoGeometry videoGeometry;
     private VideoGeometry.Projection projection;
@@ -507,20 +507,41 @@ public final class AaOverlayService extends Service {
         }
 
         if ("aa.overlay.STOP".equals(action)) {
+            standaloneLauncher = false;
+            videoEpoch = -1;
             removeOverlay();
             stopSelf();
             return START_NOT_STICKY;
         }
 
         if ("aa.overlay.START".equals(action)) {
+            standaloneLauncher = false;
+            videoEpoch = -1;
             testMode = true;
             removeOverlay();
             createOverlay();
             return START_NOT_STICKY;
         }
 
-        if ("aa.overlay.VIDEO".equals(action)) {
+        if (ACTION_LAUNCHER.equals(action)) {
+            if (container != null && !testMode) {
+                if (homeToggle.minimized()) onRestoreRequest("launcher");
+                else showLauncherLayer();
+                return START_NOT_STICKY;
+            }
             testMode = false;
+            standaloneLauncher = true;
+            videoEpoch = -1;
+            removeOverlay();
+            createOverlay();
+            return START_NOT_STICKY;
+        }
+
+        if ("aa.overlay.VIDEO".equals(action)) {
+            int reqEpoch = intent != null ? intent.getIntExtra("epoch", 0) : 0;
+            standaloneLauncher = false;
+            testMode = false;
+            videoEpoch = -1;
             removeOverlay();
             if(captureNextSession){
                 captureNextSession=false;
@@ -528,6 +549,7 @@ public final class AaOverlayService extends Service {
                 catch(RuntimeException error){Log.w(TAG,"FOCUS_CAPTURE_UNAVAILABLE type="+error.getClass().getSimpleName());}
             }
             createOverlay();
+            videoEpoch = reqEpoch;
             return START_NOT_STICKY;
         }
 
@@ -627,7 +649,10 @@ public final class AaOverlayService extends Service {
                         event.getEventTime() - event.getDownTime());
                     if (back == HomeToggle.BackHold.SHORT) {
                         if (launcherView != null && launcherView.isMenuOpen()) launcherView.closeMenu();
-                        else hideLauncherLayer();
+                        else if (standaloneLauncher) {
+                            homeToggle.minimizedByBack();
+                            minimizeOverlay();
+                        } else hideLauncherLayer();
                     } else if (back == HomeToggle.BackHold.MINIMIZE) {
                         homeToggle.minimizedByBack();
                         minimizeOverlay();
@@ -1114,6 +1139,25 @@ public final class AaOverlayService extends Service {
         this.surfaceReadyListener = listener;
     }
 
+    /**
+     * Completely removes every overlay window from WindowManager before launching Android's
+     * PackageInstaller so FLAG_WINDOW_IS_OBSCURED (tapjacking guard) never blocks the Install button.
+     */
+    static void releaseOverlayForInstall(final Context ctx) {
+        try {
+            ctx.startService(new Intent(ctx, SportCockpitService.class).setAction(SportCockpitService.ACT_HIDE_UI));
+        } catch (Throwable ignored) { }
+        final AaOverlayService s = instance;
+        if (s == null) return;
+        s.handler.post(new Runnable() { public void run() {
+            s.removeWarmupMask();
+            s.removeRestoreButton();
+            s.removeOverlay();
+            s.stopSelf();
+            Log.i(TAG, "OVERLAY_RELEASED_FOR_OTA_INSTALL");
+        }});
+    }
+
     /** Hide AA without ending it: transparent, not touchable, not focusable; small AA button shown. */
     private void minimizeOverlay() {
         if (container == null || overlayParams == null) return;
@@ -1126,6 +1170,12 @@ public final class AaOverlayService extends Service {
         overlayParams.alpha = 0f;
         try { wm.updateViewLayout(container, overlayParams); }
         catch (RuntimeException e) { Log.w(TAG, "OVERLAY_MINIMIZE_FAILED " + e.getClass().getSimpleName()); homeToggle.reset(); overlayParams.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE); overlayParams.alpha = 1f; return; }
+        if (mirrorLayer != null) {
+            splitMode = false;
+            if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
+            hideMirrorLayer();
+        }
+        AaSessionService.overlayMinimized();
         // T110: no blue AA button: the touchpad only gives a general press there, so it could not be tapped (car, Nov 7).
         Log.i(TAG, "OVERLAY_MINIMIZED session continues; tap Hackura to return");
     }
@@ -1484,6 +1534,10 @@ public final class AaOverlayService extends Service {
             }
             @Override public void onSplitChanged() { applySplit(); }
             @Override public void onSelectAndroidAuto() {
+                if (standaloneLauncher) {
+                    showLauncherToast("Connect your phone (USB or Wireless AA) to open Android Auto");
+                    return;
+                }
                 hideLauncherLayer();
             }
             @Override public void onSelectApp(CarLauncherView.AppItem app) {
@@ -1500,6 +1554,9 @@ public final class AaOverlayService extends Service {
             }
             @Override public void onMediaKey(int keyCode) {
                 if (!sendCarMediaKey(keyCode)) AaSessionService.sendMediaKey(keyCode);
+            }
+            @Override public boolean isVehicleMoving() {
+                return carMoving();
             }
         });
         if (carMediaShowing) {
@@ -1541,7 +1598,7 @@ public final class AaOverlayService extends Service {
         tlp.setMargins(0, 0, 0, 74);
         layer.addView(toast, tlp);
 
-        layer.setVisibility(lv.shouldStartInLauncher() ? View.VISIBLE : View.GONE);
+        layer.setVisibility((standaloneLauncher || lv.shouldStartInLauncher()) ? View.VISIBLE : View.GONE);
         int insertAt = Math.min(1, container.getChildCount());
         container.addView(layer, insertAt, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -1600,6 +1657,16 @@ public final class AaOverlayService extends Service {
 
     private void toggleLauncherFromSidePanel() {
         if (container == null || testMode || destroyed) return;
+        if (standaloneLauncher) {
+            if (mirrorLayer != null) {
+                hideMirrorLayer();
+                showLauncherLayer();
+            } else {
+                homeToggle.minimizedByBack();
+                minimizeOverlay();
+            }
+            return;
+        }
         int now = mirrorLayer != null ? (splitMode ? CockpitLogic.SCREEN_SPLIT : CockpitLogic.SCREEN_VIDEO)
             : isLauncherVisible() ? CockpitLogic.SCREEN_LAUNCHER : CockpitLogic.SCREEN_AUTO;
         int next = CockpitLogic.nextScreen(now, carAppOpen && mirrorReceiver != null && mirrorReceiver.isPhoneConnected());
@@ -1643,10 +1710,17 @@ public final class AaOverlayService extends Service {
         if (launcherView == null) return true;
         int a = event.getActionMasked();
         if (a == MotionEvent.ACTION_HOVER_EXIT) {
+            mirrorScrollWheel.reset();
             if (trackpadMode()) trackpad.lift();
             return true;
         }
-        if (ScrollStrip.isStrip(event.getX())) return true; // ignore dedicated side strip so cursor never jumps to right edge
+        if (ScrollStrip.isStrip(event.getX())) {
+            if (a == MotionEvent.ACTION_HOVER_ENTER) mirrorScrollWheel.reset();
+            int dy = mirrorScrollWheel.move(event.getY());
+            if (dy != 0 && launcherView != null) launcherView.onSideStripScroll(dy);
+            return true;
+        }
+        mirrorScrollWheel.reset();
         if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
             if (trackpadMode()) {
                 trackpad.bounds(OVERLAY_W, OVERLAY_H);
@@ -1675,7 +1749,18 @@ public final class AaOverlayService extends Service {
         if (endWelcome("touch")) welcomeTouch = true;
         else if (a == MotionEvent.ACTION_DOWN) welcomeTouch = false;
         if (welcomeTouch || launcherView == null) return true; // this press only ends the animation, it must not open the app underneath
-        if (ScrollStrip.isStrip(event.getX())) return true;
+        if (ScrollStrip.isStrip(event.getX())) {
+            if (a == MotionEvent.ACTION_DOWN) {
+                mirrorScrollWheel.reset();
+                mirrorScrollWheel.move(event.getY());
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                int dy = mirrorScrollWheel.move(event.getY());
+                if (dy != 0 && launcherView != null) launcherView.onSideStripScroll(dy);
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                mirrorScrollWheel.reset();
+            }
+            return true;
+        }
         if (trackpadMode()) {
             trackpad.bounds(OVERLAY_W, OVERLAY_H);
             if (a == MotionEvent.ACTION_DOWN) trackpad.pressDown(event.getX(), event.getY());
@@ -1828,6 +1913,26 @@ public final class AaOverlayService extends Service {
                         applyMirrorLayout();
                     }
                 });
+            }
+            @Override public java.io.File otaStagingDir() {
+                return VehicleOtaManager.otaDir(AaOverlayService.this);
+            }
+            @Override public String onOtaStaged(final java.io.File apkFile, String expectedSha256) {
+                final VehicleOtaManager.ValidationResult vr = VehicleOtaManager.validateApk(
+                    AaOverlayService.this, apkFile, expectedSha256, false);
+                if (!vr.ok) {
+                    apkFile.delete();
+                    Log.w(TAG, "OTA_WIFI_REJECTED code=" + vr.code + " detail=" + vr.detail);
+                    return "ERR:" + vr.detail;
+                }
+                Log.i(TAG, "OTA_WIFI_STAGED vCode=" + vr.versionCode + " vName=" + vr.versionName);
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        if (launcherView != null) launcherView.onOtaStaged(vr);
+                        showLauncherToast("Update ready: " + vr.versionName + " (Cockpit Menu > System > Updates)");
+                    }
+                });
+                return "OK:Verified " + vr.versionName + " on vehicle. Open Cockpit Menu > System > Updates > Install Update while parked.";
             }
         });
         if(launcherView!=null) mirrorReceiver.setCastGain(launcherView.castGain());
