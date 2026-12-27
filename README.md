@@ -200,12 +200,19 @@ Most future improvements (web app fixes, new streaming sites, Standby & voice im
 - **Or via Laptop CLI:** Pull/download the latest release and run `./install-hackura-launcher.sh phone` (Linux) or `.\install-hackura-launcher.ps1 phone` (Windows).
 
 ### Updating Hackura on the Vehicle (RDX / TLX) — Same Process as Initial Hackura Install
-1. Download the latest release `.zip` (or run `git pull` inside your kit folder).
+1. Download the latest release `.zip` (or run `git pull` inside your kit folder). You can jump directly across non-consecutive versions (e.g., `mirror26` → `mirror32`).
 2. Park the car, unplug your phone, set the Acura head unit **USB Mode** to **ADB**, and plug your laptop into the center-console Android Auto/CarPlay USB port.
-3. Run the guarded vehicle updater (reuses your existing `owner-key` and installs cleanly in-place via `adb install -r`):
+3. Run the guarded vehicle updater (reuses your persistent `owner-key` and installs cleanly in-place via `adb install -r` — preserving all settings, profiles, wallpapers, and phone pairings):
    - **Linux:** `./install-hackura-launcher.sh vehicle`
    - **Windows PowerShell:** `.\install-hackura-launcher.ps1 vehicle`
 4. Unplug the laptop, switch car **USB Mode** back to **CARPLAY / Android Auto**, and restart the vehicle.
+
+> **Persistent Owner Signing Key (Survives New Release ZIP Folders):**
+> - Your local vehicle signing key (`owner-signing.p12` + `owner-signing.pass`) is stored **outside** the extracted release folder so future ZIP updates keep the exact same APK signature automatically:
+>   - **Windows:** `%LOCALAPPDATA%\Hackura\owner-key\`
+>   - **Linux / macOS:** `~/.config/hackura/owner-key/`
+> - If you previously installed from an older release folder (such as `mirror26`–`mirror31`), the installer automatically migrates `rdx-kit/owner-key/` when unambiguous and verifies its SHA-256 certificate against the APK installed on your car before building.
+> - **Keep your `owner-key` private:** never commit or share `owner-signing.p12` or `owner-signing.pass`. If you switch laptops, copy that folder to the new computer's persistent path above to keep seamless in-place updates.
 
 ---
 
@@ -392,6 +399,17 @@ Mode 1 runs web apps on an independent 2nd screen while your phone stays free. U
   - On the phone: unlock the phone screen and tap **Allow USB debugging (Always allow)**.
 - **Linux `no permissions` on ADB:** Install `android-udev` rules and run `sudo udevadm control --reload-rules && sudo udevadm trigger`.
 - **`Compat` did not match:** Do **not** force-install on an untested firmware version. Share the report saved in `rdx-kit/installer/reports/` first.
+- **`Signature mismatch` / `INSTALL_FAILED_UPDATE_INCOMPATIBLE` / "no owner signing key was found" when updating from an older ZIP (e.g., `mirror26` → `mirror32`):**
+  - Older releases stored your personal signing key inside the extracted ZIP folder (`rdx-kit/owner-key/`). Extracting a newer ZIP into a new folder left that key behind.
+  - **The installer will NEVER silently generate a conflicting key or uninstall Hackura automatically.**
+  - **To update WITHOUT losing your settings, profiles, or phone pairing (Recommended):**
+    1. Open your previous Hackura folder (e.g., the `mirror26` folder) and locate `rdx-kit/owner-key/` (`owner-signing.p12` and `owner-signing.pass`).
+    2. Copy those two files into your computer's persistent key folder:
+       - **Windows:** `%LOCALAPPDATA%\Hackura\owner-key\`
+       - **Linux / macOS:** `~/.config/hackura/owner-key/`
+    3. Re-run `.\install-hackura-launcher.ps1 vehicle` (Windows) or `./install-hackura-launcher.sh vehicle` (Linux). It verifies the SHA-256 certificate matches your car and updates cleanly in-place.
+  - **If a keystore conflict is reported** (two different keys exist in the persistent folder and `rdx-kit/owner-key/`): the installer prints both SHA-256 fingerprints and flags which one matches the car. Keep the matching key in the persistent folder, move/remove the conflicting legacy `rdx-kit/owner-key/` folder, and re-run.
+  - **Only if your old folder was permanently deleted:** run **Uninstall** explicitly from the Vehicle Tools Menu (requires your confirmation, restores car Wi-Fi cleanly, and resets phone pairing & Launcher settings), then run **vehicle** to install cleanly with a new persistent key stored permanently outside the release folder.
 
 ### Windows — PowerShell Script Execution Disabled
 

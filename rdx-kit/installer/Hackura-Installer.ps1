@@ -566,6 +566,27 @@ function Invoke-Install([string]$Phone) {
     $s = Get-CarState -Pinned
     $onCar = [bool]$Rdx.Build.phoneOnCar   # T340+: the owner can choose the main phone on the car instead
     if (-not $Phone -and -not $s.Installed -and -not $onCar) { throw 'Type your main phone''s serial first (Find phone helps). Hackura only takes over Android Auto for that phone.' }
+    # Pre-check APK signing certificate before attempting adb install -r (never silently uninstall).
+    if ($s.Installed) {
+        $jCheck = if ($Rdx.BuildCfg -and $Rdx.BuildCfg.javaHome) { Resolve-KitPath ([string]$Rdx.BuildCfg.javaHome) } else { '' }
+        if (-not $jCheck -or -not (Test-Path -LiteralPath (Join-Path $jCheck "bin/javac$exe"))) { $jCheck = Find-Jdk17 }
+        $sdkCheck = if ($Rdx.BuildCfg -and $Rdx.BuildCfg.sdk) { Resolve-KitPath ([string]$Rdx.BuildCfg.sdk) } else { '' }
+        if (-not (Test-SdkComplete $sdkCheck)) { $aChk = Find-AndroidSdk; $sdkCheck = if ($aChk -and $aChk.Ok) { $aChk.Path } else { '' } }
+        if ($jCheck) {
+            $instCert = Get-InstalledApkCertSha256 $jCheck $sdkCheck
+            $stagedCert = Get-ApkCertSha256 $Rdx.Apk $jCheck $sdkCheck
+            if ($instCert -and $stagedCert -and ($instCert -ne $stagedCert)) {
+                $pDir = Get-PersistentOwnerKeyDir
+                throw ("Signature mismatch detected before install (nothing on the car was modified or uninstalled).`n" +
+                    "  Installed on car SHA-256 : $instCert`n" +
+                    "  Staged APK SHA-256       : $stagedCert`n" +
+                    "To update WITHOUT losing your settings or phone pairing:`n" +
+                    "  1. Copy rdx-kit/owner-key (owner-signing.p12 and owner-signing.pass) from your previous Hackura folder into: $pDir`n" +
+                    "  2. Re-run Build + Install (or vehicle).`n" +
+                    "Only if the older signing key is permanently lost: run Uninstall explicitly (requires your confirmation; resets pairing & settings), then run Install.")
+            }
+        }
+    }
     $what = if ($s.Installed) { "update Hackura ($($s.Label)) to $($Rdx.Build.label), keeping its settings" } else { "install Hackura $($Rdx.Build.label)" }
     if (-not (Ask ("This will $what.`n`nBefore you continue: car parked, phone NOT plugged into the car, laptop connected in ADB mode.`n`nImportant: Honda's own Android Auto must be disabled for your phone, or it competes with Hackura. On the car: Settings > Connections > Android Auto > select your phone > Disable.`n`nContinue?"))) { Say WARN 'Stopped; nothing was changed.'; return }
     Assert-SameCar
@@ -574,7 +595,12 @@ function Invoke-Install([string]$Phone) {
     # The running copy is not stopped first: if the update fails, the old Hackura keeps running and keeps its restore duty (CODEX-INSTALLER F4).
     Say STEP 'Copying the app to the car (about 30 seconds)...'
     $r = Invoke-Adb @('install', '-r', $Rdx.Apk) 600
-    if ($r.Out -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|INCONSISTENT_CERTIFICATES') { throw 'The Hackura on the car was signed differently. Use Uninstall first, then Install.' }
+    if ($r.Out -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE|INCONSISTENT_CERTIFICATES') {
+        $pDir = Get-PersistentOwnerKeyDir
+        throw ("The Hackura already installed on the car was signed with a different key (nothing was uninstalled).`n" +
+            "To update WITHOUT losing settings or phone pairing: copy rdx-kit/owner-key from your older Hackura folder into '$pDir', rebuild, and install again.`n" +
+            "Only if the older key is permanently lost: run Uninstall explicitly (requires confirmation), then Install.")
+    }
     if ($r.Out -notmatch '(?m)^Success\s*$') { throw ('The car refused the app: ' + (($r.Out -split "`r?`n" | Where-Object { $_ -match 'Failure|Error' }) -join ' ')) }
 
     # Main phone right away, before anything else could start Hackura without it (CODEX-INSTALLER F5).
@@ -975,6 +1001,196 @@ function Install-PrereqSdk([string]$JavaHome) {
     return $sdk
 }
 
+# ---------------------------------------------------------------- persistent owner signing key (survives release ZIP folders)
+function Invoke-ToolCaptured([string]$FileName, [string[]]$ArgList, [int]$TimeoutSec = 30) {
+    $psi = New-Object Diagnostics.ProcessStartInfo
+    $psi.FileName = $FileName
+    if ($isUnix) {
+        foreach ($arg in $ArgList) { [void]$psi.ArgumentList.Add([string]$arg) }
+    } else {
+        $psi.Arguments = (($ArgList | ForEach-Object { ConvertTo-WinArg $_ }) -join ' ')
+    }
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+    $p = [Diagnostics.Process]::Start($psi)
+    $o = $p.StandardOutput.ReadToEndAsync()
+    $e = $p.StandardError.ReadToEndAsync()
+    if (-not $p.WaitForExit($TimeoutSec * 1000)) { try { $p.Kill() } catch { }; return [pscustomobject]@{ Code = -1; Out = 'TIMEOUT' } }
+    $p.WaitForExit()
+    return [pscustomobject]@{ Code = $p.ExitCode; Out = ($o.Result + "`n" + $e.Result) }
+}
+
+function Get-PersistentOwnerKeyDir {
+    if ($env:HACKURA_OWNER_KEY_DIR) { return [IO.Path]::GetFullPath($env:HACKURA_OWNER_KEY_DIR) }
+    if ($isUnix) {
+        $cfgBase = if ($env:XDG_CONFIG_HOME) { $env:XDG_CONFIG_HOME } else { Join-Path $HOME '.config' }
+        return (Join-Path $cfgBase 'hackura/owner-key')
+    }
+    if ($env:LOCALAPPDATA) { return (Join-Path $env:LOCALAPPDATA 'Hackura\owner-key') }
+    return (Join-Path $env:USERPROFILE '.hackura\owner-key')
+}
+
+function Test-OwnerKeyPair([string]$Dir) {
+    if (-not $Dir) { return $false }
+    return ((Test-Path -LiteralPath (Join-Path $Dir 'owner-signing.p12')) -and (Test-Path -LiteralPath (Join-Path $Dir 'owner-signing.pass')))
+}
+
+function Protect-OwnerKeyPermissions([string]$Dir) {
+    if (-not $isUnix -or -not $Dir -or -not (Test-Path -LiteralPath $Dir)) { return }
+    try {
+        $null = Invoke-ToolCaptured 'chmod' @('700', $Dir) 10
+        foreach ($fn in @('owner-signing.p12', 'owner-signing.pass')) {
+            $fp = Join-Path $Dir $fn
+            if (Test-Path -LiteralPath $fp) { $null = Invoke-ToolCaptured 'chmod' @('600', $fp) 10 }
+        }
+    } catch { }
+}
+
+function Find-ApkSignerJar([string]$Sdk) {
+    if (-not $Sdk) { return $null }
+    $bt = Join-Path $Sdk 'build-tools'
+    if (-not (Test-Path -LiteralPath $bt)) { return $null }
+    $pinned = Join-Path $bt '32.0.0/lib/apksigner.jar'
+    if (Test-Path -LiteralPath $pinned) { return $pinned }
+    $best = $null; $bestMajor = -1
+    foreach ($d in (Get-ChildItem -LiteralPath $bt -Directory -ErrorAction SilentlyContinue)) {
+        $cand = Join-Path $d.FullName 'lib/apksigner.jar'
+        if (-not (Test-Path -LiteralPath $cand)) { continue }
+        $m = [regex]::Match($d.Name, '(\d+)'); if (-not $m.Success) { continue }
+        $maj = [int]$m.Groups[1].Value
+        if ($maj -ge 32 -and $maj -gt $bestMajor) { $best = $cand; $bestMajor = $maj }
+    }
+    return $best
+}
+
+function Get-KeystoreCertSha256([string]$KeyDir, [string]$JavaHome) {
+    if (-not (Test-OwnerKeyPair $KeyDir) -or -not $JavaHome) { return $null }
+    $keytool = Join-Path $JavaHome "bin/keytool$exe"
+    if (-not (Test-Path -LiteralPath $keytool)) { return $null }
+    $ks = Join-Path $KeyDir 'owner-signing.p12'
+    $pass = (Get-Content -LiteralPath (Join-Path $KeyDir 'owner-signing.pass') -Raw).Trim()
+    $r = Invoke-ToolCaptured $keytool @('-J-Duser.language=en', '-J-Duser.country=US', '-list', '-v', '-keystore', $ks, '-storetype', 'PKCS12', '-storepass', $pass, '-alias', 'hackura-owner') 20
+    if ($r.Code -ne 0) {
+        # Fallback without alias in case an older keystore used a different alias
+        $r = Invoke-ToolCaptured $keytool @('-J-Duser.language=en', '-J-Duser.country=US', '-list', '-v', '-keystore', $ks, '-storetype', 'PKCS12', '-storepass', $pass) 20
+    }
+    if ($r.Code -ne 0) { return $null }
+    $m = [regex]::Match($r.Out, '(?i)SHA-?256:\s*([0-9A-Fa-f:]{64,95})')
+    if (-not $m.Success) { return $null }
+    return ($m.Groups[1].Value.Replace(':', '').ToLowerInvariant())
+}
+
+function Get-ApkCertSha256([string]$ApkPath, [string]$JavaHome, [string]$Sdk) {
+    if (-not $ApkPath -or -not (Test-Path -LiteralPath $ApkPath) -or -not $JavaHome) { return $null }
+    $java = Join-Path $JavaHome "bin/java$exe"
+    $apksigner = Find-ApkSignerJar $Sdk
+    if ($apksigner -and (Test-Path -LiteralPath $java)) {
+        $r = Invoke-ToolCaptured $java @('-jar', $apksigner, 'verify', '--print-certs', $ApkPath) 25
+        $m = [regex]::Match($r.Out, '(?i)certificate SHA-256 digest:\s*([0-9a-f]{64})')
+        if ($m.Success) { return $m.Groups[1].Value.ToLowerInvariant() }
+    }
+    $keytool = Join-Path $JavaHome "bin/keytool$exe"
+    if (Test-Path -LiteralPath $keytool) {
+        $r = Invoke-ToolCaptured $keytool @('-J-Duser.language=en', '-J-Duser.country=US', '-printcert', '-jarfile', $ApkPath) 25
+        $m = [regex]::Match($r.Out, '(?i)SHA-?256:\s*([0-9A-Fa-f:]{64,95})')
+        if ($m.Success) { return ($m.Groups[1].Value.Replace(':', '').ToLowerInvariant()) }
+    }
+    return $null
+}
+
+function Get-InstalledApkCertSha256([string]$JavaHome, [string]$Sdk) {
+    $p = Sh "pm path $($Rdx.Pkg)"
+    if ($p.Out -notmatch '(?m)^package:(/data/app/[A-Za-z0-9_./-]+\.apk)\s*$') { return $null }
+    $remote = $Matches[1]
+    $tmp = Join-Path ([IO.Path]::GetTempPath()) ('hackura-cert-' + [guid]::NewGuid().ToString('N') + '.apk')
+    try {
+        $null = Invoke-Adb @('pull', $remote, $tmp) 180
+        if (-not (Test-Path -LiteralPath $tmp)) { return $null }
+        return (Get-ApkCertSha256 $tmp $JavaHome $Sdk)
+    } finally { if (Test-Path -LiteralPath $tmp) { Remove-Item -LiteralPath $tmp -Force } }
+}
+
+# Resolves the single authoritative owner-key folder across persistent profile storage and legacy release-folder storage:
+# - Never silently generates a new key when Hackura is already installed on the car.
+# - Auto-migrates a legacy key ONLY when unambiguous (no conflict, and matches car cert if installed).
+# - Detects and stops on multi-keystore conflicts or installed-APK certificate mismatches.
+function Resolve-OwnerKeyForCar([string]$LegacyKeyDir, [string]$PersistentKeyDir, [string]$InstalledCertSha, [string]$JavaHome, [string]$Sdk, [bool]$CarHasInstalled = $false) {
+    $pFull = [IO.Path]::GetFullPath($PersistentKeyDir)
+    $lFull = if ($LegacyKeyDir) { [IO.Path]::GetFullPath($LegacyKeyDir) } else { '' }
+    $sameDir = ($lFull -and ($pFull.TrimEnd('\','/') -eq $lFull.TrimEnd('\','/')))
+
+    $hasP = Test-OwnerKeyPair $pFull
+    $hasL = (-not $sameDir) -and (Test-OwnerKeyPair $lFull)
+
+    $pSha = if ($hasP) { Get-KeystoreCertSha256 $pFull $JavaHome } else { $null }
+    $lSha = if ($hasL) { Get-KeystoreCertSha256 $lFull $JavaHome } else { $null }
+    if ($hasP -and -not $pSha) { throw "The persistent owner keystore at '$pFull' could not be read (corrupted keystore or password). Nothing was changed." }
+    if ($hasL -and -not $lSha) { throw "The legacy owner keystore at '$lFull' could not be read (corrupted keystore or password). Nothing was changed." }
+
+    # 1. Conflict detection: both persistent and legacy exist with DIFFERENT certificates.
+    if ($hasP -and $hasL -and ($pSha -ne $lSha)) {
+        $pTag = if ($InstalledCertSha) { if ($pSha -eq $InstalledCertSha) { ' [MATCHES INSTALLED CAR APK]' } else { ' [DOES NOT MATCH CAR]' } } else { '' }
+        $lTag = if ($InstalledCertSha) { if ($lSha -eq $InstalledCertSha) { ' [MATCHES INSTALLED CAR APK]' } else { ' [DOES NOT MATCH CAR]' } } else { '' }
+        throw ("Keystore conflict detected: two different owner signing keys exist.`n" +
+            "  Persistent key: $pFull`n    SHA-256: $pSha$pTag`n" +
+            "  Legacy key    : $lFull`n    SHA-256: $lSha$lTag`n" +
+            "Refusing to guess or overwrite. Keep the matching key in '$pFull' and remove or move the conflicting legacy folder '$lFull', then re-run.")
+    }
+
+    # 2. Only legacy key exists: verify against car (if installed) before unambiguous auto-migration.
+    if (-not $hasP -and $hasL) {
+        if ($InstalledCertSha -and ($lSha -ne $InstalledCertSha)) {
+            throw ("Signature mismatch: the legacy signing key at '$lFull' does not match Hackura installed on the car (nothing was migrated or uninstalled).`n" +
+                "  Car installed SHA-256 : $InstalledCertSha`n" +
+                "  Legacy key SHA-256    : $lSha`n" +
+                "Copy the matching rdx-kit/owner-key from the folder originally used to install Hackura into '$pFull', or explicitly run Uninstall first if that key is permanently lost.")
+        }
+        New-Item -ItemType Directory -Force -Path $pFull | Out-Null
+        Copy-Item -LiteralPath (Join-Path $lFull 'owner-signing.p12') -Destination (Join-Path $pFull 'owner-signing.p12') -Force
+        Copy-Item -LiteralPath (Join-Path $lFull 'owner-signing.pass') -Destination (Join-Path $pFull 'owner-signing.pass') -Force
+        Protect-OwnerKeyPermissions $pFull
+        $migratedSha = Get-KeystoreCertSha256 $pFull $JavaHome
+        if ($migratedSha -ne $lSha) { throw "Migrated keystore verification failed at '$pFull'. Original legacy key at '$lFull' was left intact." }
+        Say OK "Migrated existing owner signing key to persistent location: $pFull (SHA-256: $($migratedSha.Substring(0, 12))...)"
+        return [pscustomobject]@{ KeyDir = $pFull; CertSha256 = $migratedSha; Migrated = $true; IsNew = $false }
+    }
+
+    # 3. Persistent key exists (and either no legacy or identical cert).
+    if ($hasP) {
+        Protect-OwnerKeyPermissions $pFull
+        if ($InstalledCertSha -and ($pSha -ne $InstalledCertSha)) {
+            throw ("Signature mismatch: your persistent signing key does not match Hackura already installed on the car (nothing was modified or uninstalled).`n" +
+                "  Car installed SHA-256  : $InstalledCertSha`n" +
+                "  Persistent key SHA-256 : $pSha`n" +
+                "  Persistent key path    : $pFull`n" +
+                "To update WITHOUT losing settings or phone pairing: replace '$pFull' with the rdx-kit/owner-key from your older Hackura folder, then re-run.`n" +
+                "Only if the older key is permanently lost: run Uninstall explicitly (requires confirmation; resets settings & phone pairing), then run vehicle/Install.")
+        }
+        Say OK "Using persistent owner signing key: $pFull (SHA-256: $($pSha.Substring(0, 12))...)"
+        return [pscustomobject]@{ KeyDir = $pFull; CertSha256 = $pSha; Migrated = $false; IsNew = $false }
+    }
+
+    # 4. No local key exists, BUT Hackura IS ALREADY installed on the car -> NEVER silently generate a new key!
+    if ($CarHasInstalled -or $InstalledCertSha) {
+        $carShaText = if ($InstalledCertSha) { $InstalledCertSha } else { 'unknown (could not inspect installed APK)' }
+        throw ("Hackura is already installed on your car, but no owner signing key was found on this computer (refusing to silently generate a new key or uninstall).`n" +
+            "  Car installed SHA-256  : $carShaText`n" +
+            "  Expected persistent dir: $pFull`n" +
+            "Option A (Recommended - keeps ALL settings, profiles & phone pairing):`n" +
+            "  Copy 'rdx-kit/owner-key' (owner-signing.p12 and owner-signing.pass) from your previous Hackura ZIP folder (e.g. mirror26) into '$pFull', then re-run.`n" +
+            "Option B (Only if your old Hackura folder was deleted):`n" +
+            "  Run Uninstall explicitly (asks confirmation, restores car Wi-Fi cleanly, resets pairing/settings), then run Install for a fresh persistent key.")
+    }
+
+    # 5. Fresh install (no Hackura on car, no local key yet): safe to create persistent key outside release folder.
+    New-Item -ItemType Directory -Force -Path $pFull | Out-Null
+    Protect-OwnerKeyPermissions $pFull
+    Say INFO "Fresh install: creating persistent owner signing key in '$pFull' (survives future ZIP updates)."
+    return [pscustomobject]@{ KeyDir = $pFull; CertSha256 = $null; Migrated = $false; IsNew = $true }
+}
+
 function Invoke-BuildFromCar {
     $cfg = $Rdx.BuildCfg
     if (-not $cfg) { throw 'This copy of the installer cannot build (it has no build-config.json). Use the Tester Kit.' }
@@ -1035,11 +1251,18 @@ function Invoke-BuildFromCar {
         $psExe = $alt.Source
     }
 
-    # The owner signing key must survive across builds (D3): a rebuild signs with the SAME key so an update can
-    # install over a previous owner build. Keep it OUTSIDE the work dir (which is wiped every build), local only.
-    $keyDir = Resolve-KitPath $(if ($cfg.keyDir) { $cfg.keyDir } else { '../owner-key' })
+    # The owner signing key must survive across release ZIP folders: store it in the user's persistent profile folder
+    # (%LOCALAPPDATA%\Hackura\owner-key on Windows; ~/.config/hackura/owner-key on Linux/macOS), auto-migrating any
+    # unambiguous legacy ../owner-key, detecting conflicts, and verifying against the installed car APK BEFORE building.
+    $legacyKeyDir = Resolve-KitPath '../owner-key'
+    $persistentKeyDir = if ($cfg.keyDir) { Resolve-KitPath ([string]$cfg.keyDir) } else { Get-PersistentOwnerKeyDir }
 
     Assert-Car   # pins the car; the build pulls from this one only
+    $carHasInstalled = ((Sh "pm path $($Rdx.Pkg)").Out -match '(?m)^package:')
+    $installedCertSha = if ($carHasInstalled) { Get-InstalledApkCertSha256 $javaHome $sdk } else { $null }
+    $keyRes = Resolve-OwnerKeyForCar $legacyKeyDir $persistentKeyDir $installedCertSha $javaHome $sdk $carHasInstalled
+    $keyDir = $keyRes.KeyDir
+
     Say STEP 'Building Hackura from your car (about a minute). This pulls your car''s material read-only and compiles locally.'
     if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force }
     New-Item -ItemType Directory -Force -Path $work | Out-Null
@@ -1066,6 +1289,14 @@ function Invoke-BuildFromCar {
 
     $apk = Join-Path $work 'hackura-owner.apk'
     if (-not (Test-Path -LiteralPath $apk)) { throw 'The build did not produce an app. See the installer log.' }
+    Protect-OwnerKeyPermissions $keyDir
+    $builtCertSha = Get-ApkCertSha256 $apk $javaHome $sdk
+    if ($builtCertSha) {
+        Say OK "Built APK signing cert SHA-256: $builtCertSha"
+        if ($installedCertSha -and ($builtCertSha -ne $installedCertSha)) {
+            throw "Built APK cert ($builtCertSha) does not match installed car APK cert ($installedCertSha). Stopping before staging."
+        }
+    }
     $appDir = Join-Path $Rdx.Here 'app'
     New-Item -ItemType Directory -Force -Path $appDir | Out-Null
     Copy-Item -LiteralPath $apk -Destination (Join-Path $appDir 'hackura.apk') -Force

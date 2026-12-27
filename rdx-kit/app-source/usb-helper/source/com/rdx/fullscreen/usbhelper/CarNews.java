@@ -8,11 +8,11 @@ final class CarNews {
     /** title, then up to seven lines. The first page is the installed version. */
     static final String[][] PAGES = {
         {"What\u2019s new",
+            "Seamless Updates (Persistent Owner Key): your car signing key now persists outside each release ZIP so jumping versions (e.g. mirror26 \u2192 mirror32) keeps all settings, profiles, and phone pairings.",
             "Nav MID Arrow + Speed: Google Maps / Waze turn arrows match your Hackura theme color + live speed below.",
             "Switchable between Arrow + Speed (default) and Arrow only in Cockpit Menu \u2192 Clock \u2192 Nav MID.",
             "Auto-rotating MID top line cycles Time, Max Speed, Altitude, and Drive Time every 6 s.",
-            "OEM Speedometer MID Gauges: Digital Speed, Sport Arc (Type S), 0-60 Timer, and Speed + Clock.",
-            "Turn it on in Cockpit Menu \u2192 Clock \u2192 Cluster MID (Off by default; MPH / KM/H + optional MID trip)."},
+            "OEM Speedometer MID Gauges: Digital Speed, Sport Arc (Type S), 0-60 Timer, and Speed + Clock."},
         {"What you can do: video and sound",
             "Car apps: YouTube, Netflix, Spotify, Plex, a browser and the sites you add on the phone.",
             "Side-panel button: moves between Android Auto and what you left open.",

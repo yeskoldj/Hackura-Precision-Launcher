@@ -6,10 +6,12 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 31;
+    static final int LATEST_VEHICLE = 32;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.4", "32",
+            "32|Persistent Owner Signing Key & Seamless Non-Consecutive Updates: the Windows, Linux, and macOS installers now store your signing key outside each release ZIP, auto-migrate unambiguous legacy keys, verify SHA-256 certificates before installing, and preserve all car settings, profiles, and phone pairings across version jumps (e.g. mirror26 \u2192 mirror32)."},
         {"5.6.3", "31",
             "31|Nav MID Arrow + Speed: Google Maps / Waze turn arrows inside the Acura speedometer MID now match your active Hackura theme color (e.g. Racing Red) and show live digital speed underneath by default, alongside street name and turn distance (switchable between Arrow + Speed and Arrow only in Cockpit Menu \u2192 Clock)."},
         {"5.6.2", "30",

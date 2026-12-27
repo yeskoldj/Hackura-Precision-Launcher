@@ -321,6 +321,13 @@ function Get-OwnerKey([string]$KeyDir) {
         $bytes = New-Object byte[] 24; [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
         ([Convert]::ToBase64String($bytes)) | Set-Content -LiteralPath $passFile -NoNewline
     }
+    if ($IsLinux -or $IsMacOS) {
+        try {
+            & chmod 700 $KeyDir 2>$null
+            & chmod 600 $passFile 2>$null
+            if (Test-Path -LiteralPath $ks) { & chmod 600 $ks 2>$null }
+        } catch { }
+    }
     return @{ Keystore = $ks; Pass = (Get-Content -LiteralPath $passFile -Raw); Alias = 'hackura-owner' }
 }
 
