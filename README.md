@@ -7,8 +7,8 @@ for **Acura RDX (2019–2021)** & **Acura TLX (2021–2023)**
 
 Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-ReverseEngineering-public)**
 
-[![Latest Release](https://img.shields.io/github/v/release/yeskoldj/Hackura-Precision-Launcher?style=flat-square&color=E11D48)](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/yeskoldj/Hackura-Precision-Launcher/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/badge/Release-v5.6.6--mirror35-E11D48?style=flat-square)](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest)
+[![CI](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml)
 [![Vehicles](https://img.shields.io/badge/Vehicles-Acura%20RDX%2019--21%20%C2%B7%20TLX%2021--23-0EA5E9?style=flat-square)](#requirements)
 [![Android](https://img.shields.io/badge/Phone-Android%2010%2B%20%C2%B7%20No%20Root-16A34A?style=flat-square)](#requirements)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
@@ -20,7 +20,7 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 
 ![Hackura Precision Launcher 1920x720 Cockpit Preview](docs/media/precision-launcher-hero.png)
 
-*1920×720 Acura Precision Launcher: Racing Red theme, Sport clock, Android Auto Now Playing, and 1-button switching.*
+*1920×720 Acura Precision Launcher (`mirror35`): Racing Red theme, Sport clock, Sport View shortcut, and 1-button switching.*
 
 </div>
 
@@ -108,13 +108,23 @@ Hackura Precision Launcher is free, open-source, and built for the Acura RDX/TLX
   - Native Sport Cockpit: real Acura OEM **G-Force radar**, **IDS Drive Mode** theme sync (`Snow`, `Comfort`, `Sport`, `Sport+`), automatic Solar/LCD Day & Night, fullscreen `1920×720` Sport View, and sharp native `120×120` Sport MID gauges (`G+Speed`, `G-Radar`, `IDS Bar`). *(Optional future OBD-II Bluetooth expansion: see [Cluster Telemetry Roadmap](docs/CLUSTER-TELEMETRY-ROADMAP.md)).*
 - **Wireless Updates from Your Phone:** the phone app updates itself from GitHub, and **Send Vehicle Update (.apk over Wi-Fi)** lets you push signed vehicle updates straight to your Acura and install from **Cockpit Menu → System → Updates** (parked-only, native Android confirmation).
 
-<details>
-<summary><strong>Screenshots: Cockpit Menu & Hackura Launcher Phone App</strong></summary>
+<details open>
+<summary><strong>Screenshots: Cockpit Menu, Precision Settings, Sport Cockpit &amp; Phone App (v5.6.6 / mirror35)</strong></summary>
 
 <br>
 
+**Fullscreen 6-Category Cockpit Menu (`Appearance` &amp; `Cluster &amp; Sport`)**
 ![Cockpit Menu on the car display](docs/media/cockpit-menu.png)
 
+![Cluster and Sport MID controls](docs/media/cockpit-cluster-sport.png)
+
+**Precision Dark-Glass Hackura Settings &amp; 2-Tap Clean Uninstall**
+![Precision Dark-Glass Hackura Settings](docs/media/hackura-settings.png)
+
+**Native Sport Cockpit View (G-Meter, Speed &amp; 120×120 Sport MID)**
+![Native Sport Cockpit View](docs/media/sport-cockpit.png)
+
+**Hackura Launcher Android App (`v5.6.6` — 1-Tap GitHub Vehicle Wi-Fi OTA)**
 ![Hackura Launcher Android app](docs/media/phone-app-preview.png)
 
 </details>
