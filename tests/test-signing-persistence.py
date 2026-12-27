@@ -84,10 +84,12 @@ def make_signed_apk(out_apk: Path, key_dir: Path, label: str):
 
 def run_ps(body: str, extra_env=None):
     env = os.environ.copy()
+    env['NO_COLOR'] = '1'
     if extra_env:
         env.update(extra_env)
     script = f"""
 $ErrorActionPreference = 'Stop'
+if ($PSStyle) {{ $PSStyle.OutputRendering = 'PlainText' }}
 . '{installer}' -EngineOnly
 {body}
 """
@@ -96,7 +98,7 @@ $ErrorActionPreference = 'Stop'
 
 
 def norm_ps_err(r):
-    raw = r.stdout + '\n' + r.stderr
+    raw = re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', r.stdout + '\n' + r.stderr)
     return re.sub(r'\s*\|\s*|\s+', ' ', raw)
 
 
