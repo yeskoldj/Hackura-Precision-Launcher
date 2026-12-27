@@ -1,0 +1,13 @@
+{
+  "label": "T400-mirror35",
+  "versionCode": 35,
+  "versionName": "0.9-T400-mirror35",
+  "sha256": "BC9273B03131A9E681F67C6B1BEF1E89827F892AB7E25438D3AE8B4C6BBD787B",
+  "certSha256": "8A5B3FFFB95572787344112C4A829DE890A65E1A4CAAD6B69381A0425B4F5FE6",
+  "phoneOnCar": true,
+  "universalZeroOem": true,
+  "restoreWifi": true,
+  "built": "2026-12-27T19:05:30Z",
+  "packaged": "2026-12-27T19:05:30Z",
+  "hostTests": "official universal zero-OEM build"
+}

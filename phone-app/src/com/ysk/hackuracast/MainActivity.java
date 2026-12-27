@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
     private TextView photoLabel;
     private WallpaperPicker wallpaper;
     private TextView updateLabel, vehicleLabel, otaStatusLabel;
-    private Button vehicleBtn, sendVehicleOtaBtn;
+    private Button vehicleBtn, githubVehicleOtaBtn, sendVehicleOtaBtn;
     private boolean resumed;
     private Button updateBtn;
     private TextView carBtStatusView;
@@ -1481,7 +1481,10 @@ public final class MainActivity extends Activity {
             if (AppUpdater.available != null) AppUpdater.install(this); else AppUpdater.check(this, true);
         });
         card.addView(updateBtn, marginBottom(8));
-        sendVehicleOtaBtn = makeRowBtn("Send Vehicle Update (.apk over Wi-Fi)", 0xFF0F2E22, 0x6622C55E, v -> pickVehicleOtaApk());
+        githubVehicleOtaBtn = makeRowBtn("Download & Update Vehicle (GitHub Wi-Fi OTA)", 0xFF0F2E22, 0x6622C55E, v -> onGithubVehicleOta());
+        githubVehicleOtaBtn.setVisibility(View.GONE);
+        card.addView(githubVehicleOtaBtn, marginBottom(8));
+        sendVehicleOtaBtn = makeRowBtn("Send Local Vehicle APK (.apk file)", 0xFF1E293B, BORDER_SUBTLE, v -> pickVehicleOtaApk());
         card.addView(sendVehicleOtaBtn, marginBottom(6));
         otaStatusLabel = makeText("", 12, 0xFF93C5FD, false);
         otaStatusLabel.setVisibility(View.GONE);
@@ -1489,6 +1492,20 @@ public final class MainActivity extends Activity {
         card.addView(makeRowBtn("Features and versions", 0xFF1E293B, BORDER_SUBTLE, v -> showEverything()));
         paintUpdate();
         return card;
+    }
+
+    private void onGithubVehicleOta() {
+        if (!CastService.isRunning || CastService.activeMode != CastService.MODE_STANDBY) {
+            showInfoDialog("Connect to Vehicle First",
+                "Connect Hackura Launcher in Hands-Free Standby over Wi-Fi, then tap Download & Update Vehicle.");
+            return;
+        }
+        AppUpdater.VehicleRelease rel = AppUpdater.cachedVehicle(this);
+        if (rel == null) {
+            AppUpdater.check(this, true);
+            return;
+        }
+        AppUpdater.downloadAndSendVehicle(this, rel);
     }
 
     private void pickVehicleOtaApk() {
@@ -1548,9 +1565,20 @@ public final class MainActivity extends Activity {
         updateLabel.setText(AppUpdater.status.isEmpty() ? text : text + "\n" + AppUpdater.status);
         updateBtn.setEnabled(!AppUpdater.busy);
         updateBtn.setText(AppUpdater.available != null ? "Update to " + AppUpdater.available.version : "Check for updates");
+        if (githubVehicleOtaBtn != null) {
+            AppUpdater.VehicleRelease vRel = AppUpdater.cachedVehicle(this);
+            boolean showGh = vRel != null && (car == 0 || vRel.mirrorVersion > car);
+            githubVehicleOtaBtn.setVisibility(showGh ? View.VISIBLE : View.GONE);
+            if (showGh) {
+                githubVehicleOtaBtn.setEnabled(!CastService.otaBusy);
+                githubVehicleOtaBtn.setText(CastService.otaBusy
+                    ? "Updating vehicle over Wi-Fi..."
+                    : "Download & Update Vehicle to mirror" + vRel.mirrorVersion + " (Wi-Fi)");
+            }
+        }
         if (sendVehicleOtaBtn != null) {
             sendVehicleOtaBtn.setEnabled(!CastService.otaBusy);
-            sendVehicleOtaBtn.setText(CastService.otaBusy ? "Sending vehicle update..." : "Send Vehicle Update (.apk over Wi-Fi)");
+            sendVehicleOtaBtn.setText(CastService.otaBusy ? "Sending vehicle update..." : "Send Local Vehicle APK (.apk file)");
         }
         if (otaStatusLabel != null) {
             boolean showOta = CastService.otaStatus != null && !CastService.otaStatus.isEmpty();

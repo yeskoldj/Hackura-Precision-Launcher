@@ -6,10 +6,13 @@ package com.ysk.hackuracast;
  */
 final class WhatsNew {
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 33;
+    static final int LATEST_VEHICLE = 35;
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.6", "35",
+            "35|Universal Zero-OEM Vehicle APK & 1-Tap GitHub Phone-to-Car OTA: download official vehicle updates straight from GitHub inside Hackura Launcher and stream them to your Acura over Wi-Fi \u2014 zero PC needed ever again after one-time setup.",
+            "35|10-Second Initial Laptop Install: new installs use the prebuilt Zero-OEM universal APK directly (no JDK 17 or Android SDK download required), with a guided optional migration for existing per-owner builds."},
         {"5.6.5", "33",
             "33|Phone Wi-Fi Vehicle Updates (OTA): transfer signed vehicle APKs directly from Hackura Launcher over Wi-Fi and install on the car in Cockpit Menu \u2192 System \u2192 Updates with zero laptop needed.",
             "33|Fullscreen 6-Category Cockpit Menu & Precision Hackura Settings: redesigned 1920\u00D7720 dark-glass UI with larger driver-legible text, right-edge touchpad scrolling, 2-tab Developer view, and 2-tap Clean Uninstall (Dealer Mode).",
@@ -89,6 +92,7 @@ final class WhatsNew {
         {"", "Themes and wallpaper", "Choose the color of the launcher here and send your own photo as wallpaper."},
         {"16", "Cockpit Menu", "In the car: clock design, panel side, icon style, app order, touchpad and audio."},
         {"", "Screen Mirror", "Shows the whole phone screen in the car, for apps that only exist on the phone."},
+        {"35", "1-Tap GitHub Vehicle OTA", "Download official Universal Zero-OEM vehicle updates directly from GitHub in this app and install on your Acura over Wi-Fi \u2014 never need a laptop again."},
         {"33", "Phone Wi-Fi Vehicle Updates", "Send signed vehicle updates from this app over Wi-Fi and install from Cockpit Menu \u2192 System \u2192 Updates \u2014 no laptop needed after initial setup."},
         {"33", "Native Sport Cockpit & G-Meter", "Live OEM G-Force radar, IDS Drive Mode theme sync, automatic Day/Night, fullscreen Sport View, and sharp 120\u00D7120 Sport MID gauges."},
         {"", "Updates", "This app updates itself from GitHub and can push signed vehicle updates to your Acura over Wi-Fi."},

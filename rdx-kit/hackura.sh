@@ -274,8 +274,10 @@ run_action() {
 # Automated guarded pipeline: Step 1 (Check) -> Step 2 (Compat MATCH) -> Step 3 (Build) -> Step 4 (Install).
 # Exits immediately with non-zero status if ANY step fails or Compatibility does not match.
 run_auto() {
-  echo "=== Hackura Auto Flow (1.Check -> 2.Compat -> 3.Build -> 4.Install) ==="
-  if ! install_prereqs prompt; then
+  echo "=== Hackura Auto Flow (1.Check -> 2.Compat -> 3.Stage/Build -> 4.Install) ==="
+  if [[ -f "$KIT_DIR/universal/HackuraVehicle.apk" && -f "$KIT_DIR/universal/build.json" ]]; then
+    ensure_ready_for_action Check
+  elif ! install_prereqs prompt; then
     echo "AUTO STOPPED: Prerequisites are not ready." >&2
     exit 1
   fi
@@ -311,16 +313,30 @@ run_auto() {
   rm -f "$log"
 
   echo
-  echo ">>> [Step 3/4] Building Hackura from your car..."
+  echo ">>> [Step 3/4] Preparing Universal Zero-OEM Hackura APK..."
   log="$(mktemp)"
   set +e
-  run_action Build 2>&1 | tee "$log"
+  run_action StageUniversal 2>&1 | tee "$log"
   rc=${PIPESTATUS[0]}
   set -e
-  if (( rc != 0 )) || [[ ! -f "$KIT_DIR/installer/app/hackura.apk" || ! -f "$KIT_DIR/installer/app/build.json" ]] || ! grep -q "Built from your car and staged" "$log"; then
+  if (( rc != 0 )); then
     rm -f "$log"
-    echo "AUTO STOPPED at Step 3/4 (Build): APK build did not complete." >&2
+    echo "AUTO STOPPED at Step 3/4 (Universal staging failed)." >&2
     exit 1
+  fi
+  if ! grep -q "UNIVERSAL_STAGED_READY" "$log"; then
+    rm -f "$log"
+    echo ">>> [Step 3/4] Building legacy per-owner Hackura from your car..."
+    log="$(mktemp)"
+    set +e
+    run_action Build 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}
+    set -e
+    if (( rc != 0 )) || [[ ! -f "$KIT_DIR/installer/app/hackura.apk" || ! -f "$KIT_DIR/installer/app/build.json" ]] || ! grep -q "Built from your car and staged" "$log"; then
+      rm -f "$log"
+      echo "AUTO STOPPED at Step 3/4 (Build): APK build did not complete." >&2
+      exit 1
+    fi
   fi
   rm -f "$log"
 

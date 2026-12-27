@@ -28,7 +28,7 @@ Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-R
 
 ## Quick Install (Windows & Linux)
 
-The installer is automated (`Check → Compat → Build → Install`). Plug your laptop into the car, run one command, and follow the prompts.
+The installer is automated (`Check → Compat → Install`) and takes **~10 seconds** using the official **Universal Zero-OEM APK** (zero JDK/SDK download needed). **You only need a laptop ONCE — every future vehicle and phone update installs 1-tap from your Android phone over Wi-Fi straight from GitHub.**
 
 ### Before You Plug In (30 Seconds)
 1. Park the car with ignition **ON** and **unplug your phone**.
@@ -49,7 +49,7 @@ The installer is automated (`Check → Compat → Build → Install`). Plug your
    *(Other direct commands: `vehicle` for car only · `phone` for phone app only · `vehicle-menu` for Check / Compat / Logs / Uninstall.)*
 
 ### Linux (`bash`)
-Prerequisites (PowerShell 7, Temurin JDK 17, Android SDK) are downloaded and SHA-256 verified locally inside `rdx-kit/prereqs/` — nothing is installed system-wide.
+Uses the prebuilt Universal Zero-OEM APK directly (no JDK/SDK build needed unless keeping a legacy per-owner key).
 
 ```bash
 chmod +x install-hackura-launcher.sh
@@ -158,9 +158,9 @@ Works on any Android phone (no *Wi-Fi Sharing* required):
 
 Updating preserves **all settings, themes, clocks, wallpapers, profiles, and phone pairings**.
 
-- **Phone App (`Hackura Launcher`):** Open **Hackura Launcher → Updates → Check for updates** (downloads & installs straight from GitHub Releases, no laptop required), or grab the APK from [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest).
-- **Vehicle over Wi-Fi (Phone OTA — `mirror33+`):** Initial setup enables in-place signed updates automatically. In **Hackura Launcher → Updates → Send Vehicle Update (.apk over Wi-Fi)**, select your signed vehicle APK to stream and SHA-256 verify it over Wi-Fi, then tap **Install** on the Acura screen in **Cockpit Menu → System → Updates** (while parked).
-- **Vehicle via Laptop (USB ADB):** Extract the new release ZIP (or `git pull`) and run `.\install-hackura-launcher.ps1 vehicle` (Windows) or `./install-hackura-launcher.sh vehicle` (Linux). Your personal signing key is stored **outside** the release folder (`%LOCALAPPDATA%\Hackura\owner-key\` on Windows · `~/.config/hackura/owner-key/` on Linux/macOS) so version jumps keep your exact signature automatically. **Never share or commit `owner-signing.p12` / `.pass`.**
+- **Phone App (`Hackura Launcher`):** Open **Hackura Launcher → Updates → Check for updates** (downloads & installs straight from GitHub Releases, no laptop required).
+- **Vehicle over Wi-Fi (1-Tap GitHub Phone OTA — `mirror35+`):** Once installed with the Universal Zero-OEM build, **Hackura Launcher** detects new vehicle releases on GitHub automatically. Tap **`Download & Update Vehicle to mirrorXX (Wi-Fi)`** while connected in Standby, then tap **Install** on your Acura screen in **Cockpit Menu → System → Updates** (while parked). You can also send a local `.apk` file anytime with **`Send Local Vehicle APK`**.
+- **Upgrading from a legacy `owner-key` build (`mirror16`–`mirror34`):** Run `.\install-hackura-launcher.ps1 vehicle` (Windows) or `./install-hackura-launcher.sh vehicle` (Linux) once — the installer will ask whether to switch once to the **Universal Zero-OEM** build (Recommended: 1-tap Phone Wi-Fi OTA from GitHub forever) or keep your legacy `owner-key` build in-place (`%LOCALAPPDATA%\Hackura\owner-key\` on Windows · `~/.config/hackura/owner-key/` on Linux/macOS). **Never share or commit private signing keys.**
 
 ---
 

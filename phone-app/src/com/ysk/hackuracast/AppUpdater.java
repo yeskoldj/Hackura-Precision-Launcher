@@ -35,6 +35,8 @@ final class AppUpdater {
     private static final String API = "https://api.github.com/repos/yeskoldj/Hackura-Precision-Launcher/releases/latest";
     private static final String FILES = "https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/download/";
     private static final Pattern APK = Pattern.compile("HackuraLauncher-v?(\\d+(?:\\.\\d+){0,3})\\.apk");
+    /** Official zero-OEM universal vehicle APK published on GitHub Releases. */
+    private static final Pattern VEHICLE_APK = Pattern.compile("HackuraVehicle-mirror(\\d{1,3})\\.apk");
     /** A release is named after both apps, for example v5.2-mirror22. */
     private static final Pattern VEHICLE = Pattern.compile("mirror(\\d{1,3})");
     private static final long DAY_MS = 86400000L;
@@ -45,9 +47,20 @@ final class AppUpdater {
         Release(String version, String url) { this.version = version; this.url = url; }
     }
 
+    static final class VehicleRelease {
+        final int mirrorVersion;
+        final String name, url;
+        VehicleRelease(int mirrorVersion, String name, String url) {
+            this.mirrorVersion = mirrorVersion;
+            this.name = name;
+            this.url = url;
+        }
+    }
+
     /** Text for the update row; the activity repaints it when it changes. */
     static volatile String status = "";
     static volatile Release available;
+    static volatile VehicleRelease vehicleAvailable;
     static volatile boolean busy;
     static volatile Runnable listener;
 
@@ -87,13 +100,22 @@ final class AppUpdater {
             try {
                 String json = new String(read(API, 1024 * 1024, null), "UTF-8");
                 Release found = parse(json);
+                VehicleRelease vFound = parseVehicle(json);
                 SharedPreferences.Editor saved = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis());
-                int vehicle = vehicle(new JSONObject(json).optString("tag_name"));
+                int vehicle = Math.max(vehicle(new JSONObject(json).optString("tag_name")), vFound != null ? vFound.mirrorVersion : 0);
                 if (vehicle > 0) saved.putInt("vehicle", vehicle);
+                if (vFound != null) {
+                    saved.putInt("vehicle_apk_ver", vFound.mirrorVersion)
+                        .putString("vehicle_apk_name", vFound.name)
+                        .putString("vehicle_apk_url", vFound.url);
+                }
                 saved.apply();
                 available = found != null && newer(found.version, installed(c)) ? found : null;
+                vehicleAvailable = vFound;
                 busy = false;
-                say(c, available != null ? "Version " + available.version + " is available." : asked ? "You have the latest version." : "");
+                say(c, available != null ? "Version " + available.version + " is available."
+                    : (asked && vFound != null ? "Phone app is up to date. Vehicle mirror" + vFound.mirrorVersion + " is ready on GitHub."
+                    : asked ? "You have the latest version." : ""));
             } catch (Exception e) {
                 Log.w(TAG, "CHECK_ERR " + e);
                 busy = false;
@@ -122,6 +144,60 @@ final class AppUpdater {
             if (m.matches() && url.startsWith(FILES)) return new Release(m.group(1), url);
         }
         return null;
+    }
+
+    static VehicleRelease parseVehicle(String json) throws org.json.JSONException {
+        JSONArray files = new JSONObject(json).getJSONArray("assets");
+        for (int i = 0; i < files.length(); i++) {
+            JSONObject f = files.getJSONObject(i);
+            String name = f.optString("name");
+            Matcher m = VEHICLE_APK.matcher(name);
+            String url = f.optString("browser_download_url");
+            if (m.matches() && url.startsWith(FILES)) {
+                return new VehicleRelease(Integer.parseInt(m.group(1)), name, url);
+            }
+        }
+        return null;
+    }
+
+    static VehicleRelease cachedVehicle(Context c) {
+        VehicleRelease live = vehicleAvailable;
+        if (live != null) return live;
+        SharedPreferences p = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
+        int ver = p.getInt("vehicle_apk_ver", 0);
+        String name = p.getString("vehicle_apk_name", "");
+        String url = p.getString("vehicle_apk_url", "");
+        if (ver > 0 && url.startsWith(FILES)) return new VehicleRelease(ver, name, url);
+        return null;
+    }
+
+    /** Downloads the official universal zero-OEM vehicle APK from GitHub Releases and sends it over Wi-Fi. */
+    static void downloadAndSendVehicle(final Context context, final VehicleRelease rel) {
+        if (rel == null || !rel.url.startsWith(FILES) || CastService.otaBusy) return;
+        final Context c = context.getApplicationContext();
+        CastService.otaBusy = true;
+        CastService.otaStatus = "Downloading vehicle mirror" + rel.mirrorVersion + " from GitHub\u2026";
+        Runnable r0 = listener;
+        if (r0 != null) new android.os.Handler(c.getMainLooper()).post(r0);
+        new Thread(new Runnable() { @Override public void run() {
+            File apk = new File(c.getCacheDir(), "github-vehicle-ota.apk");
+            try {
+                read(rel.url, MAX_BYTES, apk);
+                VehicleOtaSender.PrepResult prep = VehicleOtaSender.validateLocalApk(c, apk);
+                if (!prep.ok) throw new IOException(prep.error);
+                CastService.otaBusy = false; // CastService.sendVehicleOta acquires otaBusy
+                Intent svc = new Intent(c, CastService.class)
+                    .setAction(CastService.ACTION_SEND_VEHICLE_OTA)
+                    .putExtra(CastService.EXTRA_OTA_PATH, apk.getAbsolutePath());
+                c.startService(svc);
+            } catch (Exception e) {
+                Log.w(TAG, "VEHICLE_DL_ERR " + e);
+                CastService.otaBusy = false;
+                CastService.otaStatus = "Could not download vehicle update: " + e.getMessage();
+                Runnable r = listener;
+                if (r != null) new android.os.Handler(c.getMainLooper()).post(r);
+            }
+        } }, "Hackura-vehicle-dl").start();
     }
 
     /** Downloads the new version and hands it to Android, which shows its own confirmation. */

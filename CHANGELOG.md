@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.6** | Update from the app | **Yes: mirror35 (Universal Zero-OEM)** — 1-tap GitHub OTA from phone after 1-time install |
 | **5.6.5** | Update from the app | **Yes: mirror33**, via Wi-Fi OTA (once enabled) or computer |
 | **5.6.4** | Update from the app | **Yes: mirror32**, with a computer |
 | **5.6.3** | Update from the app | **Yes: mirror31**, with a computer |
@@ -22,6 +23,16 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.6 / Vehicle mirror35] - 2026-12-27
+
+Introduces the **Universal Zero-OEM Vehicle APK** and **1-Tap GitHub Phone-to-Car OTA Updates** — install once with a laptop in ~10 seconds (no JDK 17 or Android SDK required), then receive all future vehicle and phone updates directly from GitHub straight on your phone over Wi-Fi.
+
+### Added
+- **Universal Zero-OEM Vehicle APK (`rdx-kit/universal/HackuraVehicle.apk` + GitHub Release `HackuraVehicle-mirror35.apk`):** verified live on 2021 Acura RDX (`1.3 MB`, **0 bytes** of proprietary Honda/Acura binaries or certificates; loads `libautoreceiver_jni.so` and platform credentials directly from the vehicle's `/system/app/AndroidAuto/` via `OemAssetLoader`).
+- **Phone App (`AppUpdater.java` + `MainActivity.java`):** automatically detects official `HackuraVehicle-mirrorXX.apk` releases on GitHub and shows a 1-tap **`Download & Update Vehicle to mirrorXX (Wi-Fi)`** button that downloads, verifies, and streams the update straight to your Acura over Wi-Fi (while keeping `Send Local Vehicle APK` for manual/custom APKs).
+- **10-Second Initial Laptop Install (`Hackura-Installer.ps1`, `install-hackura-launcher.ps1`, `rdx-kit/hackura.sh`):** new installs use the verified Universal Zero-OEM APK directly (`Check → Compat → StageUniversal → Install`, zero JDK/SDK download, zero compiling). Existing legacy `owner-key` users are prompted to either switch once to Universal OTA or keep their legacy per-owner build in-place.
+- **Maintainer Build Tool (`rdx-kit/builder/build-universal-vehicle.sh`):** repeatable Zero-OEM build & audit script (fails immediately if any `.so` or `platform.creds` enters the APK).
 
 ## [Phone 5.6.5 / Vehicle mirror33] - 2026-12-27
 

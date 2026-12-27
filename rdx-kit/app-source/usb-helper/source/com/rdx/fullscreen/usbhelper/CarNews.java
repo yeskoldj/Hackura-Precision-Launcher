@@ -8,11 +8,11 @@ final class CarNews {
     /** title, then up to seven lines. The first page is the installed version. */
     static final String[][] PAGES = {
         {"What\u2019s new",
-            "Phone Wi-Fi Vehicle Updates (OTA): send signed vehicle updates straight from Hackura Launcher over Wi-Fi and install from Cockpit Menu \u2192 System \u2192 Updates.",
-            "6-Category Fullscreen Cockpit Menu & Redesigned Hackura Settings: full 1920\u00D7720 dark-glass Precision UI, larger car-legible typography, right-strip scroll, and 2-tap Clean Uninstall (Dealer Mode).",
+            "Universal Zero-OEM & 1-Tap GitHub Phone OTA: download official vehicle updates right inside Hackura Launcher on your phone and install on the car over Wi-Fi \u2014 zero laptop ever again after initial setup.",
+            "Auto-release overlay before PackageInstaller so Android\u2019s Install button works on the very first touchpad tap while parked.",
+            "6-Category Fullscreen Cockpit Menu & Precision Dark-Glass Hackura Settings: full 1920\u00D7720 layout, larger typography, right-edge scroll, and 2-tap Clean Uninstall (Dealer Mode).",
             "Native Sport Cockpit & 120\u00D7120 Sport MID: live OEM G-Force radar, IDS Drive Mode theme sync, automatic Day/Night, and crisp 1:1 cluster gauges (G+Speed, G-Radar, IDS Bar).",
-            "Standalone Launcher & Stability Overhaul: opens Precision Launcher even with no phone connected, plus 13 base fixes across Wireless AA, SmartBox USB-only switching, audio, and Nav MID.",
-            "Persistent Owner Key: signing key persists outside each release ZIP so version jumps keep all settings, profiles, and phone pairings."},
+            "Standalone Launcher & 13 base stability fixes across Wireless AA, SmartBox USB-only switching, audio, and Nav MID."},
         {"What you can do: video and sound",
             "Car apps: YouTube, Netflix, Spotify, Plex, a browser and the sites you add on the phone.",
             "Side-panel button: moves between Android Auto and what you left open.",

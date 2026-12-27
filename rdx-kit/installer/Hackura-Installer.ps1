@@ -2,7 +2,7 @@
 # GUI by default; -Action Check|Compat|Install|Uninstall|SaveLogs|Devices|Rename runs the same steps in the console.
 # Works with Windows PowerShell 5.1 (built into Windows) and PowerShell 7. ASCII only (5.1 reads BOM-less files as ANSI).
 param(
-    [ValidateSet('Gui','Check','Compat','Build','Install','Uninstall','SaveLogs','Devices','Rename')][string]$Action = 'Gui',
+    [ValidateSet('Gui','Check','Compat','Build','StageUniversal','Install','Uninstall','SaveLogs','Devices','Rename')][string]$Action = 'Gui',
     [string]$PhoneSerial = '',
     [switch]$SaveLogs,          # Uninstall: copy Hackura's car logs to this laptop first
     [switch]$ReturnToStock,     # Uninstall: also clear Honda's "Non authorized" warning history (off by default)
@@ -1094,21 +1094,41 @@ function Get-KeystoreCertSha256([string]$KeyDir, [string]$JavaHome) {
 }
 
 function Get-ApkCertSha256([string]$ApkPath, [string]$JavaHome, [string]$Sdk) {
-    if (-not $ApkPath -or -not (Test-Path -LiteralPath $ApkPath) -or -not $JavaHome) { return $null }
-    $java = Join-Path $JavaHome "bin/java$exe"
-    $apksigner = Find-ApkSignerJar $Sdk
-    if ($apksigner -and (Test-Path -LiteralPath $java)) {
-        $r = Invoke-ToolCaptured $java @('-jar', $apksigner, 'verify', '--print-certs', $ApkPath) 25
-        $m = [regex]::Match($r.Out, '(?i)certificate SHA-256 digest:\s*([0-9a-f]{64})')
-        if ($m.Success) { return $m.Groups[1].Value.ToLowerInvariant() }
+    if (-not $ApkPath -or -not (Test-Path -LiteralPath $ApkPath)) { return $null }
+    if ($JavaHome) {
+        $java = Join-Path $JavaHome "bin/java$exe"
+        $apksigner = Find-ApkSignerJar $Sdk
+        if ($apksigner -and (Test-Path -LiteralPath $java)) {
+            $r = Invoke-ToolCaptured $java @('-jar', $apksigner, 'verify', '--print-certs', $ApkPath) 25
+            $m = [regex]::Match($r.Out, '(?i)certificate SHA-256 digest:\s*([0-9a-f]{64})')
+            if ($m.Success) { return $m.Groups[1].Value.ToLowerInvariant() }
+        }
+        $keytool = Join-Path $JavaHome "bin/keytool$exe"
+        if (Test-Path -LiteralPath $keytool) {
+            $r = Invoke-ToolCaptured $keytool @('-J-Duser.language=en', '-J-Duser.country=US', '-printcert', '-jarfile', $ApkPath) 25
+            $m = [regex]::Match($r.Out, '(?i)SHA-?256:\s*([0-9A-Fa-f:]{64,95})')
+            if ($m.Success) { return ($m.Groups[1].Value.Replace(':', '').ToLowerInvariant()) }
+        }
     }
-    $keytool = Join-Path $JavaHome "bin/keytool$exe"
-    if (Test-Path -LiteralPath $keytool) {
-        $r = Invoke-ToolCaptured $keytool @('-J-Duser.language=en', '-J-Duser.country=US', '-printcert', '-jarfile', $ApkPath) 25
-        $m = [regex]::Match($r.Out, '(?i)SHA-?256:\s*([0-9A-Fa-f:]{64,95})')
-        if ($m.Success) { return ($m.Groups[1].Value.Replace(':', '').ToLowerInvariant()) }
-    }
-    return $null
+    # Zero-JDK fallback: read v1 PKCS#7 cert directly from META-INF/*.RSA|EC|DSA via .NET.
+    try {
+        Add-Type -AssemblyName System.IO.Compression -ErrorAction SilentlyContinue
+        Add-Type -AssemblyName System.IO.Compression.FileSystem -ErrorAction SilentlyContinue
+        $z = [IO.Compression.ZipFile]::OpenRead($ApkPath)
+        try {
+            $e = $z.Entries | Where-Object { $_.FullName -match '^META-INF/[^/]+\.(RSA|EC|DSA)$' } | Select-Object -First 1
+            if (-not $e) { return $null }
+            $ms = New-Object IO.MemoryStream
+            $s = $e.Open()
+            try { $s.CopyTo($ms) } finally { $s.Dispose() }
+            $col = New-Object Security.Cryptography.X509Certificates.X509Certificate2Collection
+            $col.Import($ms.ToArray())
+            if ($col.Count -lt 1) { return $null }
+            $sha = [Security.Cryptography.SHA256]::Create()
+            try { return ([BitConverter]::ToString($sha.ComputeHash($col[0].RawData))).Replace('-', '').ToLowerInvariant() }
+            finally { $sha.Dispose() }
+        } finally { $z.Dispose() }
+    } catch { return $null }
 }
 
 function Get-InstalledApkCertSha256([string]$JavaHome, [string]$Sdk) {
@@ -1323,6 +1343,57 @@ function Invoke-BuildFromCar {
     Say DONE 'Built from your car and staged. Now click Install / Update.'
 }
 
+function Invoke-StageUniversal {
+    $uDir = Resolve-KitPath '../universal'
+    $uApk = Join-Path $uDir 'HackuraVehicle.apk'
+    $uMetaPath = Join-Path $uDir 'build.json'
+    if (-not (Test-Path -LiteralPath $uApk) -or -not (Test-Path -LiteralPath $uMetaPath)) {
+        Say WARN 'UNIVERSAL_NOT_PRESENT: falling back to per-owner build.'
+        return
+    }
+    $meta = Read-JsonFile $uMetaPath
+    if (-not $meta -or -not $meta.sha256) { throw 'rdx-kit/universal/build.json is damaged.' }
+    $actualSha = Get-Sha256 $uApk
+    if ($actualSha -ne ([string]$meta.sha256).ToUpperInvariant()) {
+        throw 'rdx-kit/universal/HackuraVehicle.apk SHA-256 mismatch; release folder may be damaged.'
+    }
+    $uCert = if ($meta.certSha256) { ([string]$meta.certSha256).ToLowerInvariant() } else { Get-ApkCertSha256 $uApk '' '' }
+
+    Assert-Car
+    $s = Get-CarState -Pinned
+    if ($s.Installed) {
+        $instCert = Get-InstalledApkCertSha256 '' ''
+        if ($instCert -and $uCert -and ($instCert -ne $uCert)) {
+            Say WARN 'UNIVERSAL_LEGACY_KEY_DETECTED: This car currently has a legacy per-owner signed Hackura.'
+            $switchMsg = "Your car currently runs a legacy per-owner signed build (cert $($instCert.Substring(0,12))...).`n`n" +
+                "Switch ONCE to the official Universal Zero-OEM build?`n" +
+                "  Y (Recommended): Cleanly removes the legacy build and installs Universal so ALL future car updates happen 1-tap from your phone over Wi-Fi (no laptop ever again).`n" +
+                "  N: Keep your legacy owner-key build in-place (preserves all settings; uses the classic Build step)."
+            if (-not (Ask $switchMsg)) {
+                Say INFO 'UNIVERSAL_FALLBACK_OWNER_BUILD: keeping legacy owner-key path.'
+                return
+            }
+            Invoke-Uninstall $false $false
+        }
+    }
+
+    $appDir = Join-Path $Rdx.Here 'app'
+    New-Item -ItemType Directory -Force -Path $appDir | Out-Null
+    Copy-Item -LiteralPath $uApk -Destination (Join-Path $appDir 'hackura.apk') -Force
+    [ordered]@{
+        label = [string]$meta.label
+        sha256 = $actualSha
+        certSha256 = $uCert
+        phoneOnCar = $true
+        universalZeroOem = $true
+        built = [string]$meta.built
+        packaged = [string]$meta.packaged
+        hostTests = 'official universal zero-OEM build'
+    } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $appDir 'build.json') -Encoding UTF8
+    @([ordered]@{ label = [string]$meta.label; sha256 = $actualSha; restoreWifi = $true }) | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $appDir 'known-builds.json') -Encoding UTF8
+    Say OK "UNIVERSAL_STAGED_READY: Hackura $($meta.label) (Zero-OEM, no JDK/SDK needed)."
+}
+
 if ($EngineOnly) { return }
 
 # ================================================================ console
@@ -1330,9 +1401,10 @@ if ($Action -ne 'Gui') {
     Start-Log
     try {
         switch ($Action) {
-            'Check'     { Show-CarState (Get-CarState); Test-InstallerUpdate }
-            'Build'     { Invoke-BuildFromCar }
-            'Install'   { Invoke-Install $(if ($PhoneSerial) { $PhoneSerial } else { [string](Get-Settings).phoneSerial }) }
+            'Check'          { Show-CarState (Get-CarState); Test-InstallerUpdate }
+            'Build'          { Invoke-BuildFromCar }
+            'StageUniversal' { Invoke-StageUniversal }
+            'Install'        { Invoke-Install $(if ($PhoneSerial) { $PhoneSerial } else { [string](Get-Settings).phoneSerial }) }
             'Uninstall' { Invoke-Uninstall ([bool]$SaveLogs) ([bool]$ReturnToStock) }
             'SaveLogs'  { Assert-Car; $null = Save-CarLogs }
             'Compat'    { Show-CarCompat (Get-CarCompat) }

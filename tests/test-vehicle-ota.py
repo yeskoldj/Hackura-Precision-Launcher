@@ -214,3 +214,19 @@ with tempfile.TemporaryDirectory() as work:
     )
     all_reqs = _re.findall(r'REQ_[A-Z0-9_]+\s*=\s*(\d+)', main_src)
     assert len(all_reqs) == len(set(all_reqs)), f'Duplicate REQ_* codes in MainActivity: {all_reqs}'
+
+    # Audit Universal Zero-OEM APK (if present) for ZERO proprietary OEM files and valid metadata
+    u_apk = root / 'rdx-kit/universal/HackuraVehicle.apk'
+    u_meta = root / 'rdx-kit/universal/build.json'
+    if u_apk.is_file() and u_meta.is_file():
+        import json as _json, hashlib as _hashlib
+        meta = _json.loads(u_meta.read_text(encoding='utf-8'))
+        actual_sha = _hashlib.sha256(u_apk.read_bytes()).hexdigest().upper()
+        assert actual_sha == meta['sha256'].upper(), 'Universal APK SHA-256 mismatch with build.json'
+        with zipfile.ZipFile(u_apk, 'r') as uz:
+            names = uz.namelist()
+            bad = [n for n in names if n.lower().endswith('.so') or 'platform.creds' in n.lower() or 'autoreceiver' in n.lower()]
+            assert not bad, f'Proprietary OEM files found in universal APK: {bad}'
+            assert any(n == 'META-INF/MANIFEST.MF' for n in names), 'Universal APK missing v1 MANIFEST.MF'
+            assert any(n.startswith('META-INF/') and n.upper().endswith(('.RSA', '.EC', '.DSA')) for n in names), 'Universal APK missing v1 signature'
+        print(f'PASS: Universal Zero-OEM APK verified ({u_apk.stat().st_size} B, 0 OEM files, v1 signed)')
