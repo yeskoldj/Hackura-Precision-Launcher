@@ -7,7 +7,7 @@ for **Acura RDX (2019–2021)** & **Acura TLX (2021–2023)**
 
 Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-ReverseEngineering-public)**
 
-[![Latest Release](https://img.shields.io/badge/Release-v5.6.6--mirror35-E11D48?style=flat-square)](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest)
+[![Latest Release](https://img.shields.io/badge/Release-v5.6.7--mirror35-E11D48?style=flat-square)](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest)
 [![CI](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml)
 [![Vehicles](https://img.shields.io/badge/Vehicles-Acura%20RDX%2019--21%20%C2%B7%20TLX%2021--23-0EA5E9?style=flat-square)](#requirements)
 [![Android](https://img.shields.io/badge/Phone-Android%2010%2B%20%C2%B7%20No%20Root-16A34A?style=flat-square)](#requirements)
@@ -117,7 +117,7 @@ Hackura Precision Launcher is free, open-source, and built for the Acura RDX/TLX
 - **Wireless Updates from Your Phone:** the phone app updates itself from GitHub, and **Send Vehicle Update (.apk over Wi-Fi)** lets you push signed vehicle updates straight to your Acura and install from **Cockpit Menu → System → Updates** (parked-only, native Android confirmation).
 
 <details open>
-<summary><strong>Screenshots: Cockpit Menu, Precision Settings, Sport Cockpit &amp; Phone App (v5.6.6 / mirror35)</strong></summary>
+<summary><strong>Screenshots: Cockpit Menu, Precision Settings, Sport Cockpit &amp; Phone App (v5.6.7 / mirror35)</strong></summary>
 
 <br>
 
@@ -132,7 +132,7 @@ Hackura Precision Launcher is free, open-source, and built for the Acura RDX/TLX
 **Native Sport Cockpit View (G-Meter, Speed &amp; 120×120 Sport MID)**
 ![Native Sport Cockpit View](docs/media/sport-cockpit.png)
 
-**Hackura Launcher Android App (`v5.6.6` — 1-Tap GitHub Vehicle Wi-Fi OTA)**
+**Hackura Launcher Android App (`v5.6.7` — 1-Tap GitHub Vehicle Wi-Fi OTA)**
 ![Hackura Launcher Android app](docs/media/phone-app-preview.png)
 
 </details>

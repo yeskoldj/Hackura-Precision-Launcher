@@ -16,8 +16,8 @@ public class CheckNews {
     static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
     public static void main(String[] a) {
         String now = a[0];
-        String update = WhatsNew.since("5.6.5", now, 35);
-        has(update, "Version " + now); not(update, "Version 5.6.5  "); not(update, "needs vehicle");
+        String update = WhatsNew.since("5.6.6", now, 35);
+        has(update, "Version " + now); not(update, "Version 5.6.6  "); not(update, "needs vehicle");
         has(WhatsNew.since("5.6.5", now, 33), "(needs vehicle mirror35)");
         has(WhatsNew.since("5.6.4", now, 32), "(needs vehicle mirror33)");
         has(WhatsNew.since("5.6.3", now, 31), "(needs vehicle mirror32)");
@@ -30,7 +30,7 @@ public class CheckNews {
         has(WhatsNew.since("5.2", now, 22), "(needs vehicle mirror25)");
         expect(WhatsNew.since(now, now, 35).isEmpty());
         String first = WhatsNew.everything(now, 0);
-        for (String v : new String[] {now, "5.6.5", "5.6.4", "5.6.3", "5.6.2", "5.6.1", "5.6", "5.5", "5.4", "5.3", "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
+        for (String v : new String[] {now, "5.6.6", "5.6.5", "5.6.4", "5.6.3", "5.6.2", "5.6.1", "5.6", "5.5", "5.4", "5.3", "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
         has(first, "Audio sync"); has(first, "phone app only"); has(first, "phone app and vehicle mirror35"); has(first, "phone app and vehicle mirror33"); has(first, "phone app and vehicle mirror32"); has(first, "phone app and vehicle mirror31"); has(first, "phone app and vehicle mirror30"); has(first, "phone app and vehicle mirror29"); has(first, "phone app and vehicle mirror28"); has(first, "phone app and vehicle mirror27"); has(first, "phone app and vehicle mirror26"); has(first, "phone app and vehicle mirror25"); has(first, "phone app and vehicle mirror22");
         has(first, "Split screen"); has(first, "Trackpad pointer mode"); has(first, "Cluster & HUD Now Playing"); has(first, "Adjustable Launcher Text size"); has(first, "OEM Speedometer MID Gauges"); has(first, "Phone Wi-Fi Vehicle Updates"); has(first, "1-Tap GitHub Vehicle OTA");
         has(WhatsNew.features(33), "(needs vehicle mirror35)");

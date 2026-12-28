@@ -10,6 +10,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.7", "",
+            "|Windows 1-Click Installer (`install-hackura-launcher.cmd`): double-click guided install with automatic process-scoped ExecutionPolicy, PS 5.1/7+ ADB daemon stderr safety, automatic phone connection recovery (Retry / Skip / Cancel without reinstalling the car), and diagnostic logs.",
+            "|Confirmed Acura RDX Canada firmware (`incremental 168`) compatibility profile on the single official OTA channel, plus updated Acura factory OTA prevention & connectivity documentation. Vehicle stays on mirror35."},
         {"5.6.6", "35",
             "35|Universal Zero-OEM Vehicle APK & 1-Tap GitHub Phone-to-Car OTA: download official vehicle updates straight from GitHub inside Hackura Launcher and stream them to your Acura over Wi-Fi \u2014 zero PC needed ever again after one-time setup.",
             "35|10-Second Initial Laptop Install: new installs use the prebuilt Zero-OEM universal APK directly (no JDK 17 or Android SDK download required), with a guided optional migration for existing per-owner builds."},

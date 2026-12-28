@@ -17,7 +17,7 @@
       "packages": [ "com.honda.settings", "com.honda.androidauto.projection.sink" ]
     },
     {
-      "name": "EXPERIMENTAL (pending parked runtime validation): Acura gen1CBD_HS head unit (incremental 168 - 2021 RDX Canada)",
+      "name": "Acura gen1CBD_HS head unit (incremental 168 - confirmed on 2021 RDX Canada)",
       "require": {
         "ro.product.brand": "Acura",
         "ro.product.manufacturer": "DENSO",
