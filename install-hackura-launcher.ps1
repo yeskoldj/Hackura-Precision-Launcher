@@ -7,7 +7,9 @@
 param(
     [Parameter(Position = 0)]
     [string]$Command = '',
-    [switch]$AllowUntested
+    [switch]$AllowUntested,
+    [string]$AdbPath = '',
+    [switch]$EngineOnly
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,12 +20,229 @@ $VehicleInstaller = Join-Path $RdxKit 'installer\Hackura-Installer.ps1'
 $PhoneDir = Join-Path $RootDir 'phone-app'
 $PhoneApk = Join-Path $PhoneDir 'HackuraLauncher.apk'
 $PhonePkg = 'com.ysk.hackuracast'
+$LogDir = Join-Path $RdxKit 'installer\logs'
+$script:SessionLogFile = $null
+$script:IsUnixHost = ($env:OS -ne 'Windows_NT') -and ($PSVersionTable.PSEdition -eq 'Core') -and ($IsLinux -or $IsMacOS)
 
+# ---------------------------------------------------------------- logging & clean UX helpers
+function Get-InstallLogPath {
+    if ($script:SessionLogFile) { return $script:SessionLogFile }
+    try {
+        if (-not (Test-Path -LiteralPath $LogDir)) {
+            New-Item -ItemType Directory -Path $LogDir -Force | Out-Null
+        }
+        $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+        $script:SessionLogFile = Join-Path $LogDir ("install-$stamp.log")
+    } catch {
+        $script:SessionLogFile = ''
+    }
+    return $script:SessionLogFile
+}
+
+function Write-InstallLog {
+    param([string]$Line)
+    $path = Get-InstallLogPath
+    if (-not $path) { return }
+    try {
+        $ts = Get-Date -Format 'yyyy-MM-dd HH:mm:ss'
+        Add-Content -LiteralPath $path -Value ("[$ts] $Line") -Encoding UTF8 -ErrorAction SilentlyContinue
+    } catch { }
+}
+
+function Write-Status {
+    param(
+        [Parameter(Mandatory = $true)]
+        [ValidateSet('OK', 'STEP', 'WAITING', 'WARN', 'ERROR', 'INFO')]
+        [string]$Tag,
+        [Parameter(Mandatory = $true)]
+        [string]$Message
+    )
+    $color = switch ($Tag) {
+        'OK'      { 'Green' }
+        'STEP'    { 'Cyan' }
+        'WAITING' { 'Yellow' }
+        'WARN'    { 'Yellow' }
+        'ERROR'   { 'Red' }
+        default   { 'Gray' }
+    }
+    $formatted = "[$Tag] $Message"
+    Write-InstallLog $formatted
+    Write-Host $formatted -ForegroundColor $color
+}
+
+function Format-MaskedSerial {
+    param([string]$Serial)
+    if (-not $Serial) { return 'unknown' }
+    if ($Serial.Length -le 4) { return "...$Serial" }
+    return '...' + $Serial.Substring($Serial.Length - 4)
+}
+
+# ---------------------------------------------------------------- robust native process runner (PS 5.1 + PS 7+)
+function ConvertTo-WinArg {
+    param([AllowEmptyString()][string]$Value)
+    if ($null -eq $Value -or $Value -eq '') { return '""' }
+    if ($Value -notmatch '[\s"&|<>()^;,=]') { return $Value }
+    $sb = New-Object System.Text.StringBuilder
+    [void]$sb.Append('"')
+    $bs = 0
+    foreach ($ch in $Value.ToCharArray()) {
+        if ($ch -eq [char]'\') { $bs++; continue }
+        if ($ch -eq [char]'"') {
+            [void]$sb.Append(('\' * ($bs * 2 + 1)) + '"')
+            $bs = 0
+            continue
+        }
+        if ($bs -gt 0) {
+            [void]$sb.Append('\' * $bs)
+            $bs = 0
+        }
+        [void]$sb.Append($ch)
+    }
+    if ($bs -gt 0) { [void]$sb.Append('\' * ($bs * 2)) }
+    [void]$sb.Append('"')
+    return $sb.ToString()
+}
+
+function Invoke-NativeCommand {
+    param(
+        [Parameter(Mandatory = $true)][string]$FilePath,
+        [string[]]$Arguments = @(),
+        [int]$TimeoutSec = 120,
+        [string]$WorkingDirectory = ''
+    )
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $FilePath
+    if ($WorkingDirectory) { $psi.WorkingDirectory = $WorkingDirectory }
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $true
+    $psi.RedirectStandardOutput = $true
+    $psi.RedirectStandardError = $true
+
+    if ($script:IsUnixHost) {
+        foreach ($a in @($Arguments)) { [void]$psi.ArgumentList.Add([string]$a) }
+    } else {
+        $escaped = @()
+        foreach ($a in @($Arguments)) { $escaped += (ConvertTo-WinArg ([string]$a)) }
+        $psi.Arguments = ($escaped -join ' ')
+    }
+
+    $argSummary = (@($Arguments) | ForEach-Object { [string]$_ }) -join ' '
+    Write-InstallLog ("EXEC: $FilePath $argSummary")
+
+    $proc = $null
+    try {
+        $proc = [System.Diagnostics.Process]::Start($psi)
+    } catch {
+        $errMsg = $_.Exception.Message
+        Write-InstallLog ("EXEC_START_ERROR: $errMsg")
+        return [pscustomobject]@{
+            ExitCode   = -1
+            StdOut     = ''
+            StdErr     = $errMsg
+            Combined   = $errMsg
+            TimedOut   = $false
+            StartError = $errMsg
+        }
+    }
+
+    try {
+        $outTask = $proc.StandardOutput.ReadToEndAsync()
+        $errTask = $proc.StandardError.ReadToEndAsync()
+        $finished = $proc.WaitForExit($TimeoutSec * 1000)
+        if (-not $finished) {
+            try { $proc.Kill() } catch { }
+            Write-InstallLog ("EXEC_TIMEOUT after ${TimeoutSec}s: $FilePath")
+            return [pscustomobject]@{
+                ExitCode   = -2
+                StdOut     = ''
+                StdErr     = "Command timed out after $TimeoutSec seconds."
+                Combined   = "Command timed out after $TimeoutSec seconds."
+                TimedOut   = $true
+                StartError = ''
+            }
+        }
+        $proc.WaitForExit()
+        $stdout = if ($outTask.Result) { $outTask.Result } else { '' }
+        $stderr = if ($errTask.Result) { $errTask.Result } else { '' }
+        $combined = (($stdout.TrimEnd(), $stderr.TrimEnd()) | Where-Object { $_ -ne '' }) -join "`n"
+        Write-InstallLog ("EXEC_RC=$($proc.ExitCode) stdout_len=$($stdout.Length) stderr_len=$($stderr.Length)")
+        if ($stderr.Trim()) {
+            Write-InstallLog ("  STDERR: " + (($stderr.Trim() -split "`r?`n") -join ' | '))
+        }
+        if ($proc.ExitCode -ne 0 -and $stdout.Trim()) {
+            Write-InstallLog ("  STDOUT: " + (($stdout.Trim() -split "`r?`n") -join ' | '))
+        }
+        return [pscustomobject]@{
+            ExitCode   = $proc.ExitCode
+            StdOut     = $stdout
+            StdErr     = $stderr
+            Combined   = $combined
+            TimedOut   = $false
+            StartError = ''
+        }
+    } finally {
+        if ($proc) { try { $proc.Dispose() } catch { } }
+    }
+}
+
+function Invoke-AdbTool {
+    param(
+        [Parameter(Mandatory = $true)][string]$Adb,
+        [Parameter(Mandatory = $true)][string[]]$Arguments,
+        [int]$TimeoutSec = 30
+    )
+    return Invoke-NativeCommand -FilePath $Adb -Arguments $Arguments -TimeoutSec $TimeoutSec
+}
+
+function Test-AdbDaemonIssue {
+    param($Result)
+    if ($null -eq $Result) { return $true }
+    if ($Result.TimedOut -or $Result.StartError) { return $true }
+    if ($Result.Combined -match '(?i)cannot connect to daemon|failed to start daemon|protocol fault|adb server version|could not read ok from ADB Server|daemon still not running') {
+        return $true
+    }
+    return $false
+}
+
+function Ensure-AdbServer {
+    param(
+        [Parameter(Mandatory = $true)][string]$Adb,
+        [switch]$ForceRestart
+    )
+    if ($ForceRestart) {
+        Write-InstallLog 'ADB force-restart requested (kill-server -> start-server).'
+        $null = Invoke-AdbTool -Adb $Adb -Arguments @('kill-server') -TimeoutSec 15
+        Start-Sleep -Milliseconds 600
+    }
+
+    $r = Invoke-AdbTool -Adb $Adb -Arguments @('start-server') -TimeoutSec 25
+    if ($r.ExitCode -eq 0 -and -not (Test-AdbDaemonIssue $r)) {
+        return [pscustomobject]@{ Ok = $true; Detail = '' }
+    }
+
+    # Recover automatically once via kill-server -> start-server.
+    Write-InstallLog ("ADB start-server failed or reported daemon issue (rc=$($r.ExitCode)); attempting automatic restart.")
+    $null = Invoke-AdbTool -Adb $Adb -Arguments @('kill-server') -TimeoutSec 15
+    Start-Sleep -Milliseconds 800
+    $r2 = Invoke-AdbTool -Adb $Adb -Arguments @('start-server') -TimeoutSec 25
+    if ($r2.ExitCode -eq 0 -and -not (Test-AdbDaemonIssue $r2)) {
+        return [pscustomobject]@{ Ok = $true; Detail = 'recovered' }
+    }
+    $detail = if ($r2.Combined) { $r2.Combined.Trim() } else { "exit code $($r2.ExitCode)" }
+    return [pscustomobject]@{ Ok = $false; Detail = $detail }
+}
+
+# ---------------------------------------------------------------- tool discovery
 function Find-Adb {
+    if ($AdbPath) {
+        if (Test-Path -LiteralPath $AdbPath) { return $AdbPath }
+        return $AdbPath
+    }
+    $exeName = if ($script:IsUnixHost) { 'adb' } else { 'adb.exe' }
     $candidates = @(
-        (Join-Path $RdxKit 'installer\adb\adb.exe'),
-        (Join-Path $RdxKit 'prereqs\android-sdk\platform-tools\adb.exe'),
-        (Join-Path $env:USERPROFILE 'HackuraKit-T400\prereqs\android-sdk\platform-tools\adb.exe')
+        (Join-Path $RdxKit "installer\adb\$exeName"),
+        (Join-Path $RdxKit "prereqs\android-sdk\platform-tools\$exeName"),
+        (Join-Path $env:USERPROFILE "HackuraKit-T400\prereqs\android-sdk\platform-tools\$exeName")
     )
     foreach ($c in $candidates) {
         if ($c -and (Test-Path -LiteralPath $c)) { return $c }
@@ -34,6 +253,7 @@ function Find-Adb {
 }
 
 function Find-Jdk17 {
+    $javacName = if ($script:IsUnixHost) { 'javac' } else { 'javac.exe' }
     $candidates = @(
         (Join-Path $RdxKit 'prereqs\jdk17'),
         $env:JAVA_HOME,
@@ -41,16 +261,17 @@ function Find-Jdk17 {
     )
     foreach ($c in $candidates) {
         if (-not $c) { continue }
-        $javac = Join-Path $c 'bin\javac.exe'
+        $javac = Join-Path $c "bin\$javacName"
         if (Test-Path -LiteralPath $javac) {
-            $ver = (& $javac -version 2>&1) -join ' '
-            if ($ver -match 'javac\s+17(\.|\s|$)') { return $c }
+            $r = Invoke-NativeCommand -FilePath $javac -Arguments @('-version') -TimeoutSec 15
+            if ($r.Combined -match 'javac\s+17(\.|\s|$)') { return $c }
         }
     }
     return ''
 }
 
 function Find-AndroidSdk {
+    $aaptName = if ($script:IsUnixHost) { 'aapt' } else { 'aapt.exe' }
     $candidates = @(
         (Join-Path $RdxKit 'prereqs\android-sdk'),
         $env:ANDROID_HOME,
@@ -60,27 +281,34 @@ function Find-AndroidSdk {
     )
     foreach ($c in $candidates) {
         if (-not $c) { continue }
-        $aapt = Join-Path $c 'build-tools\32.0.0\aapt.exe'
+        $aapt = Join-Path $c "build-tools\32.0.0\$aaptName"
         $jar = Join-Path $c 'platforms\android-33\android.jar'
         if ((Test-Path -LiteralPath $aapt) -and (Test-Path -LiteralPath $jar)) { return $c }
     }
     return ''
 }
 
+# ---------------------------------------------------------------- vehicle stage helpers
 function Invoke-VehicleAction {
     param(
         [Parameter(Mandatory = $true)][string]$Action,
         [switch]$PassAllowUntested
     )
     if (-not (Test-Path -LiteralPath $VehicleInstaller)) {
-        throw "Vehicle installer script not found: $VehicleInstaller"
+        Write-Status -Tag 'ERROR' -Message "Vehicle installer script not found: $VehicleInstaller"
+        return 1
     }
     $adb = Find-Adb
     $invokeArgs = @{ Action = $Action }
     if ($adb) { $invokeArgs['AdbPath'] = $adb }
     if ($PassAllowUntested -and $AllowUntested) { $invokeArgs['AllowUntested'] = $true }
-    & $VehicleInstaller @invokeArgs
-    return $LASTEXITCODE
+    try {
+        & $VehicleInstaller @invokeArgs
+        return $(if ($null -eq $LASTEXITCODE) { 0 } else { [int]$LASTEXITCODE })
+    } catch {
+        Write-Status -Tag 'ERROR' -Message ("Vehicle action '$Action' failed: " + $_.Exception.Message)
+        return 1
+    }
 }
 
 function Invoke-VehicleStepCaptured {
@@ -90,91 +318,153 @@ function Invoke-VehicleStepCaptured {
     )
     $adb = Find-Adb
     $psExe = (Get-Process -Id $PID).Path
-    $argList = @('-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $VehicleInstaller, '-Action', $Action)
+    $argList = @('-NoLogo', '-NoProfile')
+    if (-not $script:IsUnixHost) {
+        $argList += @('-ExecutionPolicy', 'Bypass')
+    }
+    $argList += @('-File', $VehicleInstaller, '-Action', $Action)
     if ($adb) { $argList += @('-AdbPath', $adb) }
     if ($PassAllowUntested -and $AllowUntested) { $argList += '-AllowUntested' }
 
-    $lines = New-Object System.Collections.ArrayList
-    & $psExe @argList 2>&1 | ForEach-Object {
-        $s = $_.ToString()
-        [void]$lines.Add($s)
-        Write-Host $s
+    $r = Invoke-NativeCommand -FilePath $psExe -Arguments $argList -TimeoutSec 600
+    if ($r.StdOut) {
+        foreach ($line in ($r.StdOut -split "`r?`n")) {
+            if ($line -ne '') { Write-Host $line }
+        }
     }
-    return @{
-        ExitCode = $LASTEXITCODE
-        Output   = ($lines -join "`n")
+    if ($r.ExitCode -ne 0 -and $r.StdErr.Trim()) {
+        $cleanErr = ($r.StdErr.Trim() -split "`r?`n" | Select-Object -First 3) -join ' '
+        Write-InstallLog ("Vehicle step '$Action' stderr: " + $r.StdErr.Trim())
+        if ($r.StdOut -notmatch [regex]::Escape($cleanErr.Substring(0, [Math]::Min(24, $cleanErr.Length)))) {
+            Write-Status -Tag 'WARN' -Message $cleanErr
+        }
+    }
+    return [pscustomobject]@{
+        ExitCode = $r.ExitCode
+        Output   = $r.Combined
+        StdOut   = $r.StdOut
+        StdErr   = $r.StdErr
+    }
+}
+
+function Prompt-RecoveryChoice {
+    param(
+        [switch]$AllowSkip,
+        [string]$SkipLabel = 'Skip phone installation'
+    )
+    while ($true) {
+        Write-Host ''
+        Write-Host '  [R] Retry'
+        if ($AllowSkip) { Write-Host "  [S] $SkipLabel" }
+        Write-Host '  [C] Cancel'
+        Write-Host ''
+        $promptText = if ($AllowSkip) { 'Choose an option [R/S/C]' } else { 'Choose an option [R/C]' }
+        $raw = Read-Host $promptText
+        if ($null -eq $raw) { return 'cancel' }
+        $ans = $raw.Trim().ToUpperInvariant()
+        if ($ans -eq '' -or $ans -eq 'R' -or $ans -eq 'RETRY') { return 'retry' }
+        if ($AllowSkip -and ($ans -eq 'S' -or $ans -eq 'SKIP')) { return 'skip' }
+        if ($ans -eq 'C' -or $ans -eq 'CANCEL' -or $ans -eq 'Q' -or $ans -eq 'QUIT') { return 'cancel' }
+        Write-Status -Tag 'WARN' -Message "Unrecognized option '$raw'. Please enter R$(if ($AllowSkip) { ', S,' } else { '' }) or C."
     }
 }
 
 function Install-Vehicle {
+    Write-Host ''
     Write-Host '=== [Acura RDX / TLX] Installing Hackura Precision Launcher 0.9-T400-mirror35 ==='
-    Write-Host 'Guarded flow: 1. Check -> 2. Compat -> 3. Build -> 4. Install'
+    Write-Host 'Guarded flow: 1. Check -> 2. Compat -> 3. Stage/Build -> 4. Install'
     Write-Host ''
 
-    Write-Host '>>> [Step 1/4] Checking vehicle connection (RDX / TLX)...'
-    $r1 = Invoke-VehicleStepCaptured -Action 'Check'
-    if ($r1.ExitCode -ne 0 -or ($r1.Output -notmatch 'Car connected:')) {
-        Write-Host 'AUTO STOPPED at Step 1/4 (Check car): vehicle not connected or not authorized over ADB.' -ForegroundColor Red
+    $adb = Find-Adb
+    if (-not $adb) {
+        Write-Status -Tag 'ERROR' -Message 'adb was not found in rdx-kit\installer\adb\ or PATH.'
+        return $false
+    }
+    $srv = Ensure-AdbServer -Adb $adb
+    if (-not $srv.Ok) {
+        Write-Status -Tag 'ERROR' -Message ("Could not start ADB daemon: " + $srv.Detail)
+        Write-Status -Tag 'INFO' -Message 'Close any other Android tools (Android Studio, scrcpy) and retry.'
         return $false
     }
 
+    while ($true) {
+        Write-Status -Tag 'STEP' -Message '[Step 1/4] Checking vehicle connection (RDX / TLX)...'
+        $r1 = Invoke-VehicleStepCaptured -Action 'Check'
+        if ($r1.ExitCode -eq 0 -and ($r1.Output -match 'Car connected:')) {
+            break
+        }
+        Write-Status -Tag 'WAITING' -Message 'Acura head unit not detected or not authorized over ADB.'
+        Write-Host '  1. Make sure the car is parked with ignition ON and your phone is unplugged.'
+        Write-Host '  2. Use a USB data cable (not charge-only) in the center-console Android Auto/CarPlay port.'
+        Write-Host '  3. Confirm car USB Mode is set to ADB and tap "Allow" on the RSA prompt on the car screen.'
+        $pick = Prompt-RecoveryChoice
+        if ($pick -eq 'cancel') {
+            Write-Status -Tag 'INFO' -Message 'Vehicle installation cancelled by user.'
+            return $false
+        }
+        $null = Ensure-AdbServer -Adb $adb -ForceRestart
+    }
+
     Write-Host ''
-    Write-Host '>>> [Step 2/4] Verifying head unit compatibility (RDX / TLX)...'
+    Write-Status -Tag 'STEP' -Message '[Step 2/4] Verifying head unit compatibility (RDX / TLX)...'
     $r2 = Invoke-VehicleStepCaptured -Action 'Compat'
     if (-not $AllowUntested) {
         if ($r2.ExitCode -ne 0 -or ($r2.Output -notmatch 'This head unit matches a tested head unit')) {
-            Write-Host 'AUTO STOPPED at Step 2/4 (Compatibility): head unit did NOT match a tested RDX/TLX profile.' -ForegroundColor Red
-            Write-Host 'Check the report inside rdx-kit\installer\reports\ before proceeding.' -ForegroundColor Yellow
+            Write-Status -Tag 'ERROR' -Message 'Head unit did NOT match a tested RDX/TLX profile. Installation blocked for safety.'
+            Write-Status -Tag 'INFO' -Message 'Check the saved report inside rdx-kit\installer\reports\ before proceeding.'
             return $false
         }
     }
 
     Write-Host ''
-    Write-Host '>>> [Step 3/4] Preparing Hackura 0.9-T400-mirror35 (Universal Zero-OEM fast path)...'
+    Write-Status -Tag 'STEP' -Message '[Step 3/4] Preparing Hackura 0.9-T400-mirror35 (Universal Zero-OEM fast path)...'
     $r3u = Invoke-VehicleStepCaptured -Action 'StageUniversal'
     if ($r3u.ExitCode -ne 0) {
-        Write-Host 'AUTO STOPPED at Step 3/4 (Universal staging failed).' -ForegroundColor Red
+        Write-Status -Tag 'ERROR' -Message 'Universal Zero-OEM staging failed. See the installer log for details.'
         return $false
     }
     if ($r3u.Output -notmatch 'UNIVERSAL_STAGED_READY') {
-        Write-Host '>>> [Step 3/4] Building legacy per-owner Hackura 0.9-T400-mirror35 from your vehicle...'
+        Write-Status -Tag 'STEP' -Message '[Step 3/4] Building legacy per-owner Hackura 0.9-T400-mirror35 from your vehicle...'
         $r3 = Invoke-VehicleStepCaptured -Action 'Build'
         if ($r3.ExitCode -ne 0) {
-            Write-Host 'AUTO STOPPED at Step 3/4 (Build failed).' -ForegroundColor Red
+            Write-Status -Tag 'ERROR' -Message 'Vehicle APK build failed. See the installer log for details.'
             return $false
         }
     }
 
     Write-Host ''
-    Write-Host '>>> [Step 4/4] Installing Hackura 0.9-T400-mirror35 onto Acura head unit...'
+    Write-Status -Tag 'STEP' -Message '[Step 4/4] Installing Hackura 0.9-T400-mirror35 onto Acura head unit...'
     $r4 = Invoke-VehicleStepCaptured -Action 'Install' -PassAllowUntested
     if ($r4.ExitCode -ne 0) {
-        Write-Host 'AUTO STOPPED at Step 4/4 (Install failed).' -ForegroundColor Red
+        Write-Status -Tag 'ERROR' -Message 'Vehicle installation did not complete. Nothing on your phone was touched.'
+        $lp = Get-InstallLogPath
+        if ($lp) { Write-Status -Tag 'INFO' -Message "Diagnostic log: $lp" }
         return $false
     }
 
     Write-Host ''
-    Write-Host '**  Vehicle install complete (Hackura 0.9-T400-mirror35 for Acura RDX / TLX).' -ForegroundColor Green
+    Write-Status -Tag 'OK' -Message 'Vehicle installation completed (Hackura 0.9-T400-mirror35).'
     return $true
 }
 
+# ---------------------------------------------------------------- phone build (source -> APK)
 function Build-PhoneApk {
     $jdk = Find-Jdk17
     $sdk = Find-AndroidSdk
     if (-not $jdk -or -not $sdk) {
-        Write-Host 'ERROR: JDK 17 and Android SDK (android-33 + build-tools 32.0.0) are required to rebuild phone-app.' -ForegroundColor Red
-        Write-Host '       Tip: run ".\install-hackura-launcher.ps1 vehicle" first (it auto-downloads prereqs into rdx-kit\prereqs\),' -ForegroundColor Yellow
-        Write-Host '       or use the prebuilt signed phone-app\HackuraLauncher.apk directly with ".\install-hackura-launcher.ps1 phone".' -ForegroundColor Yellow
+        Write-Status -Tag 'ERROR' -Message 'JDK 17 and Android SDK (android-33 + build-tools 32.0.0) are required to rebuild phone-app.'
+        Write-Status -Tag 'INFO' -Message 'Tip: use the prebuilt signed phone-app\HackuraLauncher.apk directly via "install-hackura-launcher.cmd phone".'
         return $false
     }
 
-    $javac = Join-Path $jdk 'bin\javac.exe'
-    $jar = Join-Path $jdk 'bin\jar.exe'
-    $java = Join-Path $jdk 'bin\java.exe'
-    $keytool = Join-Path $jdk 'bin\keytool.exe'
+    $exe = if ($script:IsUnixHost) { '' } else { '.exe' }
+    $javac = Join-Path $jdk "bin\javac$exe"
+    $jar = Join-Path $jdk "bin\jar$exe"
+    $java = Join-Path $jdk "bin\java$exe"
+    $keytool = Join-Path $jdk "bin\keytool$exe"
     $bt = Join-Path $sdk 'build-tools\32.0.0'
-    $aapt = Join-Path $bt 'aapt.exe'
-    $zipalign = Join-Path $bt 'zipalign.exe'
+    $aapt = Join-Path $bt "aapt$exe"
+    $zipalign = Join-Path $bt "zipalign$exe"
     $d8Jar = Join-Path $bt 'lib\d8.jar'
     $apksignerJar = Join-Path $bt 'lib\apksigner.jar'
     $androidJar = Join-Path $sdk 'platforms\android-33\android.jar'
@@ -186,24 +476,24 @@ function Build-PhoneApk {
     New-Item -ItemType Directory -Path $classesDir -Force | Out-Null
     New-Item -ItemType Directory -Path $dexDir -Force | Out-Null
 
-    $javaFiles = Get-ChildItem -LiteralPath (Join-Path $PhoneDir 'src\com\ysk\hackuracast') -Filter '*.java' | ForEach-Object { $_.FullName }
+    $javaFiles = @(Get-ChildItem -LiteralPath (Join-Path $PhoneDir 'src\com\ysk\hackuracast') -Filter '*.java' | ForEach-Object { $_.FullName })
 
-    Write-Host '=== 1/5 Compiling Hackura Launcher Java sources (JDK 17 -> Android API 29-33) ==='
-    & $javac -encoding UTF-8 --release 8 -nowarn '-Xlint:-options' -classpath $androidJar -d $classesDir @javaFiles
-    if ($LASTEXITCODE -ne 0) { return $false }
+    Write-Status -Tag 'STEP' -Message '1/5 Compiling Hackura Launcher Java sources (JDK 17 -> Android API 29-33)...'
+    $r = Invoke-NativeCommand -FilePath $javac -Arguments (@('-encoding', 'UTF-8', '--release', '8', '-nowarn', '-Xlint:-options', '-classpath', $androidJar, '-d', $classesDir) + $javaFiles)
+    if ($r.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("javac failed: " + $r.Combined); return $false }
 
-    Write-Host '=== 2/5 DEXing with D8 ==='
+    Write-Status -Tag 'STEP' -Message '2/5 DEXing with D8...'
     $classesJar = Join-Path $buildDir 'classes.jar'
-    & $jar cf $classesJar -C $classesDir .
-    if ($LASTEXITCODE -ne 0) { return $false }
-    & $java -cp $d8Jar com.android.tools.r8.D8 --min-api 29 --lib $androidJar --output $dexDir $classesJar
-    if ($LASTEXITCODE -ne 0) { return $false }
+    $r = Invoke-NativeCommand -FilePath $jar -Arguments @('cf', $classesJar, '-C', $classesDir, '.')
+    if ($r.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("jar failed: " + $r.Combined); return $false }
+    $r = Invoke-NativeCommand -FilePath $java -Arguments @('-cp', $d8Jar, 'com.android.tools.r8.D8', '--min-api', '29', '--lib', $androidJar, '--output', $dexDir, $classesJar)
+    if ($r.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("D8 failed: " + $r.Combined); return $false }
 
-    Write-Host '=== 3/5 Packaging APK with aapt ==='
+    Write-Status -Tag 'STEP' -Message '3/5 Packaging APK with aapt...'
     $baseApk = Join-Path $buildDir 'base.apk'
     $unsignedApk = Join-Path $buildDir 'unsigned.apk'
-    & $aapt package -f -M (Join-Path $PhoneDir 'AndroidManifest.xml') -S (Join-Path $PhoneDir 'res') -A (Join-Path $PhoneDir 'assets') -I $androidJar -F $baseApk
-    if ($LASTEXITCODE -ne 0) { return $false }
+    $r = Invoke-NativeCommand -FilePath $aapt -Arguments @('package', '-f', '-M', (Join-Path $PhoneDir 'AndroidManifest.xml'), '-S', (Join-Path $PhoneDir 'res'), '-A', (Join-Path $PhoneDir 'assets'), '-I', $androidJar, '-F', $baseApk)
+    if ($r.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("aapt failed: " + $r.Combined); return $false }
     Copy-Item -LiteralPath $baseApk -Destination $unsignedApk -Force
 
     Add-Type -AssemblyName System.IO.Compression.FileSystem
@@ -214,10 +504,10 @@ function Build-PhoneApk {
         $zip.Dispose()
     }
 
-    Write-Host '=== 4/5 Aligning & signing HackuraLauncher.apk ==='
+    Write-Status -Tag 'STEP' -Message '4/5 Aligning & signing HackuraLauncher.apk...'
     $alignedApk = Join-Path $buildDir 'aligned.apk'
-    & $zipalign -f 4 $unsignedApk $alignedApk
-    if ($LASTEXITCODE -ne 0) { return $false }
+    $r = Invoke-NativeCommand -FilePath $zipalign -Arguments @('-f', '4', $unsignedApk, $alignedApk)
+    if ($r.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("zipalign failed: " + $r.Combined); return $false }
 
     $ks = Join-Path $PhoneDir 'hackuracast-signing.p12'
     $passFile = Join-Path $PhoneDir 'hackuracast-signing.pass'
@@ -229,123 +519,310 @@ function Build-PhoneApk {
             Set-Content -LiteralPath $passFile -Value $genPass -NoNewline -Encoding ASCII
         }
         $ksPass = (Get-Content -LiteralPath $passFile -Raw).Trim()
-        & $keytool -genkeypair -alias hackuracast -keyalg RSA -keysize 2048 -validity 3650 -storetype PKCS12 `
-            -keystore $ks -storepass $ksPass -keypass $ksPass -dname 'CN=Hackura Cast, OU=Local, O=YSK'
-        if ($LASTEXITCODE -ne 0) { return $false }
+        $r = Invoke-NativeCommand -FilePath $keytool -Arguments @(
+            '-genkeypair', '-alias', 'hackuracast', '-keyalg', 'RSA', '-keysize', '2048',
+            '-validity', '3650', '-storetype', 'PKCS12', '-keystore', $ks,
+            '-storepass', $ksPass, '-keypass', $ksPass, '-dname', 'CN=Hackura Cast, OU=Local, O=YSK'
+        )
+        if ($r.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("keytool failed: " + $r.Combined); return $false }
     }
     $ksPass = (Get-Content -LiteralPath $passFile -Raw).Trim()
-    & $java -jar $apksignerJar sign --ks $ks --ks-key-alias hackuracast --ks-pass ("pass:" + $ksPass) `
-        --min-sdk-version 29 --v1-signing-enabled true --v2-signing-enabled true --v3-signing-enabled true `
-        --out $PhoneApk $alignedApk
-    if ($LASTEXITCODE -ne 0) { return $false }
+    $r = Invoke-NativeCommand -FilePath $java -Arguments @(
+        '-jar', $apksignerJar, 'sign', '--ks', $ks, '--ks-key-alias', 'hackuracast',
+        '--ks-pass', ("pass:" + $ksPass), '--min-sdk-version', '29',
+        '--v1-signing-enabled', 'true', '--v2-signing-enabled', 'true', '--v3-signing-enabled', 'true',
+        '--out', $PhoneApk, $alignedApk
+    )
+    if ($r.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("apksigner sign failed: " + $r.Combined); return $false }
 
-    Write-Host '=== 5/5 Verifying APK signature & alignment ==='
-    & $java -jar $apksignerJar verify --verbose --print-certs $PhoneApk | Select-Object -First 8
-    & $zipalign -c 4 $PhoneApk
-    if ($LASTEXITCODE -ne 0) { return $false }
-    Write-Host "**  Built and verified $PhoneApk" -ForegroundColor Green
+    Write-Status -Tag 'STEP' -Message '5/5 Verifying APK signature & alignment...'
+    $rv = Invoke-NativeCommand -FilePath $java -Arguments @('-jar', $apksignerJar, 'verify', '--verbose', '--print-certs', $PhoneApk)
+    if ($rv.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("apksigner verify failed: " + $rv.Combined); return $false }
+    $rz = Invoke-NativeCommand -FilePath $zipalign -Arguments @('-c', '4', $PhoneApk)
+    if ($rz.ExitCode -ne 0) { Write-Status -Tag 'ERROR' -Message ("zipalign check failed: " + $rz.Combined); return $false }
+    Write-Status -Tag 'OK' -Message "Built and verified $PhoneApk"
     return $true
 }
 
-function Find-PhoneSerial {
+# ---------------------------------------------------------------- phone discovery & automatic recovery
+function Get-AdbDeviceSnapshot {
     param([Parameter(Mandatory = $true)][string]$Adb)
-    $raw = & $Adb devices 2>$null
+
+    $r = Invoke-AdbTool -Adb $Adb -Arguments @('devices') -TimeoutSec 20
+    if ($r.ExitCode -ne 0 -or (Test-AdbDaemonIssue $r)) {
+        Write-InstallLog 'ADB devices encountered a daemon error; attempting automatic daemon restart.'
+        $srv = Ensure-AdbServer -Adb $Adb -ForceRestart
+        if (-not $srv.Ok) {
+            return [pscustomobject]@{
+                Phones       = @()
+                Cars         = @()
+                Unauthorized = @()
+                Offline      = @()
+                Other        = @()
+                DaemonError  = $srv.Detail
+            }
+        }
+        $r = Invoke-AdbTool -Adb $Adb -Arguments @('devices') -TimeoutSec 20
+        if ($r.ExitCode -ne 0 -or (Test-AdbDaemonIssue $r)) {
+            $detail = if ($r.Combined) { $r.Combined.Trim() } else { "adb devices exited with code $($r.ExitCode)" }
+            return [pscustomobject]@{
+                Phones       = @()
+                Cars         = @()
+                Unauthorized = @()
+                Offline      = @()
+                Other        = @()
+                DaemonError  = $detail
+            }
+        }
+    }
+
     $phones = New-Object System.Collections.ArrayList
+    $cars = New-Object System.Collections.ArrayList
     $unauth = New-Object System.Collections.ArrayList
-    foreach ($line in $raw) {
-        if (-not $line -or $line.StartsWith('List')) { continue }
-        $parts = $line.Trim() -split '\s+'
+    $offline = New-Object System.Collections.ArrayList
+    $other = New-Object System.Collections.ArrayList
+
+    foreach ($line in ($r.StdOut -split "`r?`n")) {
+        $trimmed = $line.Trim()
+        if (-not $trimmed -or $trimmed.StartsWith('List of devices') -or $trimmed.StartsWith('*')) { continue }
+        $parts = $trimmed -split '\s+'
         if ($parts.Length -lt 2) { continue }
         $serial = $parts[0]
         $state = $parts[1]
-        if ($state -eq 'unauthorized' -or $state -eq 'offline') {
-            [void]$unauth.Add("$serial ($state)")
+
+        if ($state -eq 'unauthorized') { [void]$unauth.Add($serial); continue }
+        if ($state -eq 'offline') { [void]$offline.Add($serial); continue }
+        if ($state -ne 'device') { [void]$other.Add("$serial ($state)"); continue }
+
+        # Skip the Honda/Acura head unit so we never install the phone app onto the car.
+        $hondaRes = Invoke-AdbTool -Adb $Adb -Arguments @('-s', $serial, 'shell', 'pm', 'path', 'com.honda.settings') -TimeoutSec 15
+        if ($hondaRes.ExitCode -eq 0 -and ($hondaRes.StdOut -match '(?m)^package:')) {
+            [void]$cars.Add($serial)
             continue
         }
-        if ($state -ne 'device') { continue }
-        # Skip the Honda/Acura head unit so we never install the phone app onto the car.
-        $hondaCheck = (& $Adb -s $serial shell pm path com.honda.settings 2>$null) -join "`n"
-        if ($hondaCheck -match '^package:') { continue }
-        [void]$phones.Add($serial)
-    }
-
-    if ($phones.Count -eq 0) {
-        if ($unauth.Count -gt 0) {
-            Write-Host ("WARN: Device detected but not authorized: " + ($unauth -join ', ')) -ForegroundColor Yellow
-            Write-Host "      Unlock your phone and tap 'Allow USB debugging' (Always allow)." -ForegroundColor Yellow
+        if ($hondaRes.ExitCode -ne 0 -and ($hondaRes.Combined -match '(?i)offline|not found|closed')) {
+            [void]$offline.Add($serial)
+            continue
         }
-        return ''
-    }
-    if ($phones.Count -eq 1) { return $phones[0] }
+        if ($hondaRes.ExitCode -ne 0 -and ($hondaRes.Combined -match '(?i)unauthorized')) {
+            [void]$unauth.Add($serial)
+            continue
+        }
 
-    Write-Host 'Multiple Android phones detected:'
-    for ($i = 0; $i -lt $phones.Count; $i++) {
-        $model = ((& $Adb -s $phones[$i] shell getprop ro.product.model 2>$null) -join '').Trim()
-        Write-Host ("  {0}) {1} ({2})" -f ($i + 1), $phones[$i], $(if ($model) { $model } else { 'Android' }))
+        $modelRes = Invoke-AdbTool -Adb $Adb -Arguments @('-s', $serial, 'shell', 'getprop', 'ro.product.model') -TimeoutSec 10
+        $verRes = Invoke-AdbTool -Adb $Adb -Arguments @('-s', $serial, 'shell', 'getprop', 'ro.build.version.release') -TimeoutSec 10
+        $model = if ($modelRes.ExitCode -eq 0 -and $modelRes.StdOut.Trim()) { $modelRes.StdOut.Trim() } else { 'Android' }
+        $ver = if ($verRes.ExitCode -eq 0 -and $verRes.StdOut.Trim()) { $verRes.StdOut.Trim() } else { '?' }
+
+        [void]$phones.Add([pscustomobject]@{
+            Serial         = $serial
+            MaskedSerial   = Format-MaskedSerial $serial
+            Model          = $model
+            AndroidVersion = $ver
+        })
     }
-    $pick = Read-Host ("Choose phone [1-{0}]" -f $phones.Count)
-    $n = 0
-    if ([int]::TryParse($pick, [ref]$n) -and $n -ge 1 -and $n -le $phones.Count) {
-        return $phones[$n - 1]
+
+    return [pscustomobject]@{
+        Phones       = @($phones)
+        Cars         = @($cars)
+        Unauthorized = @($unauth)
+        Offline      = @($offline)
+        Other        = @($other)
+        DaemonError  = ''
     }
-    Write-Host 'ERROR: Invalid selection.' -ForegroundColor Red
-    return ''
+}
+
+function Recover-OfflineAdbDevices {
+    param([Parameter(Mandatory = $true)][string]$Adb)
+    Write-Status -Tag 'STEP' -Message 'Detected an offline ADB device; attempting automatic ADB reconnect...'
+    $null = Invoke-AdbTool -Adb $Adb -Arguments @('reconnect', 'offline') -TimeoutSec 15
+    Start-Sleep -Milliseconds 800
+    $snap = Get-AdbDeviceSnapshot -Adb $Adb
+    if ($snap.Phones.Count -gt 0 -or $snap.Offline.Count -eq 0) { return $snap }
+    $null = Ensure-AdbServer -Adb $Adb -ForceRestart
+    Start-Sleep -Milliseconds 800
+    return Get-AdbDeviceSnapshot -Adb $Adb
+}
+
+function Resolve-PhoneWithRecovery {
+    param(
+        [Parameter(Mandatory = $true)][string]$Adb,
+        [switch]$AllowSkip
+    )
+
+    $offlineRecoveryTried = $false
+
+    while ($true) {
+        $snap = Get-AdbDeviceSnapshot -Adb $Adb
+
+        # Auto-recover offline devices once before prompting the user.
+        if ($snap.Phones.Count -eq 0 -and $snap.Offline.Count -gt 0 -and -not $offlineRecoveryTried) {
+            $offlineRecoveryTried = $true
+            $snap = Recover-OfflineAdbDevices -Adb $Adb
+        }
+
+        if ($snap.DaemonError) {
+            Write-Status -Tag 'WARN' -Message 'ADB background service was interrupted and could not reconnect automatically.'
+            Write-Host '  Close any other Android tools (Android Studio, scrcpy, Vysor), replug your USB cable, and retry.'
+            $pick = Prompt-RecoveryChoice -AllowSkip:$AllowSkip
+            if ($pick -eq 'retry') {
+                $null = Ensure-AdbServer -Adb $Adb -ForceRestart
+                $offlineRecoveryTried = $false
+                continue
+            }
+            return [pscustomobject]@{ Action = $pick; Phone = $null }
+        }
+
+        if ($snap.Phones.Count -eq 1) {
+            return [pscustomobject]@{ Action = 'selected'; Phone = $snap.Phones[0] }
+        }
+
+        if ($snap.Phones.Count -gt 1) {
+            Write-Host ''
+            Write-Status -Tag 'WAITING' -Message 'Multiple Android phones detected. Choose which phone to install Hackura Launcher on:'
+            for ($i = 0; $i -lt $snap.Phones.Count; $i++) {
+                $p = $snap.Phones[$i]
+                Write-Host ("  [{0}] {1} (Android {2}, serial {3})" -f ($i + 1), $p.Model, $p.AndroidVersion, $p.MaskedSerial)
+            }
+            Write-Host '  [R] Refresh device list'
+            if ($AllowSkip) { Write-Host '  [S] Skip phone installation' }
+            Write-Host '  [C] Cancel'
+            Write-Host ''
+            $raw = Read-Host ("Select a phone [1-{0}, R$(if ($AllowSkip) { ', S' } else { '' }), C]" -f $snap.Phones.Count)
+            if ($null -eq $raw) { return [pscustomobject]@{ Action = 'cancel'; Phone = $null } }
+            $ans = $raw.Trim().ToUpperInvariant()
+            $num = 0
+            if ([int]::TryParse($ans, [ref]$num) -and $num -ge 1 -and $num -le $snap.Phones.Count) {
+                return [pscustomobject]@{ Action = 'selected'; Phone = $snap.Phones[$num - 1] }
+            }
+            if ($ans -eq 'R' -or $ans -eq '') { $offlineRecoveryTried = $false; continue }
+            if ($AllowSkip -and $ans -eq 'S') { return [pscustomobject]@{ Action = 'skip'; Phone = $null } }
+            if ($ans -eq 'C') { return [pscustomobject]@{ Action = 'cancel'; Phone = $null } }
+            Write-Status -Tag 'WARN' -Message "Invalid selection '$raw'. Please try again."
+            continue
+        }
+
+        # Zero ready phones found: give a specific, actionable recovery message for the exact state detected.
+        Write-Host ''
+        if ($snap.Unauthorized.Count -gt 0) {
+            $masked = ($snap.Unauthorized | ForEach-Object { Format-MaskedSerial $_ }) -join ', '
+            Write-Status -Tag 'WAITING' -Message "Android phone detected ($masked) but USB debugging is not authorized yet."
+            Write-Host '  Unlock your phone screen and tap "Allow" (check "Always allow from this computer").'
+            Write-Host '  If no popup appears, unplug and replug the USB cable or toggle USB debugging OFF and ON.'
+        } elseif ($snap.Offline.Count -gt 0) {
+            $masked = ($snap.Offline | ForEach-Object { Format-MaskedSerial $_ }) -join ', '
+            Write-Status -Tag 'WAITING' -Message "Android phone ($masked) is reporting as offline over ADB."
+            Write-Host '  Unplug and replug your USB data cable, unlock the phone, and accept any USB debugging prompt.'
+        } elseif ($snap.Cars.Count -gt 0) {
+            Write-Status -Tag 'WAITING' -Message 'Acura head unit is still connected, and no Android phone is detected yet.'
+            Write-Host '  1. Unplug the USB cable from your Acura head unit.'
+            Write-Host '  2. Plug your Android phone into this PC using a USB data cable (not charge-only).'
+            Write-Host '  3. Enable USB debugging on the phone, unlock it, and tap "Allow" on the authorization prompt.'
+        } elseif ($snap.Other.Count -gt 0) {
+            Write-Status -Tag 'WAITING' -Message ("Connected device is not ready for installation: " + ($snap.Other -join ', '))
+            Write-Host '  Boot your Android phone normally, unlock it, enable USB debugging, and connect via a USB data cable.'
+        } else {
+            Write-Status -Tag 'WAITING' -Message 'Android phone not detected.'
+            Write-Host '  Connect your phone with a USB data cable (not charge-only), enable USB debugging,'
+            Write-Host '  unlock it, and accept the authorization prompt.'
+        }
+
+        $pick = Prompt-RecoveryChoice -AllowSkip:$AllowSkip
+        if ($pick -eq 'retry') {
+            $offlineRecoveryTried = $false
+            # Refresh ADB cleanly when retrying after offline/unauthorized/disconnected states.
+            if ($snap.Offline.Count -gt 0) {
+                $null = Ensure-AdbServer -Adb $Adb -ForceRestart
+            } else {
+                $null = Ensure-AdbServer -Adb $Adb
+            }
+            continue
+        }
+        return [pscustomobject]@{ Action = $pick; Phone = $null }
+    }
 }
 
 function Install-Phone {
+    param([switch]$AllowSkip)
+
     $adb = Find-Adb
     if (-not $adb) {
-        Write-Host 'ERROR: adb.exe not found in rdx-kit\installer\adb\ or PATH.' -ForegroundColor Red
-        return $false
+        Write-Status -Tag 'ERROR' -Message 'adb was not found in rdx-kit\installer\adb\ or PATH.'
+        return 'failed'
     }
     if (-not (Test-Path -LiteralPath $PhoneApk)) {
-        if (-not (Build-PhoneApk)) { return $false }
+        if (-not (Build-PhoneApk)) { return 'failed' }
     }
     if (-not (Test-Path -LiteralPath $PhoneApk)) {
-        Write-Host "ERROR: HackuraLauncher.apk not found at $PhoneApk" -ForegroundColor Red
-        return $false
+        Write-Status -Tag 'ERROR' -Message "HackuraLauncher.apk not found at $PhoneApk"
+        return 'failed'
     }
 
+    Write-Host ''
     Write-Host '=== [Phone] Installing Hackura Launcher v5.6.6 onto your Android phone ==='
-    & $adb start-server 2>$null | Out-Null
+    $srv = Ensure-AdbServer -Adb $adb
+    if (-not $srv.Ok) {
+        Write-Status -Tag 'WARN' -Message ("ADB daemon did not start cleanly: " + $srv.Detail)
+    }
 
-    $serial = Find-PhoneSerial -Adb $adb
-    if (-not $serial) {
-        Write-Host 'No Android phone detected yet (Acura/Honda head unit is skipped automatically).'
-        Write-Host '1. Plug your Android phone into this PC via USB (USB debugging enabled).'
-        Write-Host "2. Unlock the phone and tap 'Allow' on the USB debugging prompt."
-        Read-Host 'Press Enter once your phone is connected (or Ctrl+C to cancel)' | Out-Null
-        & $adb kill-server 2>$null | Out-Null
-        & $adb start-server 2>$null | Out-Null
-        Start-Sleep -Seconds 1
-        $serial = Find-PhoneSerial -Adb $adb
-        if (-not $serial) {
-            Write-Host 'ERROR: Phone still not found or unauthorized over ADB.' -ForegroundColor Red
-            return $false
+    while ($true) {
+        $resolved = Resolve-PhoneWithRecovery -Adb $adb -AllowSkip:$AllowSkip
+        if ($resolved.Action -eq 'skip') {
+            Write-Status -Tag 'INFO' -Message 'Phone installation skipped. You can install it anytime later with "install-hackura-launcher.cmd phone".'
+            return 'skipped'
         }
-    }
+        if ($resolved.Action -eq 'cancel') {
+            Write-Status -Tag 'INFO' -Message 'Phone installation cancelled.'
+            return 'cancelled'
+        }
 
-    $model = ((& $adb -s $serial shell getprop ro.product.model 2>$null) -join '').Trim()
-    $androidVer = ((& $adb -s $serial shell getprop ro.build.version.release 2>$null) -join '').Trim()
-    $tail = if ($serial.Length -gt 4) { $serial.Substring($serial.Length - 4) } else { $serial }
-    Write-Host ("[OK]   Phone detected: {0} (Android {1}, serial ...{2})" -f $(if ($model) { $model } else { 'Android' }), $(if ($androidVer) { $androidVer } else { '?' }), $tail)
-    Write-Host '[STEP] Installing Hackura Launcher v5.6.6...'
-    $installOut = (& $adb -s $serial install -r $PhoneApk 2>&1) -join "`n"
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host '[ERROR] adb install failed:' -ForegroundColor Red
-        Write-Host $installOut -ForegroundColor Red
-        return $false
-    }
+        $phone = $resolved.Phone
+        Write-Status -Tag 'OK' -Message ("Phone detected: {0} (Android {1}, serial {2})" -f $phone.Model, $phone.AndroidVersion, $phone.MaskedSerial)
+        Write-Status -Tag 'STEP' -Message 'Installing Hackura Launcher v5.6.6...'
 
-    $pkgCheck = (& $adb -s $serial shell pm path $PhonePkg 2>$null) -join "`n"
-    if ($pkgCheck -match '^package:') {
-        Write-Host ("[OK]   Hackura Launcher v5.6.6 ({0}) installed and verified on {1}." -f $PhonePkg, $(if ($model) { $model } else { 'your phone' })) -ForegroundColor Green
-        return $true
+        $inst = Invoke-AdbTool -Adb $adb -Arguments @('-s', $phone.Serial, 'install', '-r', $PhoneApk) -TimeoutSec 120
+        $instOk = ($inst.ExitCode -eq 0) -and ($inst.Combined -notmatch '(?m)^Failure\s*\[')
+
+        if ($instOk) {
+            $pkgRes = Invoke-AdbTool -Adb $adb -Arguments @('-s', $phone.Serial, 'shell', 'pm', 'path', $PhonePkg) -TimeoutSec 15
+            if ($pkgRes.ExitCode -eq 0 -and ($pkgRes.StdOut -match '(?m)^package:')) {
+                Write-Status -Tag 'OK' -Message ("Hackura Launcher v5.6.6 ({0}) installed and verified on {1}." -f $PhonePkg, $phone.Model)
+                return 'installed'
+            }
+            Write-Status -Tag 'WARN' -Message "Install command completed, but $PhonePkg could not be verified on the phone."
+        } else {
+            Write-Status -Tag 'ERROR' -Message 'Phone app installation did not complete.'
+            if ($inst.Combined -match 'INSTALL_FAILED_USER_RESTRICTED') {
+                Write-Host '  Your phone blocked USB installation. Enable "Install via USB" in Developer Options (Xiaomi/MIUI/Samsung) and retry.'
+            } elseif ($inst.Combined -match 'INSTALL_FAILED_UPDATE_INCOMPATIBLE') {
+                Write-Host '  An older Hackura Launcher signed with a different key is installed. Uninstall it from the phone first, then retry.'
+            } elseif ($inst.Combined -match 'INSTALL_FAILED_OLDER_SDK') {
+                Write-Host '  Hackura Launcher requires Android 10 (API 29) or newer.'
+            } elseif ($inst.Combined -match '(?i)offline|not found|closed|unauthorized') {
+                Write-Host '  The USB connection to your phone was interrupted. Replug the USB data cable, unlock the phone, and retry.'
+            } elseif ($inst.Combined.Trim()) {
+                $firstLine = ($inst.Combined.Trim() -split "`r?`n" | Select-Object -First 2) -join ' '
+                Write-Host ("  Detail: $firstLine")
+            }
+            $lp = Get-InstallLogPath
+            if ($lp) { Write-Status -Tag 'INFO' -Message "Diagnostic log: $lp" }
+        }
+
+        $pick = Prompt-RecoveryChoice -AllowSkip:$AllowSkip
+        if ($pick -eq 'retry') {
+            $null = Ensure-AdbServer -Adb $adb
+            continue
+        }
+        if ($pick -eq 'skip') {
+            Write-Status -Tag 'INFO' -Message 'Phone installation skipped.'
+            return 'skipped'
+        }
+        Write-Status -Tag 'INFO' -Message 'Phone installation cancelled.'
+        return 'cancelled'
     }
-    Write-Host "[ERROR] Install finished but $PhonePkg was not found on the phone." -ForegroundColor Red
-    return $false
 }
 
+# ---------------------------------------------------------------- full guided flow (Stage 1 never re-runs once done)
 function Invoke-FullAuto {
     Write-Host '================================================================='
     Write-Host ' Hackura Precision Edition - Full Guided Install (RDX/TLX + Phone)'
@@ -354,33 +831,56 @@ function Invoke-FullAuto {
     Write-Host 'Stage 2/2: Install Hackura Launcher v5.6.6 on your Android phone'
     Write-Host ''
 
-    Write-Host '>>> [Stage 1/2] Acura RDX / TLX Head Unit (0.9-T400-mirror35)'
+    Write-Status -Tag 'STEP' -Message '[Stage 1/2] Acura RDX / TLX Head Unit (0.9-T400-mirror35)'
     Write-Host 'Make sure the car is parked, phone UNPLUGGED, USB Mode = ADB, and laptop connected to the car.'
     Read-Host 'Press Enter when your PC is connected to the vehicle' | Out-Null
-    if (-not (Install-Vehicle)) {
-        Write-Host 'AUTO STOPPED at Stage 1/2 (Vehicle install failed or Compat did not match).' -ForegroundColor Red
-        exit 1
+
+    $vehicleDone = Install-Vehicle
+    if (-not $vehicleDone) {
+        Write-Status -Tag 'ERROR' -Message 'Installation stopped at Stage 1/2 (Vehicle). Your phone was not modified.'
+        return 1
+    }
+
+    # Stage 1 is now complete and will NEVER be reinstalled during Stage 2 retries/recovery.
+    Write-Host ''
+    Write-Status -Tag 'STEP' -Message '[Stage 2/2] Android Phone (Hackura Launcher v5.6.6)'
+    Write-Host '1. Unplug your PC from the car.'
+    Write-Host '2. Plug your Android phone into this PC with a USB data cable (USB debugging enabled).'
+    Read-Host 'Press Enter when your Android phone is connected (or press Enter to see Retry/Skip options)' | Out-Null
+
+    $phoneResult = Install-Phone -AllowSkip
+
+    Write-Host ''
+    if ($phoneResult -eq 'installed') {
+        Write-Host '================================================================='
+        Write-Status -Tag 'OK' -Message 'ALL DONE! Acura RDX/TLX (0.9-T400-mirror35) & Phone (v5.6.6) are ready.'
+        Write-Host '================================================================='
+    } elseif ($phoneResult -eq 'skipped') {
+        Write-Host '================================================================='
+        Write-Status -Tag 'OK' -Message 'Vehicle installation completed. Phone installation was skipped.'
+        Write-Host '================================================================='
+        Write-Status -Tag 'INFO' -Message 'Run "install-hackura-launcher.cmd phone" anytime later to install the phone app.'
+    } elseif ($phoneResult -eq 'cancelled') {
+        Write-Status -Tag 'OK' -Message 'Vehicle installation remains completed and intact.'
+        Write-Status -Tag 'INFO' -Message 'Phone installation was cancelled. Run "install-hackura-launcher.cmd phone" anytime later.'
+        return 0
+    } else {
+        Write-Status -Tag 'OK' -Message 'Vehicle installation remains completed and intact (Stage 1 does not need to be repeated).'
+        Write-Status -Tag 'ERROR' -Message 'Stage 2/2 (Phone) did not finish. Run "install-hackura-launcher.cmd phone" to retry phone install only.'
+        return 1
     }
 
     Write-Host ''
-    Write-Host '>>> [Stage 2/2] Android Phone (Hackura Launcher v5.6.6)'
-    Write-Host '1. Unplug your PC from the car (and switch car USB Mode back from ADB to CARPLAY).'
-    Write-Host '2. Plug your Android phone into this PC with USB debugging enabled.'
-    Read-Host 'Press Enter when your Android phone is connected' | Out-Null
-    if (-not (Install-Phone)) {
-        Write-Host 'AUTO STOPPED at Stage 2/2 (Phone APK install failed).' -ForegroundColor Red
-        exit 1
-    }
-
-    Write-Host ''
-    Write-Host '================================================================='
-    Write-Host ' ALL DONE! Acura RDX/TLX (0.9-T400-mirror35) & Phone (v5.6.6) are ready.'
-    Write-Host '================================================================='
     Write-Host 'Next steps in the car:'
-    Write-Host '  1. Confirm car USB Mode is back on CARPLAY, then power the car off and back on.'
-    Write-Host "  2. Open Hackura Launcher on your phone -> tap 'Connect Hands-Free Standby'."
-    Write-Host '  3. Use Precision Launcher on your RDX/TLX to switch between Android Auto, YouTube, Plex, Spotify & more.'
-    Write-Host '  4. Side Panel toggles between Android Auto and Precision Launcher anytime.'
+    Write-Host '  1. Unplug your laptop and power the car OFF and back ON.'
+    Write-Host '     (Power-cycling automatically exits ADB and restores CarPlay / Android Auto USB mode.)'
+    Write-Host '  2. On the car, disable Honda stock Android Auto for your phone:'
+    Write-Host '     Settings -> Connections -> Android Auto -> [Your Phone] -> Disable.'
+    Write-Host '  3. Important - prevent factory Acura OTA updates from breaking Hackura:'
+    Write-Host '     Home -> System Updates -> MENU -> Auto Download -> turn OFF/Disallow for saved Wi-Fi networks,'
+    Write-Host '     and postpone/decline any factory System Update install prompts while Hackura is installed.'
+    Write-Host "  4. Open Hackura Launcher on your phone -> tap 'Connect Hands-Free Standby'."
+    return 0
 }
 
 function Show-VehicleToolsMenu {
@@ -407,7 +907,7 @@ function Show-VehicleToolsMenu {
             '7' { Invoke-VehicleAction -Action 'Uninstall' | Out-Null }
             '0' { return }
             ''  { continue }
-            default { Write-Host "Invalid option: $pick" -ForegroundColor Yellow }
+            default { Write-Status -Tag 'WARN' -Message "Invalid option: $pick" }
         }
         Write-Host ''
         Read-Host 'Press Enter to continue' | Out-Null
@@ -416,69 +916,79 @@ function Show-VehicleToolsMenu {
 
 function Show-Usage {
     Write-Host @'
-Hackura Precision Edition (0.9-T400-mirror35 + Hackura Launcher v5.6.6) - Windows PowerShell CLI
+Hackura Precision Edition (0.9-T400-mirror35 + Hackura Launcher v5.6.6) - Windows Installer
 Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 Upstream: https://github.com/bustinjon/RDX-ReverseEngineering-public
 
-Usage:
-  .\install-hackura-launcher.ps1 auto           Full guided install: Acura RDX/TLX -> Android Phone
-  .\install-hackura-launcher.ps1 vehicle        Guarded RDX/TLX install: Check -> Compat -> Build -> Install
-                                                (aliases: car, rdx, tlx)
-  .\install-hackura-launcher.ps1 phone          Install Hackura Launcher v5.6.6 onto connected Android phone
-  .\install-hackura-launcher.ps1 build-phone    Rebuild HackuraLauncher.apk from phone-app\ source
-  .\install-hackura-launcher.ps1 vehicle-menu   Open RDX/TLX console tools menu (Check/Compat/Uninstall/Logs)
-                                                (alias: rdx-menu)
-  .\install-hackura-launcher.ps1                Open interactive CLI menu
+Recommended (Windows - no ExecutionPolicy setup needed):
+  Double-click install-hackura-launcher.cmd
+  install-hackura-launcher.cmd auto           Full guided install: Acura RDX/TLX -> Android Phone
+  install-hackura-launcher.cmd vehicle        Guarded RDX/TLX install: Check -> Compat -> Stage/Build -> Install
+  install-hackura-launcher.cmd phone          Install Hackura Launcher v5.6.6 onto connected Android phone
+  install-hackura-launcher.cmd vehicle-menu   Open RDX/TLX console tools menu (Check/Compat/Uninstall/Logs)
 
-Tip (if Windows blocks running local scripts):
-  powershell -ExecutionPolicy Bypass -File .\install-hackura-launcher.ps1 auto
+Direct PowerShell usage:
+  powershell -NoProfile -ExecutionPolicy Bypass -File .\install-hackura-launcher.ps1 auto
 '@
 }
 
-if (-not $Command) {
-    while ($true) {
-        Write-Host ''
-        Write-Host '=== Hackura Precision Edition (Acura RDX / TLX + Phone) - Windows CLI ==='
-        Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror35 -> Phone v5.6.6)'
-        Write-Host '2) Install Vehicle Only    (Check -> Compat -> Build -> Install on Acura RDX / TLX)'
-        Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.6.6 on Android phone via ADB)'
-        Write-Host '4) Rebuild Phone APK       (Compile & sign HackuraLauncher.apk from source)'
-        Write-Host '5) Vehicle Tools Menu      (Check, Compat, Uninstall, Car Logs, Devices)'
-        Write-Host '0) Exit'
-        Write-Host ''
-        $choice = Read-Host 'Choose an option [0-5]'
-        Write-Host ''
-        switch ($choice) {
-            '1' { Invoke-FullAuto }
-            '2' { Install-Vehicle | Out-Null }
-            '3' { Install-Phone | Out-Null }
-            '4' { Build-PhoneApk | Out-Null }
-            '5' { Show-VehicleToolsMenu }
-            '0' { exit 0 }
-            ''  { continue }
-            default { Write-Host "Invalid option: $choice" -ForegroundColor Yellow }
-        }
-        Write-Host ''
-        Read-Host 'Press Enter to return to the menu' | Out-Null
-    }
-}
+if ($EngineOnly) { return }
 
-switch ($Command.ToLowerInvariant()) {
-    'auto'         { Invoke-FullAuto }
-    'vehicle'      { if (-not (Install-Vehicle)) { exit 1 } }
-    'car'          { if (-not (Install-Vehicle)) { exit 1 } }
-    'rdx'          { if (-not (Install-Vehicle)) { exit 1 } }
-    'tlx'          { if (-not (Install-Vehicle)) { exit 1 } }
-    'phone'        { if (-not (Install-Phone)) { exit 1 } }
-    'build-phone'  { if (-not (Build-PhoneApk)) { exit 1 } }
-    'vehicle-menu' { Show-VehicleToolsMenu }
-    'rdx-menu'     { Show-VehicleToolsMenu }
-    '-h'           { Show-Usage }
-    '--help'       { Show-Usage }
-    'help'         { Show-Usage }
-    default {
-        Write-Host "Unknown command: $Command" -ForegroundColor Red
-        Show-Usage
-        exit 1
+try {
+    if (-not $Command) {
+        while ($true) {
+            Write-Host ''
+            Write-Host '=== Hackura Precision Edition (Acura RDX / TLX + Phone) - Windows CLI ==='
+            Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror35 -> Phone v5.6.6)'
+            Write-Host '2) Install Vehicle Only    (Check -> Compat -> Stage/Build -> Install on Acura RDX / TLX)'
+            Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.6.6 on Android phone via ADB)'
+            Write-Host '4) Rebuild Phone APK       (Compile & sign HackuraLauncher.apk from source)'
+            Write-Host '5) Vehicle Tools Menu      (Check, Compat, Uninstall, Car Logs, Devices)'
+            Write-Host '0) Exit'
+            Write-Host ''
+            $choice = Read-Host 'Choose an option [0-5]'
+            Write-Host ''
+            switch ($choice) {
+                '1' { $null = Invoke-FullAuto }
+                '2' { $null = Install-Vehicle }
+                '3' { $null = Install-Phone -AllowSkip }
+                '4' { $null = Build-PhoneApk }
+                '5' { Show-VehicleToolsMenu }
+                '0' { exit 0 }
+                ''  { continue }
+                default { Write-Status -Tag 'WARN' -Message "Invalid option: $choice" }
+            }
+            Write-Host ''
+            Read-Host 'Press Enter to return to the menu' | Out-Null
+        }
     }
+
+    switch ($Command.ToLowerInvariant()) {
+        'auto'         { exit (Invoke-FullAuto) }
+        'vehicle'      { if (-not (Install-Vehicle)) { exit 1 } else { exit 0 } }
+        'car'          { if (-not (Install-Vehicle)) { exit 1 } else { exit 0 } }
+        'rdx'          { if (-not (Install-Vehicle)) { exit 1 } else { exit 0 } }
+        'tlx'          { if (-not (Install-Vehicle)) { exit 1 } else { exit 0 } }
+        'phone'        {
+            $pr = Install-Phone -AllowSkip
+            if ($pr -eq 'installed' -or $pr -eq 'skipped') { exit 0 } else { exit 1 }
+        }
+        'build-phone'  { if (-not (Build-PhoneApk)) { exit 1 } else { exit 0 } }
+        'vehicle-menu' { Show-VehicleToolsMenu; exit 0 }
+        'rdx-menu'     { Show-VehicleToolsMenu; exit 0 }
+        '-h'           { Show-Usage; exit 0 }
+        '--help'       { Show-Usage; exit 0 }
+        'help'         { Show-Usage; exit 0 }
+        default {
+            Write-Status -Tag 'ERROR' -Message "Unknown command: $Command"
+            Show-Usage
+            exit 1
+        }
+    }
+} catch {
+    Write-InstallLog ("UNHANDLED_ERROR: " + $_.Exception.ToString())
+    Write-Status -Tag 'ERROR' -Message ("Unexpected installer error: " + $_.Exception.Message)
+    $lp = Get-InstallLogPath
+    if ($lp) { Write-Status -Tag 'INFO' -Message "Full diagnostic details saved to: $lp" }
+    exit 1
 }

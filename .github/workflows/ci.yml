@@ -24,15 +24,18 @@ jobs:
           bash -n rdx-kit/hackura.sh
           bash -n phone-app/build-phone-app.sh
 
-      - name: Validate Windows PowerShell scripts (ASCII & AST)
+      - name: Validate Windows scripts (CMD/PS1 ASCII, CRLF & AST)
         run: |
           python3 - <<'PY'
           import pathlib
-          for f in ['install-hackura-launcher.ps1', 'rdx-kit/installer/Hackura-Installer.ps1', 'rdx-kit/builder/Hackura-Builder.ps1']:
+          for f in ['install-hackura-launcher.cmd', 'install-hackura-launcher.ps1', 'rdx-kit/installer/Hackura-Installer.ps1', 'rdx-kit/builder/Hackura-Builder.ps1']:
               data = pathlib.Path(f).read_bytes()
               bad = [(i, b) for i, b in enumerate(data) if b > 127]
               assert not bad, f"Non-ASCII bytes in {f}: {bad[:5]}"
               print(f"ASCII check OK ({f}, {len(data)} bytes)")
+          cmd_bytes = pathlib.Path('install-hackura-launcher.cmd').read_bytes()
+          assert b'\r\n' in cmd_bytes and b'\n' not in cmd_bytes.replace(b'\r\n', b''), "install-hackura-launcher.cmd must use CRLF line endings"
+          print("CRLF check OK (install-hackura-launcher.cmd)")
           PY
           pwsh -NoLogo -NoProfile -Command '
             foreach ($f in @("install-hackura-launcher.ps1", "rdx-kit/installer/Hackura-Installer.ps1", "rdx-kit/builder/Hackura-Builder.ps1")) {
@@ -68,8 +71,8 @@ jobs:
           print(f"API 22 check OK: 0 hits across {len(list(src.glob('*.java')))} files")
           PY
 
-      - name: Run CockpitLogic, Connection, WhatsNew & Signing host unit tests
+      - name: Run CockpitLogic, Connection, WhatsNew, Signing & Windows Installer host unit tests
         run: |
           mkdir -p rdx-kit/prereqs/jdk17
           ln -sfn "$JAVA_HOME/bin" rdx-kit/prereqs/jdk17/bin
-          for t in tests/test-connection.py tests/test-cockpit.py tests/test-frame-delay.py tests/test-whats-new.py tests/test-signing-persistence.py; do python3 "$t"; done
+          for t in tests/test-connection.py tests/test-cockpit.py tests/test-frame-delay.py tests/test-whats-new.py tests/test-signing-persistence.py tests/test-windows-installer.py; do python3 "$t"; done

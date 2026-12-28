@@ -36,17 +36,19 @@ The installer is automated (`Check → Compat → Install`) and takes **~10 seco
 3. Open **Settings → System → Developer Options** → enable **USB Debugging** and switch **USB Mode** to **ADB** (full per-model steps: [`rdx-kit/USING-THE-INSTALLER.md`](rdx-kit/USING-THE-INSTALLER.md)).
 4. Connect your laptop with a **USB data cable** to the **center-console Android Auto / CarPlay USB port** and accept the RSA prompt on the car screen if shown.
 
-### Windows (PowerShell 5.1 or 7+ — Built into Windows 10/11)
-> **Do not double-click `install-hackura-launcher.ps1`** (Windows opens `.ps1` files in Notepad instead of running them).
+### Windows (Recommended — Built into Windows 10/11, No Admin Required)
+> **Use `install-hackura-launcher.cmd`** — do not double-click `install-hackura-launcher.ps1` (Windows opens `.ps1` files in Notepad).
 
 1. Download and extract the latest release ZIP from [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) (or `git clone`).
-2. Open the extracted folder, type **`powershell`** in the File Explorer address bar, and press **Enter**.
-3. Run:
-   ```powershell
-   Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force
-   .\install-hackura-launcher.ps1 auto
+2. Double-click **`install-hackura-launcher.cmd`** — it automatically runs the guided installer (`Vehicle → Phone`) with a temporary, process-scoped execution policy (no permanent Windows policy changes, no administrator rights required, respects enterprise Group Policy, and works in folders with spaces).
+3. Optional direct commands from Command Prompt or PowerShell:
+   ```bat
+   install-hackura-launcher.cmd auto
+   install-hackura-launcher.cmd vehicle
+   install-hackura-launcher.cmd phone
+   install-hackura-launcher.cmd vehicle-menu
    ```
-   *(Other direct commands: `vehicle` for car only · `phone` for phone app only · `vehicle-menu` for Check / Compat / Logs / Uninstall.)*
+   *(Advanced PowerShell users can still run `powershell -NoProfile -ExecutionPolicy Bypass -File .\install-hackura-launcher.ps1 auto` directly. Note: Authenticode code signing for Windows scripts is planned as a future distribution improvement for SmartScreen and strict corporate environments.)*
 
 ### Linux (`bash`)
 Uses the prebuilt Universal Zero-OEM APK directly (no JDK/SDK build needed unless keeping a legacy per-owner key).
@@ -58,10 +60,15 @@ chmod +x install-hackura-launcher.sh
 *(Other direct commands: `vehicle` · `phone` · `setup` · `vehicle-menu`.)*
 
 ### Right After Installing
-1. Unplug your laptop, switch car **USB Mode** back to **CARPLAY / Android Auto**, and **restart the vehicle**.
+1. Unplug your laptop and **power the vehicle completely OFF and back ON**. Power-cycling automatically exits ADB mode and restores **CarPlay / Android Auto** USB mode (no manual switch back required).
 2. On the Acura screen, disable Honda's stock Android Auto for your phone (**Settings → Connections → Android Auto → [Your Phone] → Disable**) so it does not compete with Hackura.
 3. On your Android phone, set **Settings → Apps → Hackura Launcher → Battery → Unrestricted**.
 4. When the car boots and shows Honda's *"Non authorized"* popup, tap **Dismiss** (*never tap "Remove all"*).
+
+> **IMPORTANT — Preventing Factory Acura OTA Updates from Breaking Hackura:**
+> 1. On the Acura head unit, open **Home → System Updates → MENU → Auto Download** and turn **Auto Download OFF / Disallow** for every saved Wi-Fi network (home Wi-Fi and phone hotspot).
+> 2. Acura's cellular TCU module has no permanent "master off" switch for background update checks, so an update notification may still appear — **Acura does not force-install firmware silently without your confirmation**. If prompted (**"Install Now"** or **"Install while Vehicle OFF"**), always **postpone/decline** until Hackura confirms compatibility with that firmware.
+> 3. If you ever choose to install a factory Acura OTA update later, **uninstall Hackura first** (Dealer Mode or laptop Uninstall), apply the factory update on a stock head unit, and run `Compat` before reinstalling.
 
 ---
 
@@ -69,8 +76,9 @@ chmod +x install-hackura-launcher.sh
 
 | What you see | What to do |
 |---|---|
-| **Windows: `Running scripts is disabled on this system` / `PSSecurityException`** | Run `Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass -Force` in that PowerShell window (temporary, no Admin required), then run `.\install-hackura-launcher.ps1 auto`. |
-| **Windows: Double-clicking `.ps1` opens Notepad** | Open the folder in File Explorer, click the address bar, type `powershell`, press **Enter**, and run the commands above. |
+| **Windows: `Running scripts is disabled on this system` / `PSSecurityException`** | Double-click **`install-hackura-launcher.cmd`** instead of running `.ps1` directly (uses a temporary process-scoped policy, no Admin needed). If a corporate Group Policy blocks unsigned scripts even via `.cmd`, run from a personal PC without enforced GPO. |
+| **Windows: Double-clicking `.ps1` opens Notepad** | Double-click **`install-hackura-launcher.cmd`** (not `.ps1`). |
+| **Phone not detected / `unauthorized` / `offline` during Stage 2** | The installer pauses with `[R] Retry`, `[S] Skip`, and `[C] Cancel` without reinstalling the vehicle. Unplug the car first, use a USB **data** cable (not charge-only), enable USB debugging, unlock the phone, tap **Allow**, and press `R`. |
 | **`adb` shows `unauthorized` or no vehicle found** | Confirm you are plugged into the **center-console Android Auto/CarPlay USB port** (data cable, not charge-only), car USB Mode is **ADB**, and tap **Allow** on the car's RSA prompt. |
 | **Linux: `no permissions` on ADB** | Install `android-udev` rules and run `sudo udevadm control --reload-rules && sudo udevadm trigger`. |
 | **`Compat` did not match** | Do **not** force-install. Open an issue with the report saved in `rdx-kit/installer/reports/`. |
@@ -211,5 +219,5 @@ Use **Mode 2** (expand *Advanced & Native App Fallback* in the phone app) only f
 
 ```bash
 # Run host verification tests
-python3 tests/test-connection.py && python3 tests/test-cockpit.py && python3 tests/test-frame-delay.py && python3 tests/test-whats-new.py && python3 tests/test-signing-persistence.py && python3 tests/test-sport-cockpit-telemetry.py && python3 tests/test-vehicle-ota.py && python3 tests/test-base-stability.py
+python3 tests/test-connection.py && python3 tests/test-cockpit.py && python3 tests/test-frame-delay.py && python3 tests/test-whats-new.py && python3 tests/test-signing-persistence.py && python3 tests/test-sport-cockpit-telemetry.py && python3 tests/test-vehicle-ota.py && python3 tests/test-base-stability.py && python3 tests/test-windows-installer.py
 ```

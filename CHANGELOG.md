@@ -24,6 +24,20 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
 
+## [Unreleased — Next Official Release Prep]
+
+Hardens the Windows installation experience end-to-end based on real-world field testing (2021 Acura RDX Canada `incremental 168`) and prepares Canadian `gen1CBD_HS` firmware compatibility for promotion once parked runtime validation completes. *(Not yet published; vehicle & phone APKs remain on the existing `HACKURAC` signing key and single official GitHub OTA channel.)*
+
+### Added
+- **Windows Double-Click Bootstrapper (`install-hackura-launcher.cmd`):** launches `install-hackura-launcher.ps1` with a temporary process-scoped `-ExecutionPolicy Bypass` (no permanent system policy edits, no Administrator rights required, respects enforced Windows Group Policies, supports paths with spaces/parentheses, defaults to `auto` on double-click, and supports `auto`, `vehicle`, `phone`, and `vehicle-menu`).
+- **Automatic ADB & Phone Connection Recovery (`install-hackura-launcher.ps1`):** detects and guides recovery for disconnected phones, charge-only USB cables, disabled USB debugging, `unauthorized` prompts, `offline` devices (auto `adb reconnect offline` / daemon restart), multiple connected phones, ADB daemon interruptions, and vehicle-still-connected states with interactive `[R] Retry`, `[S] Skip phone installation`, and `[C] Cancel` prompts. Stage 1 (Vehicle) is never re-run once completed.
+- **Diagnostic Installer Logging:** records native command exit codes, stdout/stderr, and state transitions to `rdx-kit/installer/logs/install-YYYYMMDD-HHMMSS.log` while presenting clean `[OK]` / `[STEP]` / `[WAITING]` / `[WARN]` / `[ERROR]` status messages on screen.
+- **Compatibility Profile (Staged Experimental Pending Parked Sign-Off):** adds explicit `ro.build.version.incremental = 168` entry for Canadian 2021 Acura RDX (`DENSO gen1CBD_HS`, `LMY48P`, `1920x720`) alongside baseline `14` while preserving all 11 strict compatibility checks and the single official GitHub OTA channel.
+- **Documentation & Regression Tests:** updated `README.md` to recommend `install-hackura-launcher.cmd`, clarified automatic ADB→CarPlay reset on vehicle power-cycle, added official Acura factory OTA prevention guidance (`Home → System Updates → MENU → Auto Download`), and added `tests/test-windows-installer.py` wired into CI.
+
+### Fixed
+- **Windows PowerShell 5.1 `NativeCommandError` on ADB Startup (`install-hackura-launcher.ps1`, `rdx-kit/builder/Hackura-Builder.ps1`):** replaced bare `& $adb ...` / `& $javac` / `& $keytool` / child PowerShell invocations under `$ErrorActionPreference = 'Stop'` with `System.Diagnostics.Process`-based `Invoke-NativeCommand` + `Invoke-AdbTool` so normal ADB daemon stderr messages (such as `* daemon not running; starting now at tcp:5037`) never crash Windows PowerShell 5.1 installations.
+
 ## [Phone 5.6.6 / Vehicle mirror35] - 2026-12-27
 
 Introduces the **Universal Zero-OEM Vehicle APK** and **1-Tap GitHub Phone-to-Car OTA Updates** — install once with a laptop in ~10 seconds (no JDK 17 or Android SDK required), then receive all future vehicle and phone updates directly from GitHub straight on your phone over Wi-Fi.

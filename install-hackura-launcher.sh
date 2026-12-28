@@ -181,7 +181,7 @@ run_full_auto() {
 
   echo
   echo ">>> [Stage 3/3] Android Phone (Hackura Launcher v5.6.6)"
-  echo "1. Unplug the laptop from the car (and switch car USB Mode back from ADB to CARPLAY)."
+  echo "1. Unplug the laptop from the car."
   echo "2. Plug your Android phone into this laptop with USB debugging enabled."
   read -rp "Press Enter when your Android phone is connected..." _
   if ! install_phone; then
@@ -194,10 +194,11 @@ run_full_auto() {
   echo " ALL DONE! Acura RDX/TLX (0.9-T400-mirror35) & Phone (Hackura Launcher v5.6.6) are ready."
   echo "================================================================="
   echo "Next steps in the car:"
-  echo "  1. Confirm car USB Mode is back on CARPLAY, then power the car off and back on."
-  echo "  2. Open Hackura Launcher on your phone -> tap 'Connect Hands-Free Standby'."
-  echo "  3. Use Precision Launcher on your RDX/TLX to switch between Android Auto, YouTube, Plex, Spotify & more."
-  echo "  4. Side Panel toggles between Android Auto and Precision Launcher anytime."
+  echo "  1. Unplug your laptop and power the car OFF and back ON (power-cycling exits ADB and restores CarPlay/AA automatically)."
+  echo "  2. Important: disable Acura Wi-Fi Auto Download (Home -> System Updates -> MENU -> Auto Download) and decline factory OTA install prompts while Hackura is installed."
+  echo "  3. Open Hackura Launcher on your phone -> tap 'Connect Hands-Free Standby'."
+  echo "  4. Use Precision Launcher on your RDX/TLX to switch between Android Auto, YouTube, Plex, Spotify & more."
+  echo "  5. Side Panel toggles between Android Auto and Precision Launcher anytime."
 }
 
 usage() {

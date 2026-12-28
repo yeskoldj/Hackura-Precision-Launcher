@@ -166,8 +166,15 @@ function Resolve-Adb {
 function Invoke-Adb([string[]]$ArgList) {
     $adb = Resolve-Adb
     $a = @(); if ($Serial) { $a += @('-s', $Serial) }; $a += $ArgList
-    $out = & $adb @a 2>&1
-    return @{ Code = $LASTEXITCODE; Out = ($out | Out-String) }
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $out = & $adb @a 2>&1
+        $rc = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+    return @{ Code = $rc; Out = ($out | Out-String) }
 }
 
 # Read-only pull of the car-specific inputs: the Honda AA sink APK (holds the three creds) and the vendor native lib.
@@ -366,7 +373,13 @@ function Test-BuiltApk([string]$ApkPath) {
     $aapt = "$($Bx.Sdk)/build-tools/32.0.0/aapt$exe"
     $r = [ordered]@{ Apk = $ApkPath }
     if (Test-Path -LiteralPath $aapt) {
-        $dump = & $aapt dump badging $ApkPath 2>&1 | Out-String
+        $prev = $ErrorActionPreference
+        $ErrorActionPreference = 'Continue'
+        try {
+            $dump = & $aapt dump badging $ApkPath 2>&1 | Out-String
+        } finally {
+            $ErrorActionPreference = $prev
+        }
         $r.Package = ([regex]::Match($dump, "package: name='([^']+)'")).Groups[1].Value
         $r.VersionName = ([regex]::Match($dump, "versionName='([^']+)'")).Groups[1].Value
     }
