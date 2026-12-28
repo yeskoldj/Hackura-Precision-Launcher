@@ -14,7 +14,28 @@
         "ro.sf.lcd_density": "160"
       },
       "screen": "1920x720",
-      "packages": [ "com.honda.settings", "com.honda.androidauto.projection.sink" ]
+      "packages": [
+        "com.honda.settings",
+        "com.honda.androidauto.projection.sink"
+      ]
+    },
+    {
+      "name": "EXPERIMENTAL: Acura gen1CBD_HS head unit (incremental 168 - 2021 RDX Canada, parked test)",
+      "require": {
+        "ro.product.brand": "Acura",
+        "ro.product.manufacturer": "DENSO",
+        "ro.product.device": "gen1CBD_HS",
+        "ro.build.version.release": "5.1.1",
+        "ro.build.version.sdk": "22",
+        "ro.build.id": "LMY48P",
+        "ro.build.version.incremental": "168",
+        "ro.sf.lcd_density": "160"
+      },
+      "screen": "1920x720",
+      "packages": [
+        "com.honda.settings",
+        "com.honda.androidauto.projection.sink"
+      ]
     }
   ]
 }

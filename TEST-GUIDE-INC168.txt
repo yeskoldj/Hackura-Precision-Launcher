@@ -1,0 +1,132 @@
+HACKURA PRECISION LAUNCHER v5.6.6 / mirror35
+EXPERIMENTAL TEST BUILD FOR ACURA RDX FIRMWARE INCREMENTAL 168
+================================================================
+
+STATUS: EXPERIMENTAL / PARKED TESTING ONLY
+Do NOT treat incremental 168 as fully confirmed until all parked checks below
+succeed on your vehicle and logs are reviewed.
+
+WHAT CHANGED VS OFFICIAL v5.6.6-mirror35:
+- Vehicle APK (rdx-kit/universal/HackuraVehicle.apk): IDENTICAL to official
+  v5.6.6-mirror35 (Zero-OEM, 0 bytes of Honda/Acura binaries).
+- Phone APK (phone-app/HackuraLauncher.apk): IDENTICAL to official v5.6.6.
+- Installer scripts & safety checks: IDENTICAL (no checks weakened).
+- rdx-kit/installer/compat-profiles.json: Added ONE explicit experimental
+  profile for ro.build.version.incremental = 168 (strict match on all 11
+  properties; profile 14 remains untouched).
+- Added START-WINDOWS-TEST-168.cmd so you do not need to edit JSON or type
+  PowerShell execution-policy commands manually.
+
+----------------------------------------------------------------
+1. BEFORE YOU START (PARKED, IGNITION ON)
+----------------------------------------------------------------
+1. Extract this entire ZIP to a short folder such as C:\HackuraTest168.
+2. Park the vehicle, turn ignition ON, and unplug your phone.
+3. Put the Acura head unit into ADB mode (Settings -> System -> About ->
+   tap Build Number 7 times if needed -> Developer Options -> USB Debugging ON
+   + USB Mode -> ADB), connect a USB data cable to the center-console
+   Android Auto/CarPlay port, and accept the RSA prompt on the car screen.
+4. Double-click START-WINDOWS-TEST-168.cmd.
+
+----------------------------------------------------------------
+2. PARKED TESTING CHECKLIST
+----------------------------------------------------------------
+[ ] Step A (Optional read-only hash check):
+    In START-WINDOWS-TEST-168.cmd, press [5] to save read-only MD5 hashes of
+    libautoreceiver_jni.so, AndroidAuto.apk, and the 3 Honda framework JARs
+    to rdx-kit\installer\reports\inc168-oem-hashes.txt (pulls NO OEM files).
+
+[ ] Step B (Verify Compat Match):
+    Press [3] (Compatibility Check Only). Confirm it reports:
+    MATCH with "EXPERIMENTAL: Acura gen1CBD_HS head unit (incremental 168 ...)"
+
+[ ] Step C (Install):
+    Press [1] (Vehicle + Phone) or [2] (Vehicle Only).
+    Wait for install to complete (~10 seconds, Universal Zero-OEM APK).
+
+[ ] Step D (Power-Cycle the Car):
+    Unplug your laptop, turn the vehicle completely OFF, wait ~10 seconds,
+    and turn the vehicle back ON.
+    (Note: Power-cycling automatically exits ADB and reverts USB Mode to
+    CarPlay / Android Auto -- no need to switch USB Mode back manually.)
+    If Honda shows a "Non authorized" popup at boot, tap Dismiss (NEVER tap
+    "Remove all").
+
+[ ] Step E (Parked Runtime Verification):
+    1. On the car, disable Honda's stock Android Auto for your phone
+       (Settings -> Connections -> Android Auto -> [Your Phone] -> Disable).
+    2. Tap the Hackura icon (All Apps -> Hackura):
+       - Confirm Precision Launcher opens at 1920x720 with touchpad cursor.
+    3. Plug in your Android phone (or test Wireless AA after USB setup):
+       - Confirm fullscreen 1920x720 Android Auto video appears (this proves
+         OemAssetLoader loaded libautoreceiver_jni.so and credentials from
+         your car's /system/app/AndroidAuto/ under Android 5.1 SELinux).
+       - Confirm audio plays cleanly and touchpad / Back / Side-Panel button
+         work properly.
+       - Confirm reverse camera still displays normally when shifting to R
+         (stay parked / foot on brake).
+    4. Note your exact Acura Software Version from:
+       Car Settings -> System -> About (for example, D.1.6.2 or D.1.6.3).
+
+----------------------------------------------------------------
+3. LOG COLLECTION INSTRUCTIONS
+----------------------------------------------------------------
+If anything misbehaves -- OR once parked testing passes so we can confirm
+OemAssetLoader (OEM_NATIVE_LOADED / OEM_CREDS_LOADED) for official support:
+
+1. In the car: hold the Side-Panel button (parked) -> Hackura Settings ->
+   Developer -> tap "Save logs".
+2. Put the car in ADB mode, reconnect your laptop, open
+   START-WINDOWS-TEST-168.cmd, and press [4] (Collect Car Logs).
+3. Share the saved files from:
+   - rdx-kit\installer\car-logs\
+   - rdx-kit\installer\reports\compatibility-*.txt
+   - rdx-kit\installer\reports\inc168-oem-hashes.txt (if run)
+   Plus your Acura Software Version (D.1.x.x).
+   (Do NOT upload any APK or .so files.)
+
+----------------------------------------------------------------
+IMPORTANT: PREVENTING FACTORY ACURA OTA UPDATES
+----------------------------------------------------------------
+A future Honda/Acura factory OTA firmware update could change system files
+or security policies and break Hackura. Follow these steps from the official
+Acura RDX / TLX Owner's Manual:
+
+1. Disable Wi-Fi Auto Download in the Acura head unit:
+   Home -> System Updates -> MENU -> Auto Download
+   -> For each saved Wi-Fi access point (including home Wi-Fi or hotspot),
+      turn Auto Download OFF / Disallow.
+2. Do NOT accept factory System Update install prompts while Hackura is
+   installed:
+   - Acura's built-in TCU/cellular module has no permanent "master off"
+     toggle for checking updates, so a notification may still appear.
+   - Acura does NOT force-install updates silently without confirmation.
+   - If prompted ("Install Now" / "Install while Vehicle OFF"), ALWAYS
+     postpone/decline it until Hackura confirms compatibility.
+3. If you ever decide to install a factory Acura OTA update later:
+   Uninstall Hackura FIRST (Method A or B below), install the Acura update
+   on a clean stock head unit, then run the Compat check before reinstalling.
+
+----------------------------------------------------------------
+4. VERIFIED ROLLBACK PROCEDURE (RETURN TO STOCK)
+----------------------------------------------------------------
+You can completely remove Hackura at any time using either method:
+
+Method A - From Laptop (Recommended, saves logs automatically):
+1. Put the car in ADB mode and plug in your laptop.
+2. Open START-WINDOWS-TEST-168.cmd and press [6] (ROLLBACK: Uninstall).
+   This saves car logs, removes Hackura, restores Wi-Fi scans, Accessibility,
+   and install_non_market_apps=0.
+3. Unplug laptop and power-cycle the vehicle.
+   (Optional: if you are done testing permanently and also want Honda's
+   "Non authorized" warning history cleared, run:
+   powershell -ExecutionPolicy Bypass -File rdx-kit\installer\Hackura-Installer.ps1 -Action Uninstall -SaveLogs -ReturnToStock)
+
+Method B - Directly in the Car (No Laptop Required):
+1. While parked, open Hackura Settings -> Developer ->
+   tap "Clean Uninstall (Dealer Mode)" twice to confirm.
+2. This stops Wireless AA, disables Persistent Mode and Accessibility,
+   resets install_non_market_apps=0, deletes private ota/logs/oem caches,
+   and opens Android's native Uninstall confirmation dialog.
+3. Re-enable Honda's stock Android Auto for your phone in Acura Settings if
+   desired, then power-cycle the vehicle.
