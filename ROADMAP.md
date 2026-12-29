@@ -12,6 +12,19 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Shipped & Completed
 
+### `v5.6.24-mirror49`
+- **OEM IDS Individual Settings & Dynamic Mode Smoothness:** Holding the physical Acura IDS button temporarily yields Hackura (`com.honda.ids.PersonalIDSActivity`) without stopping Android Auto, media, Standby, or Split Screen, and auto-restores on close (canceling on physical Home); debounces `VehicleIDSDialog` accessibility IPC (`450ms`) and pauses 1Hz clock redraws (`3.2s`) during Dynamic Mode animations.
+- **Wireless AA Layout & Profiles Freeze Fix:** Eliminates hidden `1920×720` Android Auto `TextureView` GPU overdraw behind fullscreen Launcher/Menu/Tour, replaces `CoachTourOverlayView` `drawRoundRect` `PathCache` allocations with axis-aligned `drawRect` borders + `LAYER_TYPE_NONE`, defers `What's New → Show me` mount, and hoists preview `Typeface.create()` out of `onDraw()`.
+
+### `v5.6.23-mirror48` & `v5.6.22-mirror48`
+- **Optional Instant Release Push (Firebase Spark + GitHub OIDC):** Phone-only FCM HTTP v1 notifications with zero permanent keys, user toggle under `Settings → Updates & Notifications`, and shared `notified_key` deduplication alongside the 2-hour OTA polling fallback.
+- **Independent Ignition-Based Cinematic Welcome:** Decoupled `WelcomeLayer` plays once per genuine ignition cycle across wired AA, wireless AA, dongles, Bluetooth-only, or zero-phone cold boots without interrupting AA setup; first-time installs default to a vehicle-neutral Hackura Precision intro until an Acura model & color is chosen.
+
+### `v5.6.21-mirror47` / `v5.6.20-mirror46` / `v5.6.19-mirror45` / `v5.6.18-mirror44` / `v5.6.17-mirror43`
+- **Native Sport Performance Timers & Linux/macOS Parity (`mirror47`):** Real GPS `0–30`, `0–60`/`0–100`, `1/8 mi`, `1/4 mi` + trap, `60–0` braking, directional Peak G Hold (Lat/Accel/Brake), selectable Volume HUD styles, theme-synced Now Playing progress bar, Full Tour SGX544 4-rect scrim fix, Wi-Fi OTA busy-lock/ETag hardening, and `install-hackura-launcher.sh` parity.
+- **Auto-Pause Wireless AA for Vehicle OTA (`mirror46`):** Automatically toggles Hackura Wireless AA OFF when tapping Install and restores it after completion.
+- **Now Playing MID v2.1 & Phone Update UX (`mirror43–45`):** Enlarged `98×98` / `72×72` + giant speed layouts, clean 3.5s Song ↔ Artist top-line alternation, live phone self-update percentage, and 3–5s Android installer wait guard.
+
 ### `v5.6.16-mirror42`
 - **Now Playing MID (Suggested by Jono):** Selectable native `120×120` Acura speedometer MID mode under `Cockpit Menu → Cluster & Sport → Now Playing MID` with three display options (**Media Only**, **Media + Speed**, and **Media + Road Info** with verified OEM speed limit when available), live album artwork, song title, artist, playback progress bar, Car Browser artwork extraction (Spotify, YouTube, YT Music, Plex) alongside Android Auto media, active theme & IDS Drive Mode sync, automatic navigation priority & restoration, anti-flicker change-signature throttling, and independent per-driver persistence.
 
@@ -48,13 +61,9 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Upcoming Coordinated Releases
 
-### Next Milestone — `v5.6.12` (Linux / macOS Installer Recovery Parity)
-- **Linux / macOS Installer Parity:** Bring interactive phone recovery (`[R/S/C]`) to `install-hackura-launcher.sh`.
-
-### Milestone — `v5.7.0 / mirror38` (Native $0 Sport Cockpit & Cluster MID Expansion)
+### Next Milestone — Native `$0` Sport Cockpit & Cluster MID Expansion
 *Strict rule: never display estimated or unsupported values as genuine OEM data.*
-- **Performance Telemetry Suite:** `0–30`, `0–60`, `0–100 km/h`, `1/8 mi`, `1/4 mi`, braking distance, and **Peak G-Force Hold** (using verified `com.honda.auto.autovcs.g_forces` + GPS).
-- **Visual Speed Limit & Route Weather:** Native speed-limit sign rendering in the 120×120 MID (from verified OEM nav info) + phone-synced exterior weather widget for Launcher & MID top line.
+- **Visual Speed Limit & Route Weather:** Expanded native speed-limit sign rendering in the 120×120 MID (from verified OEM nav info) + phone-synced exterior weather widget for Launcher & MID top line.
 - **Native Climate & Additional OEM Investigation:** Audit remaining unprotected Honda/Acura broadcasts (`com.honda.auto.*`) on `gen1CBD_HS` for genuine read-only climate/vehicle state.
 
 ### Future Research Only — Bluetooth OBD-II Integration

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 48,
+  "latestVehiclePublished": 49,
   "highlights": [
     {
       "id": "independent_welcome",
@@ -172,6 +172,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 49,
+      "scope": "vehicle",
+      "text": "Fixed OEM IDS Individual Settings (holding the physical IDS button) appearing behind Hackura — now temporarily yields without interrupting Android Auto, media, Standby, or Split Screen and auto-restores on close; reduced Dynamic Mode animation stutter via 450ms Binder debounce and quiet-clock pauses; eliminated occluded AA GPU overdraw and SGX544 PathCache/Typeface stalls in Layout & Profiles under Wireless AA."
+    },
     {
       "minVehicle": 48,
       "scope": "both",

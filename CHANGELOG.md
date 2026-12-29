@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.24** | Update from the app | **Yes: mirror49 (1-Tap Wi-Fi OTA)** — OEM IDS Individual Settings yield/auto-restore, Dynamic Mode animation lag mitigation & Wireless AA Layout & Profiles GPU/SGX544 freeze fix |
 | **5.6.23** | Update from the app | Nothing to do if you have **mirror48** (Optional Instant Release Push via Firebase FCM HTTP v1 + GitHub OIDC, user-controlled toggle & deduplicated fallback) |
 | **5.6.22** | Update from the app | **Yes: mirror48 (1-Tap Wi-Fi OTA)** — Independent Ignition-Based Cinematic Welcome + Vehicle-Neutral first-time Hackura Precision intro |
 | **5.6.21** | Update from the app | **Yes: mirror47 (1-Tap Wi-Fi OTA)** — Full Tour SGX544 freeze fix, Native Sport Performance Timers (0-30 / 0-60 / 1/8 / 1/4 / 60-0 / Peak G), Volume HUD styles, Now Playing progress bar, OTA/ETag reliability fixes & Linux/macOS installer parity |
@@ -37,6 +38,25 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.24 / Vehicle mirror49] - 2026-12-29
+
+Stability & hardware-polish release addressing two community-reported regressions from `v5.6.23 / mirror48` on Android 5.1.1 / TI Jacinto 6 (PowerVR SGX544).
+
+### Fixed
+- **OEM IDS Individual Settings (`com.honda.ids.PersonalIDSActivity`) Hidden Behind Hackura (`CockpitLogic`, `PermissionClickService`, `AaOverlayService`):**
+  - Holding the physical Acura IDS knob opens `com.honda.ids.PersonalIDSActivity` (a standard `TYPE_BASE_APPLICATION` Activity) rather than the high-Z `com.honda.ids.VehicleIDSDialog` system overlay.
+  - Added explicit window classification (`IDS_WIN_INDIVIDUAL` vs `IDS_WIN_DIALOG`) and a pure state machine (`CockpitLogic.OemYieldState`).
+  - When Individual Settings opens, Hackura temporarily yields its overlay (`FLAG_NOT_FOCUSABLE | FLAG_NOT_TOUCHABLE` + `alpha = 0f`) and suspends Side-Panel key capture **without** terminating Android Auto, media playback, Standby, or Split Screen.
+  - Automatically restores the previous Hackura session as soon as Individual Settings closes (backed by both window events and a lightweight 600ms Android 5.1.1 Back-press watcher), and cancels auto-restore cleanly if the driver explicitly presses physical Home.
+- **Dynamic Mode (`VehicleIDSDialog`) Animation Stutter (`PermissionClickService`, `AaOverlayService`, `CarLauncherView`):**
+  - Debounced `observeIdsDialog()` accessibility tree traversal by `450ms` so Hackura stops hitting synchronous Binder IPC while Acura's `VehicleIDSDialog` initializes its hardware H.264 `MediaPlayer` animation.
+  - Pauses Precision Launcher's 1Hz clock/network redraw tick for `3.2s` (`setTransientQuiet(true)`) while the Dynamic Mode animation plays, preserving full IDS theme synchronization.
+- **Layouts & Profiles Freeze Under Wireless Android Auto (`AaOverlayService`, `CoachTourOverlayView`, `CarLauncherView`):**
+  - Eliminated hidden `1920×720` `TextureView` (`GL_TEXTURE_EXTERNAL_OES`) GPU overdraw while fullscreen Precision Launcher, Cockpit Menu, or guided tips cover Android Auto (guarded by `surfaceReady` so initial `SurfaceTexture` creation is never blocked).
+  - Removed the remaining `canvas.drawRoundRect(..., strokeWidth=10f)` SGX544 `PathCache` allocation on `ANCHOR_CARDS` (`1420×560`, step 1 of `Layout & Profiles`), replacing it with pure axis-aligned `canvas.drawRect(...)` borders, `LAYER_TYPE_NONE`, and `58dp` touchpad targets.
+  - Deferred `What's New → Show me (Tour)` overlay mount via `post(...)` and hoisted `Typeface.create()` out of `AppPanelPreviewView.onDraw()` and `QuickSwitcherPreviewView.onDraw()`.
+- Added regression suite (`tests/test-oem-ids-and-gpu.py`, 18/18 total host test suites passing).
 
 ## [Phone 5.6.23 / Vehicle mirror48] - 2026-12-29
 

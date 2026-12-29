@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 48;
+    static final int LATEST_VEHICLE = 49;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -156,6 +156,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(49, "vehicle", "Fixed OEM IDS Individual Settings (holding the physical IDS button) appearing behind Hackura — now temporarily yields without interrupting Android Auto, media, Standby, or Split Screen and auto-restores on close; reduced Dynamic Mode animation stutter via 450ms Binder debounce and quiet-clock pauses; eliminated occluded AA GPU overdraw and SGX544 PathCache/Typeface stalls in Layout & Profiles under Wireless AA."),
         new MinorFix(48, "both", "Decoupled the welcome animation from Android Auto and launcher visibility: upgrades aa.overlay.VIDEO in-place without interrupting playback, adds Honda OEM LCD ignition detection, prevents false replays on AA/Wi-Fi reconnects, yields immediately to reverse camera & OEM safety screens, and defaults first-time installs to a vehicle-neutral Hackura Precision intro."),
         new MinorFix(47, "both", "Fixed Full Tour freeze on Android 5.1.1 / PowerVR SGX544 (4-rect scrim + non-focus-stealing overlay + deferred mount), added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar, hardened Wi-Fi OTA busy-lock & GitHub ETag 304 caching, and brought Linux/macOS installer parity."),
         new MinorFix(46, "both", "Vehicle OTA now automatically pauses Hackura Wireless AA when tapping Install (plus a 1-tap Pause Wireless AA button in System -> Updates so the car reconnects to your hotspot) and automatically restores Wireless AA after installation completes."),
@@ -189,6 +190,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.24", "49",
+            "49|OEM IDS Individual Settings & Dynamic Mode Smoothness: holding the physical Acura IDS button now temporarily yields Hackura so Acura's native Individual Settings screen (engine, steering, suspension) opens cleanly on top without interrupting Android Auto, audio, Standby, or Split Screen, and automatically restores your session when closed; debounces accessibility IPC and pauses 1Hz clock redraws during Dynamic Mode animations to reduce stutter.",
+            "49|Wireless AA Layout & Profiles Freeze Fix: eliminates hidden 1920x720 Android Auto TextureView GPU overdraw behind fullscreen Launcher/Menu/Tips, removes remaining SGX544 PathCache rounded-rect spotlight allocations, defers What's New guided-tip mount, and hoists preview font allocations out of onDraw."},
         {"5.6.23", "",
             "|Instant Release Push Notifications (Optional FCM): get notified immediately when official Hackura releases publish via Google Firebase Cloud Messaging (free Spark plan, OIDC zero-key GitHub Actions). Toggle ON/OFF anytime under Settings \u2192 Updates & Notifications; existing 2-hour OTA polling remains active as a fallback with strict deduplication so you never get duplicate alerts. Phone-only update (vehicle stays on mirror48)."},
         {"5.6.22", "48",

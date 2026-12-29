@@ -321,6 +321,86 @@ final class CockpitLogic {
             || p.contains("emergency");
     }
 
+    static final int IDS_WIN_NONE = 0, IDS_WIN_DIALOG = 1, IDS_WIN_INDIVIDUAL = 2;
+
+    /**
+     * Classifies Acura IDS (Dynamic Mode) windows from Accessibility events:
+     * - IDS_WIN_DIALOG: transient dial overlay (com.honda.ids.VehicleIDSDialog — already draws above Hackura)
+     * - IDS_WIN_INDIVIDUAL: full-screen Individual Mode settings activity (com.honda.ids.PersonalIDSActivity —
+     *   a normal Activity that would be hidden behind TYPE_SYSTEM_ERROR unless Hackura temporarily yields)
+     */
+    static int classifyIdsWindow(String pkg, String cls) {
+        String p = pkg == null ? "" : pkg.trim();
+        String c = cls == null ? "" : cls.trim();
+        String cl = c.toLowerCase(java.util.Locale.US);
+        if (cl.contains("personalids")) return IDS_WIN_INDIVIDUAL;
+        if (!"com.honda.ids".equals(p)) return IDS_WIN_NONE;
+        if (cl.contains("vehicleidsdialog") || cl.contains("dialog")) return IDS_WIN_DIALOG;
+        return IDS_WIN_INDIVIDUAL;
+    }
+
+    /** True for transient system UI overlays (volume/toasts) that must not prematurely end an OEM IDS yield. */
+    static boolean isTransientSystemPackage(String pkg) {
+        return "com.android.systemui".equals(pkg) || "android".equals(pkg);
+    }
+
+    /**
+     * Pure state machine governing temporary overlay yield for native Acura OEM IDS Individual Settings
+     * (without terminating Android Auto, media playback, or Standby) and automatic session restore on close.
+     */
+    static final class OemYieldState {
+        private boolean yielded;
+        private String pkg = "";
+        private long yieldedAtMs;
+
+        boolean isYielded() { return yielded; }
+        String yieldedPkg() { return pkg; }
+        long yieldedAtMs() { return yieldedAtMs; }
+
+        /** Begins temporary yield only when Hackura is currently visible and not manually minimized. */
+        boolean beginYield(String targetPkg, boolean overlayVisible, boolean alreadyMinimized, long nowMs) {
+            if (!overlayVisible || alreadyMinimized || yielded) return false;
+            yielded = true;
+            pkg = targetPkg == null ? "" : targetPkg;
+            yieldedAtMs = nowMs;
+            return true;
+        }
+
+        /** User explicitly pressed physical Home while yielded -> cancel auto-restore so Honda Home stays up. */
+        boolean onUserHome() {
+            if (!yielded) return false;
+            reset();
+            return true;
+        }
+
+        /** Evaluates a foreground window change while yielded; returns true when Hackura should auto-restore. */
+        boolean shouldRestoreOnWindow(String nextPkg, String nextCls, boolean homePressed) {
+            if (!yielded) return false;
+            if (homePressed) {
+                reset();
+                return false;
+            }
+            if (nextPkg == null || nextPkg.isEmpty()) return false;
+            if (classifyIdsWindow(nextPkg, nextCls) != IDS_WIN_NONE) return false;
+            if (isTransientSystemPackage(nextPkg) || isOemPriorityPackage(nextPkg)) return false;
+            reset();
+            return true;
+        }
+
+        /** Evaluates window-list polling while yielded; returns true once IDS activity disappears safely. */
+        boolean shouldRestoreWhenAbsent(boolean idsWindowPresent, boolean oemPriorityPresent) {
+            if (!yielded || idsWindowPresent || oemPriorityPresent) return false;
+            reset();
+            return true;
+        }
+
+        void reset() {
+            yielded = false;
+            pkg = "";
+            yieldedAtMs = 0L;
+        }
+    }
+
     static int normalizeClockStyle(int mode) {
         return (mode < 0 || mode > 6) ? 0 : mode;
     }

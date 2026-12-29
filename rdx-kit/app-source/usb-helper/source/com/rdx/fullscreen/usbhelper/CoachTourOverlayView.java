@@ -68,6 +68,7 @@ final class CoachTourOverlayView extends FrameLayout {
         this.callbacks = callbacks;
 
         setWillNotDraw(false);
+        setLayerType(View.LAYER_TYPE_NONE, null);
         setClickable(true);
         setFocusable(false);
         setFocusableInTouchMode(false);
@@ -81,13 +82,11 @@ final class CoachTourOverlayView extends FrameLayout {
         scrimPaint.setColor(0xBA04060B);
         scrimPaint.setStyle(Paint.Style.FILL);
 
-        glowPaint.setColor(withAlpha(accentColor, 0x55));
-        glowPaint.setStyle(Paint.Style.STROKE);
-        glowPaint.setStrokeWidth(10f);
+        glowPaint.setColor(withAlpha(accentColor, 0x48));
+        glowPaint.setStyle(Paint.Style.FILL);
 
         ringPaint.setColor(withAlpha(accentColor, 0xEE));
-        ringPaint.setStyle(Paint.Style.STROKE);
-        ringPaint.setStrokeWidth(3f);
+        ringPaint.setStyle(Paint.Style.FILL);
 
         card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
@@ -313,8 +312,18 @@ final class CoachTourOverlayView extends FrameLayout {
         if (l > 0f && b > t) canvas.drawRect(0f, t, l, b, scrimPaint);
         if (r < w && b > t) canvas.drawRect(r, t, w, b, scrimPaint);
 
-        canvas.drawRoundRect(spotlightRect, 20f, 20f, glowPaint);
-        canvas.drawRoundRect(spotlightRect, 20f, 20f, ringPaint);
+        // Pure axis-aligned highlight borders (zero PathCache rounded-rect stroke mask allocation on SGX544/API 22)
+        float g = 8f;
+        canvas.drawRect(l - g, t - g, r + g, t, glowPaint);
+        canvas.drawRect(l - g, b, r + g, b + g, glowPaint);
+        canvas.drawRect(l - g, t, l, b, glowPaint);
+        canvas.drawRect(r, t, r + g, b, glowPaint);
+
+        float rw = 3f;
+        canvas.drawRect(l - rw, t - rw, r + rw, t, ringPaint);
+        canvas.drawRect(l - rw, b, r + rw, b + rw, ringPaint);
+        canvas.drawRect(l - rw, t, l, b, ringPaint);
+        canvas.drawRect(r, t, r + rw, b, ringPaint);
     }
 
     private TextView label(Context ctx, String text, float px, int color, boolean bold) {
@@ -330,7 +339,8 @@ final class CoachTourOverlayView extends FrameLayout {
         TextView b = label(ctx, text, (primary ? 18f : 16f) * textScale, color, primary);
         b.setGravity(Gravity.CENTER);
         b.setClickable(true);
-        b.setPadding(primary ? 28 : 18, 13, primary ? 28 : 18, 13);
+        b.setMinHeight(58);
+        b.setPadding(primary ? 30 : 20, 14, primary ? 30 : 20, 14);
         b.setBackground(rounded(fill, 14f, stroke, primary ? 2 : 1));
         return b;
     }

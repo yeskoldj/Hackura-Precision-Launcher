@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 48;
+    static final int LATEST_VEHICLE_PUBLISHED = 49;
 
     static final class Highlight {
         final String id;
@@ -158,6 +158,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(49, "vehicle", "Fixed OEM IDS Individual Settings (holding the physical IDS button) appearing behind Hackura — now temporarily yields without interrupting Android Auto, media, Standby, or Split Screen and auto-restores on close; reduced Dynamic Mode animation stutter via 450ms Binder debounce and quiet-clock pauses; eliminated occluded AA GPU overdraw and SGX544 PathCache/Typeface stalls in Layout & Profiles under Wireless AA."),
         new MinorFix(48, "both", "Decoupled the welcome animation from Android Auto and launcher visibility: upgrades aa.overlay.VIDEO in-place without interrupting playback, adds Honda OEM LCD ignition detection, prevents false replays on AA/Wi-Fi reconnects, yields immediately to reverse camera & OEM safety screens, and defaults first-time installs to a vehicle-neutral Hackura Precision intro."),
         new MinorFix(47, "both", "Fixed Full Tour freeze on Android 5.1.1 / PowerVR SGX544 (4-rect scrim + non-focus-stealing overlay + deferred mount), added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar, hardened Wi-Fi OTA busy-lock & GitHub ETag 304 caching, and brought Linux/macOS installer parity."),
         new MinorFix(46, "both", "Vehicle OTA now automatically pauses Hackura Wireless AA when tapping Install (plus a 1-tap Pause Wireless AA button in System -> Updates so the car reconnects to your hotspot) and automatically restores Wireless AA after installation completes."),
@@ -175,6 +176,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror49: OEM IDS Individual Settings & Wireless AA GPU/Layout Freeze Fix — classifies com.honda.ids.PersonalIDSActivity vs com.honda.ids.VehicleIDSDialog (CockpitLogic.OemYieldState), temporarily yields Hackura's overlay (non-focusable/non-touchable/alpha=0) while holding the physical IDS knob so native Individual settings work normally without interrupting AA, audio, Standby, or Split Screen and auto-restores on close (cancels on physical Home); debounces VehicleIDSDialog accessibility IPC by 450ms and pauses 1Hz clock redraws for 3.2s during Dynamic Mode animations; eliminates occluded 1920x720 TextureView overdraw behind fullscreen Launcher/Menu/Tour, replaces CoachTourOverlayView drawRoundRect PathCache with pure axis-aligned drawRect borders + LAYER_TYPE_NONE, defers What's New Tour mount, and hoists Typeface.create out of AppPanelPreviewView & QuickSwitcherPreviewView onDraw.",
             "mirror48: Independent Cinematic Welcome Experience — decoupled WelcomeLayer onto container above both AA and Launcher, upgraded aa.overlay.VIDEO in-place without tearing down live welcome playback, improved genuine ignition-cycle detection with Honda OEM LCD_STATUS_CHANGED + 10s wake coalescing (eliminating false 5-min AA/Wi-Fi reconnect replays), added cold-boot zero-phone cached welcome startup, reverse camera / OEM safety yield, in-car Welcome selector (Off/Precision/Sport), and a vehicle-neutral Hackura Precision intro for first-time installs before a vehicle model/color is chosen.",
             "mirror47: Fixed Full Tour freeze on PowerVR SGX544/API 22 (replaced full-screen EVEN_ODD path cutout with 4-rect scrim, prevented key focus stealing, deferred layout/mount, added tap-outside escape); added Native Sport Performance Timers (0-30, 0-60/0-100, 1/8 mi, 1/4 mi + trap, 60-0 braking, directional Peak G Hold) fed strictly by real GPS + OEM G-Forces; added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar; added auto-cleanup of installed staged OTA APKs, CastService otaBusy disconnect/watchdog reset, GitHub ETag 304 caching, and Linux/macOS installer parity.",
             "mirror46: Automatically pauses Hackura Wireless AA (stopping P2P/AA session & restoring Wi-Fi station) and releases overlays cleanly 350ms before launching Android's PackageInstaller when Install is tapped, then auto-restores Wireless AA on MY_PACKAGE_REPLACED / next launch; also adds a 1-tap Pause/Resume Wireless AA control inside Cockpit Menu -> System -> Updates.",

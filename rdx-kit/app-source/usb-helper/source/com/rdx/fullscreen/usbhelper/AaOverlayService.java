@@ -81,8 +81,14 @@ public final class AaOverlayService extends Service {
     private WelcomeLayer welcome;
     private boolean welcomeTouch, welcomeBack;
     private volatile boolean oemPriorityActive;
+    private final CockpitLogic.OemYieldState oemYield = new CockpitLogic.OemYieldState();
     private final Runnable clearOemPriority = new Runnable() {
         @Override public void run() { oemPriorityActive = false; }
+    };
+    private final Runnable clearTransientQuiet = new Runnable() {
+        @Override public void run() {
+            if (launcherView != null) launcherView.setTransientQuiet(false);
+        }
     };
     private boolean welcomeActive() { return welcome != null && welcome.active(); }
     private CarLauncherView launcherView;
@@ -300,7 +306,8 @@ public final class AaOverlayService extends Service {
      */
     static boolean shouldConsumeSidePanelKey() {
         AaOverlayService s = instance;
-        return s != null && s.container != null && !s.testMode && !s.destroyed && !s.homeToggle.minimized();
+        return s != null && s.container != null && !s.testMode && !s.destroyed
+            && !s.homeToggle.minimized() && !s.oemYield.isYielded();
     }
 
     static long sidePanelLongMs() {
@@ -470,6 +477,12 @@ public final class AaOverlayService extends Service {
         s.handler.post(new Runnable() { public void run() {
             if (s.container == null || s.testMode) return;
             s.handler.removeCallbacks(s.settingsWatch); // Home means Home: never bring AA back after it
+            if (s.oemYield.onUserHome()) {
+                // User pressed Home while inside native OEM IDS Individual Settings: stay minimized cleanly
+                s.homeToggle.minimizedByBack();
+                s.goHondaHome("home-from-oem-ids");
+                return;
+            }
             int decision = s.homeToggle.onHome(SystemClock.uptimeMillis());
             Log.i(TAG, "HOME_KEY decision=" + decision + " minimized=" + s.homeToggle.minimized());
             if (decision == HomeToggle.MINIMIZE) s.minimizeOverlay();
@@ -478,6 +491,120 @@ public final class AaOverlayService extends Service {
             if (s.homeToggle.minimized()) s.goHondaHome("home");
 
         }});
+    }
+
+    /**
+     * Temporarily yields Hackura's overlay for native Acura OEM IDS Individual Settings
+     * (com.honda.ids.PersonalIDSActivity) WITHOUT terminating Android Auto, media playback,
+     * Standby, or Split Screen state.
+     */
+    static void onOemSettingsYield(final String pkg) {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() { s.yieldForOemSettings(pkg); }
+        });
+    }
+
+    /** Automatically restores the exact previous Hackura session once OEM IDS Individual Settings closes. */
+    static void onOemSettingsClosed(final String nextPkg, final String nextCls) {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() {
+                if (s.oemYield.shouldRestoreOnWindow(nextPkg, nextCls, false)) {
+                    s.restoreFromOemSettings("window:" + nextPkg);
+                }
+            }
+        });
+    }
+
+    /** Called by PermissionClickService's lightweight yield watcher once com.honda.ids is no longer present. */
+    static void onOemSettingsAbsent(final boolean idsPresent, final boolean oemPriorityPresent) {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() {
+                if (s.oemYield.shouldRestoreWhenAbsent(idsPresent, oemPriorityPresent)) {
+                    s.restoreFromOemSettings("ids-closed");
+                }
+            }
+        });
+    }
+
+    /** Temporarily quiets non-essential launcher UI invalidations during OEM Dynamic Mode video animations. */
+    static void onOemTransientOverlayActive(final long durationMs) {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() {
+                if (s.destroyed || s.launcherView == null) return;
+                s.launcherView.setTransientQuiet(true);
+                s.handler.removeCallbacks(s.clearTransientQuiet);
+                s.handler.postDelayed(s.clearTransientQuiet, Math.max(1000L, Math.min(6000L, durationMs)));
+            }
+        });
+    }
+
+    private void yieldForOemSettings(String pkg) {
+        if (destroyed || container == null || overlayParams == null || testMode) return;
+        if (!oemYield.beginYield(pkg, true, homeToggle.minimized(), SystemClock.elapsedRealtime())) return;
+        endWelcome("oem-ids-settings");
+        dismissQuickSwitcher();
+        handler.removeCallbacks(windowSidePanelHoldFire);
+        windowSidePanel.reset();
+        windowSidePanelConsumedDown = false;
+        sendSelectTransition(selectPress.action(MotionEvent.ACTION_CANCEL), SystemClock.uptimeMillis());
+        releaseAbsoluteTouch("oem-ids-yield");
+        mirrorTouch.reset();
+        mediaButtons.reset();
+        nightKeyDown = -1;
+        backHold.reset();
+        overlayParams.flags |= WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE;
+        overlayParams.alpha = 0f;
+        try {
+            wm.updateViewLayout(container, overlayParams);
+            if (textureView != null && surfaceReady) textureView.setAlpha(0f);
+            Log.i(TAG, "OVERLAY_YIELDED_OEM_IDS pkg=" + pkg);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "OVERLAY_YIELD_OEM_IDS_FAILED " + e.getClass().getSimpleName());
+            oemYield.reset();
+            overlayParams.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+            overlayParams.alpha = 1f;
+        }
+    }
+
+    private void restoreFromOemSettings(String via) {
+        if (destroyed || container == null || overlayParams == null || testMode || homeToggle.minimized()) return;
+        overlayParams.flags &= ~(WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE);
+        overlayParams.alpha = 1f;
+        try {
+            wm.updateViewLayout(container, overlayParams);
+            container.requestFocus();
+            syncTextureViewAlpha();
+            if (volumeHud != null) volumeHud.bringToFront();
+            Log.i(TAG, "OVERLAY_RESTORED_OEM_IDS via=" + via);
+        } catch (RuntimeException e) {
+            Log.w(TAG, "OVERLAY_RESTORE_OEM_IDS_FAILED " + e.getClass().getSimpleName());
+        }
+    }
+
+    /**
+     * Eliminates occluded 1920x720 GL_TEXTURE_EXTERNAL_OES GPU overdraw on TI Jacinto 6 / PowerVR SGX544
+     * while fullscreen Precision Launcher / Cockpit Menu / Tour covers Android Auto, keeping SurfaceTexture
+     * and MediaCodec 100% attached and alive with zero AA disconnect.
+     */
+    private void syncTextureViewAlpha() {
+        if (textureView == null || testMode) return;
+        if (!surfaceReady) {
+            // Keep alpha=1f until initial SurfaceTexture is created and delivered to AaSessionService
+            if (textureView.getAlpha() != 1f) textureView.setAlpha(1f);
+            return;
+        }
+        boolean occludedByLauncher = !oemYield.isYielded() && !homeToggle.minimized()
+            && isLauncherVisible() && !splitMode && mirrorLayer == null;
+        float want = (oemYield.isYielded() || occludedByLauncher) ? 0f : 1f;
+        if (textureView.getAlpha() != want) textureView.setAlpha(want);
     }
     private float lastTouchAaX = -1, lastTouchAaY = -1;
     private TouchListener touchListener;
@@ -927,6 +1054,7 @@ public final class AaOverlayService extends Service {
                 if (surfaceReadyListener != null) {
                     surfaceReadyListener.onSurfaceReady(videoSurface, width, height);
                 }
+                syncTextureViewAlpha();
             }
 
             @Override
@@ -1418,6 +1546,8 @@ public final class AaOverlayService extends Service {
         }
         removeRestoreButton();
         homeToggle.restored();
+        oemYield.reset();
+        syncTextureViewAlpha();
         AaSessionService.overlayRestored();
         Log.i(TAG, "OVERLAY_RESTORED via=" + how + " INPUT_FOCUS_REQUEST=" + container.requestFocus());
     }
@@ -1953,6 +2083,7 @@ public final class AaOverlayService extends Service {
             // Startup = Android Auto: reveal live fullscreen Android Auto initialized underneath
             launcherLayer.setVisibility(View.GONE);
         }
+        syncTextureViewAlpha();
         // Now that the cinematic welcome has finished, allow Smart Resume to restore any active session cleanly
         if (mirrorReceiver != null && mirrorReceiver.isPhoneConnected()) {
             handler.postDelayed(new Runnable() {
@@ -2147,6 +2278,7 @@ public final class AaOverlayService extends Service {
             if (volumeHud != null) volumeHud.bringToFront();
             mirrorBackHold.reset();
         }
+        syncTextureViewAlpha();
     }
 
     private void hideLauncherLayer() {
@@ -2156,6 +2288,7 @@ public final class AaOverlayService extends Service {
             launcherLayer.setAlpha(1f);
             launcherLayer.setVisibility(View.GONE);
         }
+        syncTextureViewAlpha();
     }
 
     private void toggleLauncherFromSidePanel() {
@@ -2958,6 +3091,7 @@ public final class AaOverlayService extends Service {
         boolean wasActive = splitActive;
         boolean entered = on && !wasActive;
         splitActive = on;
+        syncTextureViewAlpha();
         if (!on || entered) splitAutoStep = 0;
         releaseAbsoluteTouch("split");
         mirrorTouch.reset();
@@ -3282,6 +3416,7 @@ public final class AaOverlayService extends Service {
         removeRestoreButton();
         restoreButton = null; // overlay teardown: drop the reference even if removal failed
         homeToggle.reset();
+        oemYield.reset();
         backHold.reset();
         overlayParams = null;
         mediaButtons.reset();

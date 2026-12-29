@@ -33,6 +33,41 @@ public final class PermissionClickService extends AccessibilityService {
     private int detectorRetries;
     private final Runnable detectorRetry = new Runnable() { @Override public void run() { dismissDetectorWarning(); } };
     private boolean clicked;
+    private boolean idsYieldWatching;
+    private final Runnable idsScanTask = new Runnable() { @Override public void run() { observeIdsDialog(); } };
+    private final Runnable idsYieldWatch = new Runnable() {
+        @Override public void run() {
+            if (!idsYieldWatching) return;
+            boolean idsPresent = false;
+            boolean prioPresent = false;
+            List<AccessibilityWindowInfo> windows = null;
+            try {
+                windows = getWindows();
+                for (int i = 0; i < windows.size(); i++) {
+                    AccessibilityNodeInfo root = windows.get(i).getRoot();
+                    if (root == null) continue;
+                    try {
+                        CharSequence p = root.getPackageName();
+                        String ps = p == null ? "" : p.toString();
+                        if ("com.honda.ids".equals(ps)) idsPresent = true;
+                        else if (CockpitLogic.isOemPriorityPackage(ps)) prioPresent = true;
+                    } finally {
+                        root.recycle();
+                    }
+                }
+            } catch (Exception ignored) {
+                idsPresent = false;
+            } finally {
+                if (windows != null) for (AccessibilityWindowInfo w : windows) w.recycle();
+            }
+            if (!idsPresent && !prioPresent) {
+                idsYieldWatching = false;
+                AaOverlayService.onOemSettingsAbsent(false, false);
+            } else {
+                handler.postDelayed(this, 600L);
+            }
+        }
+    };
 
     private final Runnable retryRunnable = new Runnable() {
         @Override
@@ -72,10 +107,31 @@ public final class PermissionClickService extends AccessibilityService {
             return;
         }
 
-        // Passive IDS Drive Mode observer (com.honda.ids.VehicleIDSDialog -> TelemetryBus).
-        if ("com.honda.ids".equals(pkg)) {
-            observeIdsDialog();
+        // Passive IDS Drive Mode observer & Individual Settings yield:
+        // - VehicleIDSDialog: debounce scan by 450ms + quiet non-essential Hackura UI redraws so Acura's
+        //   hardware MediaPlayer Dynamic Mode video animation never lags.
+        // - PersonalIDSActivity (holding physical IDS button): temporarily yield Hackura's overlay without
+        //   killing AA/media/connections and auto-restore as soon as Individual Settings closes.
+        int idsKind = CockpitLogic.classifyIdsWindow(pkg, cls);
+        if (idsKind == CockpitLogic.IDS_WIN_INDIVIDUAL) {
+            Log.i(TAG, "OEM_IDS_INDIVIDUAL_OPEN pkg=" + pkg + " cls=" + cls);
+            AaOverlayService.onOemSettingsYield(pkg);
+            idsYieldWatching = true;
+            handler.removeCallbacks(idsYieldWatch);
+            handler.postDelayed(idsYieldWatch, 800L);
             return;
+        }
+        if (idsKind == CockpitLogic.IDS_WIN_DIALOG) {
+            AaOverlayService.onOemTransientOverlayActive(3200L);
+            handler.removeCallbacks(idsScanTask);
+            handler.postDelayed(idsScanTask, 450L);
+            return;
+        }
+        if (idsYieldWatching && !pkg.isEmpty() && !CockpitLogic.isTransientSystemPackage(pkg)
+                && !CockpitLogic.isOemPriorityPackage(pkg)) {
+            idsYieldWatching = false;
+            handler.removeCallbacks(idsYieldWatch);
+            AaOverlayService.onOemSettingsClosed(pkg, cls);
         }
 
         // Match either the actual activity class OR the Dialog class from SystemUI
@@ -393,8 +449,11 @@ public final class PermissionClickService extends AccessibilityService {
         if (keyLogs < 400) { keyLogs++; Log.i(TAG, "A11Y_KEY code=" + event.getKeyCode() + " scan=" + event.getScanCode() + " action=" + event.getAction() + " repeat=" + event.getRepeatCount() + " source=" + event.getSource()); }
         int code = event.getKeyCode();
         int action = event.getAction();
-        if (code == android.view.KeyEvent.KEYCODE_HOME && action == android.view.KeyEvent.ACTION_UP && !event.isCanceled())
+        if (code == android.view.KeyEvent.KEYCODE_HOME && action == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
+            idsYieldWatching = false;
+            handler.removeCallbacks(idsYieldWatch);
             AaOverlayService.onObservedHome();
+        }
 
         if (code != HomeToggle.SidePanel.GUIDE) {
             if (action == android.view.KeyEvent.ACTION_DOWN) handler.removeCallbacks(sidePanelHoldFire);
@@ -448,6 +507,9 @@ public final class PermissionClickService extends AccessibilityService {
         sidePanelConsumedDown = false;
         handler.removeCallbacks(retryRunnable);
         handler.removeCallbacks(detectorRetry);
+        idsYieldWatching = false;
+        handler.removeCallbacks(idsScanTask);
+        handler.removeCallbacks(idsYieldWatch);
         super.onDestroy();
     }
 

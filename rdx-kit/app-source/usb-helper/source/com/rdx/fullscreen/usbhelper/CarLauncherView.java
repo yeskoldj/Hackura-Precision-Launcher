@@ -1787,7 +1787,11 @@ public final class CarLauncherView extends FrameLayout {
         tourBtn.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 closeWhatsNew();
-                openCoachTour(null, false);
+                post(new Runnable() {
+                    @Override public void run() {
+                        if (!disposed) openCoachTour(null, false);
+                    }
+                });
             }
         });
         LinearLayout.LayoutParams tourLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -3051,6 +3055,12 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private boolean disposed;
+    private volatile boolean transientQuiet;
+
+    /** Temporarily pauses non-essential 1Hz clock/progress redraws while OEM Dynamic Mode video animates. */
+    void setTransientQuiet(boolean quiet) {
+        transientQuiet = quiet;
+    }
     private void checkPackage() {
         updateNote = "Checking staged update package\u2026";
         stagedOta = null;
@@ -3263,6 +3273,7 @@ public final class CarLauncherView extends FrameLayout {
     private final SimpleDateFormat monthDayFmt = new SimpleDateFormat("MMM d", Locale.US);
 
     private void updateClockAndNetwork() {
+        if (transientQuiet) return;
         Date now = new Date();
         java.util.Calendar cal = java.util.Calendar.getInstance();
         int hour24 = cal.get(java.util.Calendar.HOUR_OF_DAY);
@@ -4230,6 +4241,7 @@ public final class CarLauncherView extends FrameLayout {
      * Renders the exact CockpitLogic Fixed or Adaptive slot geometry for the currently visible apps.
      */
     private static final class AppPanelPreviewView extends View {
+        private static final Typeface PREVIEW_BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
         private final ThemeSpec theme;
         private final int layoutMode;
         private final boolean heroRight;
@@ -4246,6 +4258,7 @@ public final class CarLauncherView extends FrameLayout {
             this.heroRight = heroRight;
             this.visibleApps = visibleApps != null ? visibleApps : new ArrayList<AppItem>();
             stroke.setStyle(Paint.Style.STROKE);
+            txt.setTypeface(PREVIEW_BOLD);
         }
 
         @Override
@@ -4277,7 +4290,6 @@ public final class CarLauncherView extends FrameLayout {
             }
             txt.setColor(blendColor(theme.accent, Color.WHITE, 0.50f));
             txt.setTextSize(14f);
-            txt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             txt.setTextAlign(Paint.Align.LEFT);
             c.drawText("LIVE PREVIEW  \u00B7  " + summary, 18f, 24f, txt);
 
@@ -4343,7 +4355,6 @@ public final class CarLauncherView extends FrameLayout {
                 : CockpitLogic.fixedSlots(onPage0, sw, sh, sGap);
 
             txt.setTextAlign(Paint.Align.CENTER);
-            txt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             for (int i = 0; i < slots.length; i++) {
                 CockpitLogic.PanelSlot s = slots[i];
                 rf.set(sx + s.x, sy + s.y, sx + s.x + s.width, sy + s.y + s.height);
@@ -4366,6 +4377,7 @@ public final class CarLauncherView extends FrameLayout {
      * Live miniature Quick Switcher preview inside Cockpit Menu -> Controls -> Side Panel Button.
      */
     private static final class QuickSwitcherPreviewView extends View {
+        private static final Typeface PREVIEW_BOLD = Typeface.create("sans-serif-medium", Typeface.BOLD);
         private final ThemeSpec theme;
         private final int mode;
         private final boolean thumbsOn;
@@ -4384,6 +4396,7 @@ public final class CarLauncherView extends FrameLayout {
             this.orderMode = QuickSwitcherLogic.normalizeOrder(orderMode);
             this.timeoutChoice = QuickSwitcherLogic.normalizeTimeoutChoice(timeoutChoice);
             stroke.setStyle(Paint.Style.STROKE);
+            txt.setTypeface(PREVIEW_BOLD);
         }
 
         @Override
@@ -4405,7 +4418,6 @@ public final class CarLauncherView extends FrameLayout {
             String ordTxt = orderMode == QuickSwitcherLogic.ORDER_RECENT ? "RECENT" : "FIXED";
 
             txt.setTextAlign(Paint.Align.LEFT);
-            txt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
             txt.setTextSize(13.5f);
             txt.setColor(blendColor(theme.accent, Color.WHITE, 0.50f));
             c.drawText("LIVE PREVIEW  \u00B7  " + modeTxt + "  \u00B7  " + ordTxt + "  \u00B7  " + toTxt, 18f, 24f, txt);
