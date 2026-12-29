@@ -1,7 +1,31 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 36,
+  "latestVehiclePublished": 37,
   "highlights": [
+    {
+      "id": "feature_tour",
+      "title": "Interactive Feature Tour",
+      "summary": "Guided spotlight tips walk you through the newest cockpit and phone features with Skip Category and Skip All controls.",
+      "howTo": "Tap Show me (Tour) inside What's New, or replay Full Tour or any single category anytime from System -> Interactive Feature Tour.",
+      "settingsPath": "Cockpit Menu -> System -> Interactive Feature Tour  |  Phone App -> Updates",
+      "icon": "touchpad",
+      "scope": "both",
+      "minVehicle": 37,
+      "minPhone": "5.6.9",
+      "controlChange": false
+    },
+    {
+      "id": "true3d_welcome",
+      "title": "True-3D Cinematic Welcome Packs",
+      "summary": "Real 3D Acura RDX and TLX Type S animations in Performance Red Pearl and Majestic Black Pearl with Sport+ orbits and Type S rims.",
+      "howTo": "Pick your vehicle model and color in Hackura Launcher Settings -> Name & IP -> Welcome Car; updates sync automatically to the car.",
+      "settingsPath": "Phone App -> Settings -> Welcome Car",
+      "icon": "gauge",
+      "scope": "both",
+      "minVehicle": 21,
+      "minPhone": "5.6.9",
+      "controlChange": false
+    },
     {
       "id": "quick_switcher",
       "title": "Quick Switcher",

@@ -1,12 +1,22 @@
 [
  {
   "id": "rdxs",
-  "name": "Acura RDX (Type S style)",
+  "name": "Acura RDX \u00b7 Majestic Black (3D)",
+  "rev": 2
+ },
+ {
+  "id": "rdxs-red",
+  "name": "Acura RDX \u00b7 Performance Red (3D)",
   "rev": 1
  },
  {
   "id": "tlxs",
-  "name": "Acura TLX Type S",
+  "name": "Acura TLX Type S \u00b7 Majestic Black (3D)",
+  "rev": 2
+ },
+ {
+  "id": "tlxs-red",
+  "name": "Acura TLX Type S \u00b7 Performance Red (3D)",
   "rev": 1
  }
 ]

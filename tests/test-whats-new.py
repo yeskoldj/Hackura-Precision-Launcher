@@ -19,8 +19,9 @@ public class CheckNews {
     static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
     public static void main(String[] a) {
         String now = a[0];
-        String update = WhatsNew.since("5.6.7", now, 36);
-        has(update, "Version " + now); not(update, "Version 5.6.7  "); not(update, "needs vehicle");
+        String update = WhatsNew.since("5.6.8", now, 37);
+        has(update, "Version " + now); not(update, "Version 5.6.8  "); not(update, "needs vehicle");
+        has(WhatsNew.since("5.6.8", now, 36), "(needs vehicle mirror37)");
         has(WhatsNew.since("5.6.7", now, 35), "(needs vehicle mirror36)");
         has(WhatsNew.since("5.6.5", now, 33), "(needs vehicle mirror35)");
         has(WhatsNew.since("5.6.4", now, 32), "(needs vehicle mirror33)");
@@ -32,11 +33,12 @@ public class CheckNews {
         has(WhatsNew.since("5.4", now, 26), "(needs vehicle mirror27)");
         has(WhatsNew.since("5.3", now, 25), "(needs vehicle mirror26)");
         has(WhatsNew.since("5.2", now, 22), "(needs vehicle mirror25)");
-        expect(WhatsNew.since(now, now, 36).isEmpty());
+        expect(WhatsNew.since(now, now, 37).isEmpty());
         String first = WhatsNew.everything(now, 0);
-        for (String v : new String[] {now, "5.6.7", "5.6.6", "5.6.5", "5.6.4", "5.6.3", "5.6.2", "5.6.1", "5.6", "5.5", "5.4", "5.3", "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
-        has(first, "Audio sync"); has(first, "phone app only"); has(first, "phone app and vehicle mirror36"); has(first, "phone app and vehicle mirror35"); has(first, "phone app and vehicle mirror33"); has(first, "phone app and vehicle mirror32"); has(first, "phone app and vehicle mirror31"); has(first, "phone app and vehicle mirror30"); has(first, "phone app and vehicle mirror29"); has(first, "phone app and vehicle mirror28"); has(first, "phone app and vehicle mirror27"); has(first, "phone app and vehicle mirror26"); has(first, "phone app and vehicle mirror25"); has(first, "phone app and vehicle mirror22");
-        has(first, "Quick Switcher"); has(first, "Adaptive App Layout"); has(first, "Multi-Driver Profiles"); has(first, "Split screen"); has(first, "Trackpad pointer mode"); has(first, "Cluster & HUD Now Playing"); has(first, "Adjustable Launcher Text size"); has(first, "OEM Speedometer MID Gauges"); has(first, "Phone Wi-Fi Vehicle Updates"); has(first, "1-Tap GitHub Vehicle OTA");
+        for (String v : new String[] {now, "5.6.8", "5.6.7", "5.6.6", "5.6.5", "5.6.4", "5.6.3", "5.6.2", "5.6.1", "5.6", "5.5", "5.4", "5.3", "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
+        has(first, "Audio sync"); has(first, "phone app only"); has(first, "phone app and vehicle mirror37"); has(first, "phone app and vehicle mirror36"); has(first, "phone app and vehicle mirror35"); has(first, "phone app and vehicle mirror33"); has(first, "phone app and vehicle mirror32"); has(first, "phone app and vehicle mirror31"); has(first, "phone app and vehicle mirror30"); has(first, "phone app and vehicle mirror29"); has(first, "phone app and vehicle mirror28"); has(first, "phone app and vehicle mirror27"); has(first, "phone app and vehicle mirror26"); has(first, "phone app and vehicle mirror25"); has(first, "phone app and vehicle mirror22");
+        has(first, "Interactive Feature Tour"); has(first, "Quick Switcher"); has(first, "Adaptive App Layout"); has(first, "Multi-Driver Profiles"); has(first, "Split screen"); has(first, "Trackpad pointer mode"); has(first, "Cluster & HUD Now Playing"); has(first, "Adjustable Launcher Text size"); has(first, "OEM Speedometer MID Gauges"); has(first, "Phone Wi-Fi Vehicle Updates"); has(first, "1-Tap GitHub Vehicle OTA");
+        has(WhatsNew.features(36), "(needs vehicle mirror37)");
         has(WhatsNew.features(35), "(needs vehicle mirror36)");
         has(WhatsNew.features(33), "(needs vehicle mirror35)");
         has(WhatsNew.features(32), "(needs vehicle mirror33)");
@@ -46,34 +48,36 @@ public class CheckNews {
         has(WhatsNew.features(22), "(needs vehicle mirror25)");
         has(WhatsNew.features(16), "(needs vehicle mirror22)");
         int latest = WhatsNew.LATEST_VEHICLE;
-        expect(latest == 36);
-        expect(!WhatsNew.vehicleBehind(0, latest) && !WhatsNew.vehicleBehind(latest, latest) && !WhatsNew.vehicleBehind(37, latest) && WhatsNew.vehicleBehind(35, latest) && WhatsNew.vehicleBehind(34, latest) && WhatsNew.vehicleBehind(33, latest) && WhatsNew.vehicleBehind(32, latest) && WhatsNew.vehicleBehind(31, latest) && WhatsNew.vehicleBehind(30, latest) && WhatsNew.vehicleBehind(29, latest) && WhatsNew.vehicleBehind(28, latest) && WhatsNew.vehicleBehind(27, latest) && WhatsNew.vehicleBehind(26, latest) && WhatsNew.vehicleBehind(25, latest) && WhatsNew.vehicleBehind(22, latest) && WhatsNew.vehicleBehind(21, latest));
+        expect(latest == 37);
+        expect(!WhatsNew.vehicleBehind(0, latest) && !WhatsNew.vehicleBehind(latest, latest) && !WhatsNew.vehicleBehind(38, latest) && WhatsNew.vehicleBehind(36, latest) && WhatsNew.vehicleBehind(35, latest) && WhatsNew.vehicleBehind(34, latest) && WhatsNew.vehicleBehind(33, latest) && WhatsNew.vehicleBehind(32, latest) && WhatsNew.vehicleBehind(31, latest) && WhatsNew.vehicleBehind(30, latest) && WhatsNew.vehicleBehind(29, latest) && WhatsNew.vehicleBehind(28, latest) && WhatsNew.vehicleBehind(27, latest) && WhatsNew.vehicleBehind(26, latest) && WhatsNew.vehicleBehind(25, latest) && WhatsNew.vehicleBehind(22, latest) && WhatsNew.vehicleBehind(21, latest));
+        String behind36 = WhatsNew.vehicleNotice(36, latest);
+        has(behind36, "mirror36"); has(behind36, "mirror37"); has(behind36, "Interactive Feature Tour"); not(behind36, "Quick Switcher");
         String behind35 = WhatsNew.vehicleNotice(35, latest);
-        has(behind35, "mirror35"); has(behind35, "mirror36"); has(behind35, "Quick Switcher"); has(behind35, "Adaptive App Layout"); not(behind35, "1-Tap GitHub Vehicle OTA");
+        has(behind35, "mirror35"); has(behind35, "mirror37"); has(behind35, "Quick Switcher"); has(behind35, "Adaptive App Layout"); not(behind35, "1-Tap GitHub Vehicle OTA");
         String behind33 = WhatsNew.vehicleNotice(33, latest);
-        has(behind33, "mirror33"); has(behind33, "mirror36"); has(behind33, "Universal Zero-OEM"); not(behind33, "Phone Wi-Fi Vehicle Updates");
+        has(behind33, "mirror33"); has(behind33, "mirror37"); has(behind33, "Universal Zero-OEM"); not(behind33, "Phone Wi-Fi Vehicle Updates");
         String behind32 = WhatsNew.vehicleNotice(32, latest);
-        has(behind32, "mirror32"); has(behind32, "mirror36"); has(behind32, "Phone Wi-Fi Vehicle Updates"); not(behind32, "Persistent Owner Signing Key");
+        has(behind32, "mirror32"); has(behind32, "mirror37"); has(behind32, "Phone Wi-Fi Vehicle Updates"); not(behind32, "Persistent Owner Signing Key");
         String behind31 = WhatsNew.vehicleNotice(31, latest);
-        has(behind31, "mirror31"); has(behind31, "mirror36"); has(behind31, "Persistent Owner Signing Key"); not(behind31, "Nav MID Arrow + Speed");
+        has(behind31, "mirror31"); has(behind31, "mirror37"); has(behind31, "Persistent Owner Signing Key"); not(behind31, "Nav MID Arrow + Speed");
         String behind30 = WhatsNew.vehicleNotice(30, latest);
-        has(behind30, "mirror30"); has(behind30, "mirror36"); has(behind30, "Nav MID Arrow + Speed"); not(behind30, "Fixed missing Google Maps / Waze turn-by-turn arrows");
+        has(behind30, "mirror30"); has(behind30, "mirror37"); has(behind30, "Nav MID Arrow + Speed"); not(behind30, "Fixed missing Google Maps / Waze turn-by-turn arrows");
         String behind29 = WhatsNew.vehicleNotice(29, latest);
-        has(behind29, "mirror29"); has(behind29, "mirror36"); has(behind29, "Fixed missing Google Maps / Waze turn-by-turn arrows"); not(behind29, "Fixed Cluster MID startup race");
+        has(behind29, "mirror29"); has(behind29, "mirror37"); has(behind29, "Fixed missing Google Maps / Waze turn-by-turn arrows"); not(behind29, "Fixed Cluster MID startup race");
         String behind28 = WhatsNew.vehicleNotice(28, latest);
-        has(behind28, "mirror28"); has(behind28, "mirror36"); has(behind28, "Fixed Cluster MID startup race"); not(behind28, "OEM Speedometer MID Gauges");
+        has(behind28, "mirror28"); has(behind28, "mirror37"); has(behind28, "Fixed Cluster MID startup race"); not(behind28, "OEM Speedometer MID Gauges");
         String behind27 = WhatsNew.vehicleNotice(27, latest);
-        has(behind27, "mirror27"); has(behind27, "mirror36"); has(behind27, "OEM Speedometer MID Gauges"); not(behind27, "Adjustable Launcher Text size");
+        has(behind27, "mirror27"); has(behind27, "mirror37"); has(behind27, "OEM Speedometer MID Gauges"); not(behind27, "Adjustable Launcher Text size");
         expect(behind27.indexOf("OEM Speedometer MID Gauges") == behind27.lastIndexOf("OEM Speedometer MID Gauges"));
         String behind26 = WhatsNew.vehicleNotice(26, latest);
-        has(behind26, "mirror26"); has(behind26, "mirror36"); has(behind26, "Adjustable Launcher Text size"); has(behind26, "OEM Speedometer MID Gauges"); not(behind26, "Trackpad pointer mode");
+        has(behind26, "mirror26"); has(behind26, "mirror37"); has(behind26, "Adjustable Launcher Text size"); has(behind26, "OEM Speedometer MID Gauges"); not(behind26, "Trackpad pointer mode");
         expect(behind26.indexOf("Adjustable Launcher Text size") == behind26.lastIndexOf("Adjustable Launcher Text size"));
         String behind25 = WhatsNew.vehicleNotice(25, latest);
-        has(behind25, "mirror25"); has(behind25, "mirror36"); has(behind25, "Trackpad pointer mode"); has(behind25, "Cluster & HUD Now Playing"); has(behind25, "Adjustable Launcher Text size"); not(behind25, "\u2022  Split screen"); not(behind25, "Side-panel button");
+        has(behind25, "mirror25"); has(behind25, "mirror37"); has(behind25, "Trackpad pointer mode"); has(behind25, "Cluster & HUD Now Playing"); has(behind25, "Adjustable Launcher Text size"); not(behind25, "\u2022  Split screen"); not(behind25, "Side-panel button");
         expect(behind25.indexOf("Trackpad pointer mode") == behind25.lastIndexOf("Trackpad pointer mode"));
         expect(behind25.indexOf("Cluster & HUD Now Playing") == behind25.lastIndexOf("Cluster & HUD Now Playing"));
         String behind22 = WhatsNew.vehicleNotice(22, latest);
-        has(behind22, "mirror22"); has(behind22, "mirror36"); has(behind22, "Split screen"); has(behind22, "Trackpad pointer mode"); not(behind22, "Side-panel button");
+        has(behind22, "mirror22"); has(behind22, "mirror37"); has(behind22, "Split screen"); has(behind22, "Trackpad pointer mode"); not(behind22, "Side-panel button");
         String old = WhatsNew.vehicleNotice(21, latest);
         has(old, "mirror21"); has(old, "Side-panel button"); has(old, "Split screen"); not(old, "Steering-wheel"); expect(old.indexOf("Side-panel button") == old.lastIndexOf("Side-panel button"));
         has(WhatsNew.vehicleNotice(16, latest), "Steering-wheel");
@@ -133,15 +137,17 @@ public class CheckCarNews {
         expect(!CarNews.shouldAutoShow(36, 35, true, true));  // moving -> NEVER auto-show!
         expect(!CarNews.shouldAutoShow(36, 36, true, false)); // already seen -> never repeat!
         expect(!CarNews.shouldAutoShow(36, 35, false, false)); // safety not accepted yet
-        // Version gating: mirror35 must NOT advertise mirror36 features; mirror36 leads with Quick Switcher & Adaptive Layout
+        // Version gating: mirror35 must NOT advertise mirror36/37 features; mirror37 leads with Interactive Feature Tour & True-3D Welcome
         List<CarNews.Highlight> m35 = CarNews.highlightsForVehicle(35);
         for (CarNews.Highlight h : m35) expect(h.minVehicle <= 35);
-        List<CarNews.Highlight> m36 = CarNews.highlightsForVehicle(36);
-        expect(m36.size() == m35.size() + 4);
-        expect(m36.get(0).id.equals("quick_switcher") && m36.get(0).controlChange);
-        expect(m36.get(1).id.equals("adaptive_layout"));
-        expect(m36.get(2).id.equals("multi_driver"));
-        expect(m36.get(3).id.equals("smart_connect"));
+        List<CarNews.Highlight> m37 = CarNews.highlightsForVehicle(37);
+        expect(m37.size() == m35.size() + 5);
+        expect(m37.get(0).id.equals("feature_tour"));
+        expect(m37.get(1).id.equals("true3d_welcome"));
+        expect(m37.get(2).id.equals("quick_switcher") && m37.get(2).controlChange);
+        expect(m37.get(3).id.equals("adaptive_layout"));
+        expect(m37.get(4).id.equals("multi_driver"));
+        expect(m37.get(5).id.equals("smart_connect"));
     }
 }
 """, encoding='utf-8')

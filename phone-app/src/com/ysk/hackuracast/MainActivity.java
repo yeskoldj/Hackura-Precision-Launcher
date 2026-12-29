@@ -85,6 +85,12 @@ public final class MainActivity extends Activity {
     private Button browserBtn;
     private Button stopBtn;
     private Button phoneLoginBtn;
+    private ScrollView mainScrollView;
+    private Button doctorBtnRef;
+    private View updateCardRef;
+    private View themeCardRef;
+    private PhoneCoachOverlay phoneCoachOverlay;
+    private boolean whatsNewShownThisLaunch = false;
     private LinearLayout themeRow;
     private LinearLayout catRow;
     private LinearLayout appsListContainer;
@@ -117,6 +123,7 @@ public final class MainActivity extends Activity {
         catalogState = AppCatalog.load(this);
 
         ScrollView scroll = new ScrollView(this);
+        mainScrollView = scroll;
         scroll.setBackgroundColor(BG_PAGE);
         scroll.setFillViewport(true);
 
@@ -225,16 +232,19 @@ public final class MainActivity extends Activity {
         cfgRow.setOrientation(LinearLayout.HORIZONTAL);
         Button settingsBtn = makeRowBtn("\u2699  Settings (Name & IP)", 0xFF1E293B, BORDER_SUBTLE, v -> connectionSettings());
         Button doctorBtn = makeRowBtn("Connection Doctor", 0xFF132238, 0x5538BDF8, v -> openConnectionDoctor());
+        doctorBtnRef = doctorBtn;
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f);
         sLp.setMargins(0, 0, dp(8), 0);
         cfgRow.addView(settingsBtn, sLp);
         cfgRow.addView(doctorBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f));
         heroCard.addView(cfgRow);
         root.addView(heroCard, marginBottom(16));
-        root.addView(makeUpdateCard(), marginBottom(16));
+        updateCardRef = makeUpdateCard();
+        root.addView(updateCardRef, marginBottom(16));
 
         // --- Launcher Theme Picker Card (placed right under Connection so themes are immediately visible!) ---
         LinearLayout themeCard = makeCard();
+        themeCardRef = themeCard;
         themeCard.addView(makeSectionLabel("LAUNCHER PERSONALIZATION"), marginBottom(10));
         themeRow = new LinearLayout(this);
         themeRow.setOrientation(LinearLayout.VERTICAL);
@@ -389,6 +399,88 @@ public final class MainActivity extends Activity {
         updateUi(CastService.isRunning, CastService.activeMode, CastService.lastStatus);
         showSafetyDisclaimerIfNeeded(false);
         showWhatsNewAfterUpdate();
+        showCoachTourAfterStartup();
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (phoneCoachOverlay != null) {
+            phoneCoachOverlay.skipAllAndClose();
+            return;
+        }
+        super.onBackPressed();
+    }
+
+    private void showCoachTourAfterStartup() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (!PhoneCoachLogic.shouldAutoShow(
+                sp.getString("phone_coach_seen", ""),
+                sp.getBoolean("safety_disclaimer_v1_accepted", false),
+                whatsNewShownThisLaunch)) return;
+        mainScrollView.postDelayed(() -> {
+            if (!isFinishing() && phoneCoachOverlay == null) {
+                openPhoneCoachTour(null, false);
+            }
+        }, 450L);
+    }
+
+    private void closePhoneCoachTour() {
+        if (phoneCoachOverlay == null) return;
+        android.view.ViewGroup decor = (android.view.ViewGroup) getWindow().getDecorView();
+        decor.removeView(phoneCoachOverlay);
+        phoneCoachOverlay = null;
+    }
+
+    private void openPhoneCoachTour(String categoryFilter, boolean includeSeen) {
+        if (phoneCoachOverlay != null) closePhoneCoachTour();
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        String seen = sp.getString("phone_coach_seen", "");
+        PhoneCoachLogic.Session session = PhoneCoachLogic.startSession(categoryFilter, seen, includeSeen);
+        if (!session.isActive() && !includeSeen) {
+            session = PhoneCoachLogic.startSession(categoryFilter, seen, true);
+        }
+        if (!session.isActive()) return;
+        phoneCoachOverlay = new PhoneCoachOverlay(
+            this, session, mainScrollView,
+            anchorId -> {
+                if (PhoneCoachLogic.ANCHOR_STANDBY.equals(anchorId)) return standbyBtn;
+                if (PhoneCoachLogic.ANCHOR_DOCTOR.equals(anchorId)) return doctorBtnRef;
+                if (PhoneCoachLogic.ANCHOR_UPDATES.equals(anchorId)) return updateCardRef;
+                if (PhoneCoachLogic.ANCHOR_THEMES.equals(anchorId)) return themeCardRef;
+                return null;
+            },
+            new PhoneCoachOverlay.Callbacks() {
+                @Override public void onPersistSeen(String seenCsv) {
+                    sp.edit().putString("phone_coach_seen", seenCsv).apply();
+                }
+                @Override public void onFinished(String seenCsv) {
+                    sp.edit().putString("phone_coach_seen", seenCsv).apply();
+                    closePhoneCoachTour();
+                }
+            });
+        android.view.ViewGroup decor = (android.view.ViewGroup) getWindow().getDecorView();
+        decor.addView(phoneCoachOverlay, new android.view.ViewGroup.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void showTourCategoryPicker() {
+        String[] labels = new String[] {
+            "Full Tour (All Recent Features)",
+            "Smart Connectivity (Standby & Doctor)",
+            "Smart Updates (Daily Checks & Wi-Fi OTA)",
+            "Personalization (Themes, Wallpaper & Driver)"
+        };
+        String[] cats = new String[] {
+            null,
+            PhoneCoachLogic.CAT_CONNECTIVITY,
+            PhoneCoachLogic.CAT_UPDATES,
+            PhoneCoachLogic.CAT_PERSONALIZATION
+        };
+        new AlertDialog.Builder(this)
+            .setTitle("Interactive Feature Tour")
+            .setItems(labels, (d, which) -> openPhoneCoachTour(cats[which], true))
+            .setNegativeButton("Close", null)
+            .show();
     }
 
     private void showWhatsNewAfterUpdate() {
@@ -399,6 +491,7 @@ public final class MainActivity extends Activity {
         if (!sp.getBoolean("safety_disclaimer_v1_accepted", false)) return;
         String notes = WhatsNew.since(seen.isEmpty() ? "4.6" : seen, now, carVersion());
         if (notes.isEmpty()) return;
+        whatsNewShownThisLaunch = true;
         showWhatsNewDiscovery("What\u2019s New in v" + now);
     }
 
@@ -469,6 +562,7 @@ public final class MainActivity extends Activity {
         sv.addView(body);
         new AlertDialog.Builder(this).setTitle(title).setView(sv)
             .setPositiveButton("Got it", null)
+            .setNegativeButton("Show me (Tour)", (d, w) -> openPhoneCoachTour(null, false))
             .setNeutralButton("Technical Changelog", (d, w) -> showEverything())
             .show();
     }
@@ -538,7 +632,7 @@ public final class MainActivity extends Activity {
                 .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
                 .apply();
             dlg.dismiss();
-            if (!forceShow) showEverything();
+            if (!forceShow) openPhoneCoachTour(null, false);
         });
     }
 
@@ -1695,6 +1789,7 @@ public final class MainActivity extends Activity {
         otaStatusLabel.setVisibility(View.GONE);
         card.addView(otaStatusLabel, marginBottom(8));
         card.addView(makeRowBtn("What\u2019s New & Feature Guide", 0xFF1E293B, BORDER_SUBTLE, v -> showWhatsNewDiscovery("What\u2019s New")), marginBottom(8));
+        card.addView(makeRowBtn("Interactive Feature Tour (Tips)", 0xFF1A1626, 0x66F59E0B, v -> showTourCategoryPicker()), marginBottom(8));
         card.addView(makeRowBtn("Technical Changelog", 0xFF151C28, BORDER_SUBTLE, v -> showEverything()));
         paintUpdate();
         return card;

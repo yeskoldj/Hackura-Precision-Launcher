@@ -280,7 +280,8 @@ public final class CarLauncherView extends FrameLayout {
         return (sportOverlay != null && sportOverlay.getVisibility() == View.VISIBLE)
             || (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE)
             || (menuOverlay != null && menuOverlay.getVisibility() == View.VISIBLE && !menuClosing)
-            || newsOverlay != null || (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE);
+            || newsOverlay != null || coachOverlay != null
+            || (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE);
     }
 
     private int syncedWelcome = CockpitLogic.WELCOME_PRECISION;
@@ -529,6 +530,7 @@ public final class CarLauncherView extends FrameLayout {
             settingsOverlay.setVisibility(View.GONE);
             return;
         }
+        if (coachOverlay != null) { coachOverlay.skipAllAndClose(); return; }
         if (newsOverlay != null) { closeWhatsNew(); return; }
         if (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE) {
             // Only dismiss safety notice via Back if already acknowledged once (when opened from About)
@@ -1600,10 +1602,12 @@ public final class CarLauncherView extends FrameLayout {
         buildInCarMenuOverlay();
         buildSafetyDisclaimerOverlay();
         showWhatsNewAfterUpdate();
+        showCoachTourAfterStartup();
     }
 
     private FrameLayout newsOverlay;
     private android.widget.ScrollView newsPanelScroll;
+    private CoachTourOverlayView coachOverlay;
 
     private int installedVersion() {
         try {
@@ -1655,6 +1659,20 @@ public final class CarLauncherView extends FrameLayout {
         tcLp.setMargins(12, 0, 0, 0);
         hdr.addView(tabHighlights);
         hdr.addView(tabChangelog, tcLp);
+
+        TextView tourBtn = newsText("Show me (Tour)", 18f * ns, 0xFFFDE68A, true);
+        tourBtn.setGravity(Gravity.CENTER);
+        tourBtn.setPadding(22, 12, 22, 12);
+        tourBtn.setBackground(makeRounded(0x28F59E0B, 14f, 0x99F59E0B, 1));
+        tourBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                closeWhatsNew();
+                openCoachTour(null, false);
+            }
+        });
+        LinearLayout.LayoutParams tourLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tourLp.setMargins(14, 0, 0, 0);
+        hdr.addView(tourBtn, tourLp);
 
         TextView okBtn = newsText("Got it", 20f * ns, Color.WHITE, true);
         okBtn.setGravity(Gravity.CENTER);
@@ -1759,6 +1777,78 @@ public final class CarLauncherView extends FrameLayout {
 
         newsOverlay.addView(card, new FrameLayout.LayoutParams(1640, 624, Gravity.CENTER));
         addView(newsOverlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private void showCoachTourAfterStartup() {
+        int now = installedVersion();
+        boolean moving = listener != null && listener.isVehicleMoving();
+        String seen = prefs.getString("coach_tour_seen", "");
+        if (!CoachTourLogic.shouldAutoShow(now, seen, prefs.getBoolean(KEY_SAFETY_ACCEPTED, false), moving, newsOverlay != null)) return;
+        postDelayed(new Runnable() {
+            @Override public void run() {
+                if (disposed || coachOverlay != null || newsOverlay != null || isMenuOpen()) return;
+                if (listener != null && listener.isVehicleMoving()) return;
+                openCoachTour(null, false);
+            }
+        }, 650L);
+    }
+
+    private void closeCoachTour() {
+        if (coachOverlay == null) return;
+        CoachTourOverlayView v = coachOverlay;
+        coachOverlay = null;
+        removeView(v);
+    }
+
+    private void openCoachTour(String categoryFilter, boolean includeSeen) {
+        if (coachOverlay != null) closeCoachTour();
+        int now = installedVersion();
+        String seen = prefs.getString("coach_tour_seen", "");
+        CoachTourLogic.Session session = CoachTourLogic.startSession(now, categoryFilter, seen, includeSeen);
+        if (!session.isActive() && !includeSeen) {
+            // If every tip was already seen and user clicked "Show me (Tour)", replay all tips cleanly.
+            session = CoachTourLogic.startSession(now, categoryFilter, seen, true);
+        }
+        if (!session.isActive()) return;
+        coachOverlay = new CoachTourOverlayView(
+            getContext(), session, theme.accent, menuTextScale(),
+            new CoachTourOverlayView.AnchorResolver() {
+                @Override public RectF resolveAnchor(String anchorId, int pw, int ph) {
+                    return resolveTourAnchorRect(anchorId, pw, ph);
+                }
+            },
+            new CoachTourOverlayView.Callbacks() {
+                @Override public void onPersistSeen(String seenCsv) {
+                    prefs.edit().putString("coach_tour_seen", seenCsv).apply();
+                }
+                @Override public void onFinished(String seenCsv) {
+                    prefs.edit().putString("coach_tour_seen", seenCsv).apply();
+                    closeCoachTour();
+                }
+            });
+        addView(coachOverlay, new FrameLayout.LayoutParams(-1, -1));
+        coachOverlay.bringToFront();
+    }
+
+    private RectF resolveTourAnchorRect(String anchorId, int pw, int ph) {
+        if (CoachTourLogic.ANCHOR_SIDE_PANEL.equals(anchorId)) {
+            return new RectF(pw - 138f, ph * 0.14f, pw - 16f, ph * 0.86f);
+        }
+        View target = null;
+        if (CoachTourLogic.ANCHOR_CARDS.equals(anchorId)) target = cardsScroll;
+        else if (CoachTourLogic.ANCHOR_MENU.equals(anchorId)) target = menuBtn;
+        else if (CoachTourLogic.ANCHOR_DRIVER.equals(anchorId)) {
+            target = (qdDriverPill != null && qdDriverPill.getVisibility() == View.VISIBLE) ? qdDriverPill
+                : (phonePill != null && phonePill.getVisibility() == View.VISIBLE ? phonePill : greetingView);
+        }
+        if (target == null || target.getWidth() <= 0 || target.getHeight() <= 0) return null;
+        int[] rootLoc = new int[2];
+        int[] tgtLoc = new int[2];
+        getLocationOnScreen(rootLoc);
+        target.getLocationOnScreen(tgtLoc);
+        float l = tgtLoc[0] - rootLoc[0];
+        float t = tgtLoc[1] - rootLoc[1];
+        return new RectF(l, t, l + target.getWidth(), t + target.getHeight());
     }
 
     private TextView newsTabPill(String label, float ns) {
@@ -1912,6 +2002,7 @@ public final class CarLauncherView extends FrameLayout {
                     .apply();
                 safetyOverlay.setVisibility(View.GONE);
                 showWhatsNewAfterUpdate();
+                showCoachTourAfterStartup();
             }
         });
         safetyCard.addView(acceptBtn, new LinearLayout.LayoutParams(
@@ -2445,6 +2536,13 @@ public final class CarLauncherView extends FrameLayout {
             choice(aboutBtns, "Hackura Settings", "settings", false);
             choice(aboutBtns, "What\u2019s New", "news", false);
             choice(aboutBtns, "Safety Notice", "safety", false);
+
+            subHeader(panel, "INTERACTIVE FEATURE TOUR");
+            LinearLayout tourBtns = row(panel, 62);
+            choice(tourBtns, "Full Tour", "tour:all", false);
+            choice(tourBtns, "Controls", "tour:controls", false);
+            choice(tourBtns, "Layout & Profiles", "tour:layout", false);
+            choice(tourBtns, "Updates", "tour:updates", false);
             break;
         }
 
@@ -2508,6 +2606,13 @@ public final class CarLauncherView extends FrameLayout {
         }
         if ("settings".equals(action)) { confirmResetSection = -1; openFullscreenHackuraSettings(); return; }
         if ("news".equals(action)) { confirmResetSection = -1; closeMenuImmediate(); openWhatsNew(); return; }
+        if ("tour".equals(action)) {
+            confirmResetSection = -1;
+            closeMenuImmediate();
+            String cat = (fields.length == 2 && !"all".equals(fields[1])) ? fields[1] : null;
+            openCoachTour(cat, true);
+            return;
+        }
         if ("safety".equals(action)) {
             confirmResetSection = -1;
             closeMenuImmediate();

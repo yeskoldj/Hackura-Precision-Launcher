@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 36;
+    static final int LATEST_VEHICLE_PUBLISHED = 37;
 
     static final class Highlight {
         final String id;
@@ -57,6 +57,20 @@ final class CarNews {
 
     /** Synchronized with shared/release-notes.json (verified by tests/test-whats-new.py). */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "feature_tour",
+            "Interactive Feature Tour",
+            "Guided spotlight tips walk you through the newest cockpit and phone features with Skip Category and Skip All controls.",
+            "Tap Show me (Tour) inside What's New, or replay Full Tour or any single category anytime from System -> Interactive Feature Tour.",
+            "Cockpit Menu -> System -> Interactive Feature Tour  |  Phone App -> Updates",
+            "touchpad", "both", 37, "5.6.9", false),
+        new Highlight(
+            "true3d_welcome",
+            "True-3D Cinematic Welcome Packs",
+            "Real 3D Acura RDX and TLX Type S animations in Performance Red Pearl and Majestic Black Pearl with Sport+ orbits and Type S rims.",
+            "Pick your vehicle model and color in Hackura Launcher Settings -> Name & IP -> Welcome Car; updates sync automatically to the car.",
+            "Phone App -> Settings -> Welcome Car",
+            "gauge", "both", 21, "5.6.9", false),
         new Highlight(
             "quick_switcher",
             "Quick Switcher",
@@ -111,6 +125,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror37: Interactive Feature Tour (category-aware spotlight coach marks with Skip Category & Skip All, replay by category in Cockpit Menu -> System, parked-only auto-show), plus upgraded built-in True-3D Cinematic RDX welcome clips.",
             "mirror36: Adaptive App Panel Layout (0-6+ apps + live preview), Quick Switcher Alt+Tab overlay (Direct / Quick Switcher / Hybrid ~0.7s hold), Multi-Driver 3-profile auto-switching, vehicle update pill, and redesigned What's New.",
             "mirror35: Universal Zero-OEM vehicle APK (runtime OemAssetLoader, zero bundled OEM binaries), 1-tap GitHub Wi-Fi OTA, auto-release PackageInstaller overlay, and verified Canadian RDX inc168 profile.",
             "mirror33: Fullscreen 6-category Cockpit Menu, Precision Dark-Glass Hackura Settings, 2-tap Clean Uninstall, Native Sport Cockpit + 120x120 Sport MID, and standalone launcher boot.",

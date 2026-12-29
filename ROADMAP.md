@@ -12,6 +12,10 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Shipped & Completed
 
+### `v5.6.9-mirror37`
+- **Interactive Feature Tour (Coach Marks — Vehicle & Phone):** Category-aware spotlight tips focused on recent flagship features (`Controls & Switching`, `Layout & Profiles`, `Updates & Cockpit` on vehicle; `Smart Connectivity`, `Smart Updates`, `Personalization` on phone) with both **`Skip category`** and **`Skip all`** controls, parked-only vehicle auto-show (zero collision with `What's New`), `Show me (Tour)` button inside `What's New`, and per-category replay in `Cockpit Menu → System → Interactive Feature Tour` and `Phone App → Updates`.
+- **True-3D Cinematic Welcome Packs (RDX & TLX Type S):** Real 3D Blender Cycles renders (1920×720, 30 fps, H.264 Main L4.0 `< 2 MB`, signed `HKW1`) for **Acura RDX** (upgraded with 20" Type S Y-spoke sport rims & red Brembo calipers) and **Acura TLX Type S** in **Performance Red Pearl** and **Majestic Black Pearl**, featuring Sport+ 145° studio orbits, optical Jewel Eye & Dragon Tail/Chicane bloom, motivated floor beam spill, micro-textured soundstage floor, and controlled physical motion blur. Also upgrades the vehicle's built-in default RDX welcome animation.
+
 ### `v5.6.8-mirror36`
 - **Adaptive App Panel Layout:** Fixed (4×2 default) & Adaptive (0, 1, 2, 3, 4, 5, 6, >6 paginated) layouts with individual ON/OFF visibility toggles, clean 0-app empty state, Restore Default, and Cockpit Menu Live Preview.
 - **Quick Switcher (Alt+Tab):** Configurable Side Panel Button (`Direct Cycle`, `Quick Switcher`, `Hybrid` short-cycle + ~0.7s hold), dynamic deduplicated sessions (AA, Launcher, active Split Screen, up to 4 Warm Standby apps), Direct & Trackpad support, Back dismiss, configurable timeout, and Live Preview.
@@ -27,7 +31,7 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Upcoming Coordinated Releases
 
-### Next Milestone — `v5.6.9 / mirror37` (Smart Resume, Quick Actions & Layout Presets)
+### Next Milestone — `v5.6.10 / mirror38` (Smart Resume, Quick Actions & Layout Presets)
 - **Smart Resume:** Restore the previous compatible cockpit session (Launcher / AA / active Car App / Split Screen) cleanly across reconnections and restarts while preserving Warm Standby apps without unnecessary reloads.
 - **Quick Actions:** Compact customizable shortcut bar for Connectivity status, Reconnect, Layout mode, Brightness, App Switcher, and Update status (without duplicating existing controls).
 - **Cockpit Layout Presets:** `Minimal`, `Standard`, `Full`, and `Custom` presets integrated with Adaptive App Layout and per-driver profiles.

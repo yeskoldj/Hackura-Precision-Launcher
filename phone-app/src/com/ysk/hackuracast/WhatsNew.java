@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 36;
+    static final int LATEST_VEHICLE = 37;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -55,6 +55,20 @@ final class WhatsNew {
 
     /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "feature_tour",
+            "Interactive Feature Tour",
+            "Guided spotlight tips walk you through the newest cockpit and phone features with Skip Category and Skip All controls.",
+            "Tap Show me (Tour) inside What's New, or replay Full Tour or any single category anytime from System -> Interactive Feature Tour.",
+            "Cockpit Menu -> System -> Interactive Feature Tour  |  Phone App -> Updates",
+            "touchpad", "both", 37, "5.6.9", false),
+        new Highlight(
+            "true3d_welcome",
+            "True-3D Cinematic Welcome Packs",
+            "Real 3D Acura RDX and TLX Type S animations in Performance Red Pearl and Majestic Black Pearl with Sport+ orbits and Type S rims.",
+            "Pick your vehicle model and color in Hackura Launcher Settings -> Name & IP -> Welcome Car; updates sync automatically to the car.",
+            "Phone App -> Settings -> Welcome Car",
+            "gauge", "both", 21, "5.6.9", false),
         new Highlight(
             "quick_switcher",
             "Quick Switcher",
@@ -125,6 +139,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.9", "37",
+            "37|Interactive Feature Tour (Coach Marks): guided spotlight tips for recent cockpit and phone features with both Skip Category and Skip All controls, plus per-category replay in Cockpit Menu \u2192 System and Phone Updates.",
+            "21|True-3D Cinematic Welcome Packs: real 3D studio renders of Acura RDX (with Type S sport rims & Brembo calipers) and TLX Type S in Performance Red Pearl and Majestic Black Pearl, with Sport+ camera orbits, optical Jewel Eye/Chicane bloom, and motion blur."},
         {"5.6.8", "36",
             "36|Quick Switcher (Alt+Tab): switch between Android Auto, Precision Launcher, Split Screen, and warm apps from one horizontal overlay with Direct Cycle, Quick Switcher, and Hybrid (~0.7s hold) side-panel modes (Cockpit Menu \u2192 Controls \u2192 Side Panel Button).",
             "36|Adaptive App Panel Layout: hide unused apps with ON/OFF toggles and dynamically resize remaining panels across 0\u20136+ apps with live preview (Cockpit Menu \u2192 Home & Layout \u2192 App Panels).",
@@ -215,6 +232,7 @@ final class WhatsNew {
         {"", "Themes and wallpaper", "Choose the color of the launcher here and send your own photo as wallpaper."},
         {"16", "Cockpit Menu", "In the car: clock design, panel side, icon style, app order, touchpad and audio."},
         {"", "Screen Mirror", "Shows the whole phone screen in the car, for apps that only exist on the phone."},
+        {"37", "Interactive Feature Tour", "Category-aware spotlight tips on both vehicle and phone with Skip Category, Skip All, and per-category replay."},
         {"36", "Quick Switcher (Alt+Tab)", "Switch between Android Auto, Precision Launcher, Split Screen, and up to 4 Warm Standby apps from one overlay (Cockpit Menu \u2192 Controls \u2192 Side Panel Button)."},
         {"36", "Adaptive App Layout", "Hide unused apps and dynamically resize remaining panels (1\u20136+ apps) with live preview in Cockpit Menu \u2192 Home & Layout \u2192 App Panels."},
         {"36", "Multi-Driver Profiles", "Up to 3 drivers share one Acura with automatic per-phone profile loading, separate themes/wallpapers/layouts, and private Car Browser logins."},
