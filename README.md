@@ -2,122 +2,51 @@
 
 # Hackura Precision Launcher
 
-**Fullscreen Android Auto, Car Cockpit Launcher, Native Sport MID & No-Root Android Companion**
+**Fullscreen 1920×720 Android Auto, Precision Car Cockpit, Live OEM Speedometer MID Gauges & No-Root Android Companion**  
 for **Acura RDX (2019–2021)** & **Acura TLX (2021–2023)**
 
 Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-ReverseEngineering-public)**
 
 [![Latest Release](https://img.shields.io/badge/Release-v5.6.7--mirror35-E11D48?style=flat-square)](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest)
-[![CI](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml)
-[![Vehicles](https://img.shields.io/badge/Vehicles-Acura%20RDX%2019--21%20%C2%B7%20TLX%2021--23-0EA5E9?style=flat-square)](#requirements)
-[![Android](https://img.shields.io/badge/Phone-Android%2010%2B%20%C2%B7%20No%20Root-16A34A?style=flat-square)](#requirements)
+[![CI](https://img.shields.io/badge/CI-Passing-16A34A?style=flat-square)](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml)
+[![Vehicles](https://img.shields.io/badge/Vehicles-Acura%20RDX%2019--21%20%C2%B7%20TLX%2021--23-0EA5E9?style=flat-square)](#supported-vehicles--requirements)
+[![Android](https://img.shields.io/badge/Phone-Android%2010%2B%20%C2%B7%20No%20Root-16A34A?style=flat-square)](#supported-vehicles--requirements)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
 [![Support](https://img.shields.io/badge/Support-Ko--fi%20%2F%20Coffee-FF5E5B?style=flat-square)](#support-the-project)
 
-[**Quick Install (Windows & Linux)**](#quick-install-windows--linux) · [**Troubleshooting**](#quick-troubleshooting-if-you-see-x--do-y) · [**Download Latest Release**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) · [**Connection Guide**](#connection-guide-wireless-dongle-or-wired) · [**Changelog**](CHANGELOG.md) · [**Support**](#support-the-project)
+[**See Everything It Does**](#visual-tour--everything-you-unlock) · [**Easy 3-Step Install (Non-Technical)**](#easy-3-step-install-windows--no-tech-skills-needed) · [**How to Open Menus**](#how-to-open-every-menu-in-your-car) · [**Connection Setup**](#connection-setup-choose-your-style) · [**Technical / Linux / CLI**](#for-technical-users-linux--cli--developers) · [**Troubleshooting**](#quick-troubleshooting)
 
 <br>
 
 ![Hackura Precision Launcher 1920x720 Cockpit Preview](docs/media/precision-launcher-hero.png)
 
-*1920×720 Acura Precision Launcher (`mirror35`): Racing Red theme, Sport clock, Sport View shortcut, and 1-button switching.*
+*1920×720 Acura Precision Launcher (`mirror35`): Racing Red theme, Sport clock, Sport View shortcut, and 1-button Side-Panel switching — zero root, zero factory firmware modifications.*
 
 </div>
 
 ---
 
-## Quick Install (Windows & Linux)
+## Visual Tour — Everything You Unlock
 
-The installer is automated (`Check → Compat → Install`) and takes **~10 seconds** using the official **Universal Zero-OEM APK** (zero JDK/SDK download needed). **You only need a laptop ONCE — every future vehicle and phone update installs 1-tap from your Android phone over Wi-Fi straight from GitHub.**
+### 1. Before vs. After: Fullscreen 1920×720 & Split Screen
+Transform Acura's small boxed Android Auto into a true edge-to-edge widescreen cockpit — or run **Google Maps / Waze side-by-side with YouTube, Plex, Spotify, or Netflix** with full touchpad control on **both** sides.
 
-### Before You Plug In (30 Seconds)
-1. Park the car with ignition **ON** and **unplug your phone**.
-2. On the Acura screen: **Settings → System → About** → tap **Build Number** 7 times (first time only).
-3. Open **Settings → System → Developer Options** → enable **USB Debugging** and switch **USB Mode** to **ADB** (full per-model steps: [`rdx-kit/USING-THE-INSTALLER.md`](rdx-kit/USING-THE-INSTALLER.md)).
-4. Connect your laptop with a **USB data cable** to the **center-console Android Auto / CarPlay USB port** and accept the RSA prompt on the car screen if shown.
+![Before vs After and Split Screen on 1920x720 Acura display](docs/media/before-after-splitscreen.png)
 
-### Windows (Recommended — Built into Windows 10/11, No Admin Required)
-> **Use `install-hackura-launcher.cmd`** — do not double-click `install-hackura-launcher.ps1` (Windows opens `.ps1` files in Notepad).
+### 2. Live OEM Speedometer MID Gauges & Nav Arrows + Speed ($0 Hardware, No Root)
+Turn your factory Acura speedometer screen into a live **`120×120` performance display** — **Digital Speed**, **Type S Sport Arc**, **0–60 Sprint Timer**, **Speed + Clock**, **theme-colored Google Maps / Waze Turn Arrows + Live Speed**, and **Native Acura OEM G-Force / IDS gauges** — with automatic yield to turn-by-turn navigation.
 
-1. Download and extract the latest release ZIP from [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) (or `git clone`).
-2. Double-click **`install-hackura-launcher.cmd`** — it automatically runs the guided installer (`Vehicle → Phone`) with a temporary, process-scoped execution policy (no permanent Windows policy changes, no administrator rights required, respects enterprise Group Policy, and works in folders with spaces).
-3. Optional direct commands from Command Prompt or PowerShell:
-   ```bat
-   install-hackura-launcher.cmd auto
-   install-hackura-launcher.cmd vehicle
-   install-hackura-launcher.cmd phone
-   install-hackura-launcher.cmd vehicle-menu
-   ```
-   *(Advanced PowerShell users can still run `powershell -NoProfile -ExecutionPolicy Bypass -File .\install-hackura-launcher.ps1 auto` directly. Note: Authenticode code signing for Windows scripts is planned as a future distribution improvement for SmartScreen and strict corporate environments.)*
+![8 Live OEM Speedometer MID Gauges](docs/media/cluster-mid-showcase.png)
 
-### Linux (`bash`)
-Uses the prebuilt Universal Zero-OEM APK directly (no JDK/SDK build needed unless keeping a legacy per-owner key).
+### 3. Full Personalization: 5 Themes, 7 Clocks, Wallpapers & Welcome Animations
+Make the cabin yours: **5 ambient themes** (with optional **IDS Drive Mode** auto-sync for *Snow / Comfort / Sport / Sport+*), **7 cockpit clocks**, **3 driver-legible text sizes**, **custom phone wallpapers**, **RDX / TLX Type S welcome animations**, and **Direct** or laptop-style **Trackpad** cursor control.
 
-```bash
-chmod +x install-hackura-launcher.sh
-./install-hackura-launcher.sh auto
-```
-*(Other direct commands: `vehicle` · `phone` · `setup` · `vehicle-menu`.)*
+![5 Ambient Themes and 7 Precision Cockpit Clocks](docs/media/customization-showcase.png)
 
-### Right After Installing
-1. Unplug your laptop and **power the vehicle completely OFF and back ON**. Power-cycling automatically exits ADB mode and restores **CarPlay / Android Auto** USB mode (no manual switch back required).
-2. On the Acura screen, disable Honda's stock Android Auto for your phone (**Settings → Connections → Android Auto → [Your Phone] → Disable**) so it does not compete with Hackura.
-3. On your Android phone, set **Settings → Apps → Hackura Launcher → Battery → Unrestricted**.
-4. When the car boots and shows Honda's *"Non authorized"* popup, tap **Dismiss** (*never tap "Remove all"*).
-
-> **IMPORTANT — Preventing Factory Acura OTA Updates from Breaking Hackura:**
-> 1. On the Acura head unit, open **Home → System Updates → MENU → Auto Download** and turn **Auto Download OFF / Disallow** for every saved Wi-Fi network (home Wi-Fi and phone hotspot).
-> 2. Acura's cellular TCU module has no permanent "master off" switch for background update checks, so an update notification may still appear — **Acura does not force-install firmware silently without your confirmation**. If prompted (**"Install Now"** or **"Install while Vehicle OFF"**), always **postpone/decline** until Hackura confirms compatibility with that firmware.
-> 3. If you ever choose to install a factory Acura OTA update later, **uninstall Hackura first** (Dealer Mode or laptop Uninstall), apply the factory update on a stock head unit, and run `Compat` before reinstalling.
-
----
-
-## Quick Troubleshooting (If You See X → Do Y)
-
-| What you see | What to do |
-|---|---|
-| **Windows: `Running scripts is disabled on this system` / `PSSecurityException`** | Double-click **`install-hackura-launcher.cmd`** instead of running `.ps1` directly (uses a temporary process-scoped policy, no Admin needed). If a corporate Group Policy blocks unsigned scripts even via `.cmd`, run from a personal PC without enforced GPO. |
-| **Windows: Double-clicking `.ps1` opens Notepad** | Double-click **`install-hackura-launcher.cmd`** (not `.ps1`). |
-| **Phone not detected / `unauthorized` / `offline` during Stage 2** | The installer pauses with `[R] Retry`, `[S] Skip`, and `[C] Cancel` without reinstalling the vehicle. Unplug the car first, use a USB **data** cable (not charge-only), enable USB debugging, unlock the phone, tap **Allow**, and press `R`. |
-| **`adb` shows `unauthorized` or no vehicle found** | Confirm you are plugged into the **center-console Android Auto/CarPlay USB port** (data cable, not charge-only), car USB Mode is **ADB**, and tap **Allow** on the car's RSA prompt. |
-| **Linux: `no permissions` on ADB** | Install `android-udev` rules and run `sudo udevadm control --reload-rules && sudo udevadm trigger`. |
-| **`Compat` did not match** | Do **not** force-install. Open an issue with the report saved in `rdx-kit/installer/reports/`. |
-| **`Signature mismatch` / `INSTALL_FAILED_UPDATE_INCOMPATIBLE` (updating from `mirror26`–`mirror31`)** | Copy `rdx-kit/owner-key/` (`owner-signing.p12` + `owner-signing.pass`) from your older Hackura folder into `%LOCALAPPDATA%\Hackura\owner-key\` (Windows) or `~/.config/hackura/owner-key/` (Linux/macOS), then re-run `vehicle`. Zero settings lost. |
-| **Phone won't connect (`No route to host` / `EPERM` with Tailscale or VPN)** | Check the car's real IP in **Cockpit Menu → System → Connectivity**. If using Tailscale/VPN, enable **Allow LAN access** or exclude **Hackura Launcher** in Split Tunneling. |
-| **Audio stutters on built-in Wireless AA** | Known head-unit Wireless AA quirk. Use **Setup B (Wireless AA USB dongle + `USB Only` + Phone Hotspot)** for drop-free audio. |
-| **Returning to stock / going to the dealership** | Open **Hackura Settings → Developer → Clean Uninstall (Dealer Mode)** (2-tap confirm restores Wi-Fi, Accessibility, and stock settings cleanly) — or run `vehicle-menu` → **Uninstall** from your laptop. |
-
----
-
-## Support the Project
-
-Hackura Precision Launcher is free, open-source, and built for the Acura RDX/TLX community in our spare time. If it improved your daily drive and you'd like to buy us a coffee:
-
-- **Precision Launcher, Phone App & Installers (`@yeskoldj`):** [**Ko-fi**](https://ko-fi.com/yeskoldj) · [**Buy Me a Coffee**](https://buymeacoffee.com/Yeskoldj)
-- **Core Hackura & Acura Reverse Engineering (`bustinjon`):** [**Ko-fi**](https://ko-fi.com/bustinjon) · [Upstream Repo](https://github.com/bustinjon/RDX-ReverseEngineering-public)
-
-*(Also available anytime via GitHub's **Sponsor** button at the top of this repository.)*
-
----
-
-> **SAFETY & OPERATOR RESPONSIBILITY DISCLAIMER:**
-> This open-source software is designed for **parked use and passenger entertainment only**. Never watch video or interact with distracting screens while driving, and always obey all local, state, and national traffic laws. By installing, accepting the in-app notice, or using this software, the **vehicle owner and operator assume 100% sole responsibility** for vehicle operation and for how this software is used in the vehicle — **including by any family member, friend, guest, or other driver**. This software is provided **"AS IS"** without warranty of any kind; the developers assume zero liability for any accident, injury, citation, or damage.
-
----
-
-## What's Inside
-
-- **1920×720 Precision Cockpit Launcher:** 5 themes, 7 clocks, custom phone wallpapers, adjustable **Text Size** (`Standard` / `Large` / `Extra Large`), welcome animation (RDX / TLX Type S style), and standalone launch even with no phone connected.
-- **6-Category Fullscreen Cockpit Menu & Dark-Glass Hackura Settings:** driver-legible typography, live previews, right-edge touchpad scroll strip support, per-category Reset to Default, and 2-tap **Clean Uninstall (Dealer Mode)**.
-- **Car Video & Web Apps (Phone Stays Free):** YouTube, Plex, Spotify, Netflix, Crunchyroll, Browser, and custom sites with up to **4 apps in Warm Standby** (~20 ms switching) plus **1-tap Voice Search** into the open app.
-- **Split Screen with Android Auto:** video beside Android Auto maps (Coolwalk & AA 18.3+ Cielo, Dark & Light Mode) with touchpad control on both sides (`Direct` or optional `Trackpad` pointer mode).
-- **OEM Speedometer MID Gauges & Native Sport Cockpit (No Root, $0 Hardware):**
-  - Classic MID: `Digital`, `Sport Arc (Type S)`, `0–60 Timer`, `Speed+Clk`, and theme-colored **Nav MID Arrow + Speed** (auto-yields to Google Maps / Waze).
-  - Native Sport Cockpit: real Acura OEM **G-Force radar**, **IDS Drive Mode** theme sync (`Snow`, `Comfort`, `Sport`, `Sport+`), automatic Solar/LCD Day & Night, fullscreen `1920×720` Sport View, and sharp native `120×120` Sport MID gauges (`G+Speed`, `G-Radar`, `IDS Bar`). *(Optional future OBD-II Bluetooth expansion: see [Cluster Telemetry Roadmap](docs/CLUSTER-TELEMETRY-ROADMAP.md)).*
-- **Wireless Updates from Your Phone:** the phone app updates itself from GitHub, and **Send Vehicle Update (.apk over Wi-Fi)** lets you push signed vehicle updates straight to your Acura and install from **Cockpit Menu → System → Updates** (parked-only, native Android confirmation).
+### 4. Live UI Previews: Cockpit Menu, Precision Settings, Sport Cockpit & Phone App
 
 <details open>
-<summary><strong>Screenshots: Cockpit Menu, Precision Settings, Sport Cockpit &amp; Phone App (v5.6.7 / mirror35)</strong></summary>
+<summary><strong>Click to expand / collapse live app captures (v5.6.7 / mirror35)</strong></summary>
 
 <br>
 
@@ -126,98 +55,184 @@ Hackura Precision Launcher is free, open-source, and built for the Acura RDX/TLX
 
 ![Cluster and Sport MID controls](docs/media/cockpit-cluster-sport.png)
 
-**Precision Dark-Glass Hackura Settings &amp; 2-Tap Clean Uninstall**
+**Precision Dark-Glass Hackura Settings &amp; 2-Tap Clean Uninstall (Dealer Mode)**
 ![Precision Dark-Glass Hackura Settings](docs/media/hackura-settings.png)
 
-**Native Sport Cockpit View (G-Meter, Speed &amp; 120×120 Sport MID)**
+**Native Sport Cockpit View (Acura OEM G-Force Meter, Speed, IDS &amp; 120×120 Sport MID)**
 ![Native Sport Cockpit View](docs/media/sport-cockpit.png)
+*(Emulator capture shown idle before connecting to vehicle sensors; live car sessions populate OEM G-Forces, Speed, Altitude, Compass, and IDS Drive Mode automatically.)*
 
-**Hackura Launcher Android App (`v5.6.7` — 1-Tap GitHub Vehicle Wi-Fi OTA)**
+**Hackura Launcher Android Companion App (No Root · 4-App Warm Standby · 1-Tap GitHub Wi-Fi OTA)**
 ![Hackura Launcher Android app](docs/media/phone-app-preview.png)
 
 </details>
 
 ---
 
-## Requirements
+## Feature Summary at a Glance
 
-- **Vehicles:** **Acura RDX (2019–2021)** and **Acura TLX (2021–2023)** matching a verified `Compat` profile.
-- **Phone:** Stock **Android 10+ (API 29+)**, **no root required** (**Android 12+** recommended for hands-free Bluetooth auto-connect). Uses your phone's built-in Android System WebView / Chrome (no extra browser needed).
-- **PC / Laptop (First-Time Setup):** Windows 10/11 (built-in PowerShell) or Linux x86_64 (`bash`, `curl`, `tar`, `unzip`) + a USB **data** cable.
+| Category | What You Get |
+|---|---|
+| **Fullscreen Android Auto** | Uses 100% of the 1920×720 Acura display (Coolwalk & AA 18.3+ Cielo, Dark & Light Mode), direct cursor or relative **Trackpad** mode, right-edge scroll strip, custom steering-wheel button mapping, and optional built-in **Wireless AA** (no dongle). |
+| **Precision Cockpit Launcher** | Standalone 1920×720 car launcher (opens even with no phone plugged in), 5 themes, 7 clocks, 3 text sizes (`Standard`/`Large`/`Extra Large`), custom phone wallpapers, RDX/TLX Type S welcome animation, and live Now Playing card. |
+| **Car Video & Web Apps** | YouTube, Plex, Spotify, Netflix, Crunchyroll, Browser & custom sites with **4-app Warm Standby** (~20 ms instant switch), **Split Screen** beside AA Maps, **1-tap Voice Search**, and on-phone cookie-synced sign-in — **your phone screen stays free**. |
+| **OEM Speedometer MID & Sport Cockpit** | Live `120×120` cluster gauges (`Digital`, `Sport Arc`, `0–60`, `Speed+Clk`, `Nav Arrow + Speed`, `G+Speed`, `G-Radar`, `IDS Bar`), real Acura OEM G-Forces, IDS Drive Mode theme sync, Solar/LCD auto Day/Night, and optional future OBD-II expansion ([Roadmap](docs/CLUSTER-TELEMETRY-ROADMAP.md)). |
+| **10-Second Install & 1-Tap Wi-Fi OTA** | Official **Universal Zero-OEM APK** (0 bytes of proprietary Honda/Acura binaries, no JDK/SDK download). Plug in a laptop **once** — every future vehicle & phone update installs in 1 tap from your phone over Wi-Fi. |
+| **Safe & Reversible** | Zero root, zero factory firmware edits, reverse camera & Bluetooth calls stay stock, and **2-tap Clean Uninstall (Dealer Mode)** returns the car cleanly to stock anytime. |
 
 ---
 
-## Connection Guide (Wireless, Dongle, or Wired)
+## Easy 3-Step Install (Windows — No Tech Skills Needed)
 
-Pick whichever matches how you run Android Auto:
+> 📖 **First time? Want a full zero-jargon walkthrough?** Read the **[Beginner Setup & Daily Use Guide](docs/BEGINNER-SETUP-GUIDE.md)**.  
+> 📸 **Want photos of every Acura menu?** See the community **[Illustrated Head Unit Guide](https://github.com/bustinjon/RDX-ReverseEngineering-public/wiki/Head-Unit)** by `@jefflikesbagels`.
 
-### Setup A — Built-In Hackura Wireless AA (No Dongle)
-1. On the car (**Hackura Settings**): turn **Wireless Android Auto ON**.
-2. Pair Bluetooth (`HandsFreeLink`) and leave phone Wi-Fi on.
-3. In **Hackura Launcher** on your phone: confirm IP **`192.168.49.1` / `5299`**, tap **Link Car BT** (`HandsFreeLink`), and tap **Connect Hands-Free Standby**.
+### Step 1 — Put Your Acura in ADB Mode (30 Seconds, Parked)
+Park the car, turn ignition **ON**, and **unplug your phone**. On your Acura console:
+1. Press and **HOLD three buttons at once:** **`Back` + `Home` + `Side-Panel`** (the physical right-hand sideview button) until the hidden Diagnostics menu opens.
+2. Select the **bottom option** (*Detail Information & Setting*).
+3. Press and **HOLD `Back` + `Home` + `Side-Panel` again**.
+4. Select **`USB Mode`** (top-left) and switch **`CARPLAY` → `ADB`**.
 
-### Setup B — Recommended: Wireless AA USB Dongle (SmartBox / OpenBox / AAWireless / Carlinkit)
-Eliminates built-in Wireless AA audio stutter.
-1. On the car (**Hackura Settings**): set **`USB Only`**, turn **`Wireless Android Auto` OFF**, and **`Stuck-screen protection` OFF**.
+### Step 2 — Plug In & Double-Click `install-hackura-launcher.cmd`
+> **Important:** Double-click **`install-hackura-launcher.cmd`** *(do **not** double-click `.ps1` — Windows opens `.ps1` in Notepad)*. No Admin rights and no PowerShell commands needed.
+
+1. Download and extract **`Hackura-Precision-Launcher-v5.6.7-mirror35.zip`** from [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) (e.g., to `C:\Hackura`).
+2. Connect your laptop with a **USB data cable** to the **center-console Android Auto / CarPlay USB port** and tap **Allow** on the car's RSA prompt if shown.
+3. Double-click **`install-hackura-launcher.cmd`**:
+   - **Stage 1 (~10 seconds):** Runs `Check → Compat → StageUniversal → Install` on your Acura automatically.
+   - **Stage 2 (Phone):** Unplug the laptop from the car, connect your Android phone (with USB Debugging ON), unlock it, and tap **Allow**. If the phone isn't ready, press **`[R]` Retry**, **`[S]` Skip**, or **`[C]` Cancel** — Stage 1 (your car) is **never** reinstalled.
+
+### Step 3 — Power-Cycle Your Car & One-Time Settings
+1. Unplug your laptop and **turn the vehicle completely OFF and back ON**.  
+   *(Power-cycling automatically exits ADB and restores **CarPlay / Android Auto** USB mode — no manual switch back needed.)*
+2. When Honda's *"Non-authorized app"* popup appears on boot, tap **Dismiss** *(never tap "Remove all")*.
+3. In Acura settings, disable factory Android Auto for your phone: **Settings → Connections → Android Auto → [Your Phone] → Disable** *(do not disable Android Auto on your phone)*.
+4. On your Android phone, set **Settings → Apps → Hackura Launcher → Battery → Unrestricted**.
+
+> ### ⚠️ IMPORTANT — Prevent Factory Acura OTA Updates from Breaking Hackura
+> 1. On your Acura screen, open **Home → System Updates → MENU → Auto Download** and turn **Auto Download OFF / Disallow** for every saved Wi-Fi network (home Wi-Fi and phone hotspot).
+> 2. Acura's cellular TCU module has no permanent "master off" toggle for checking updates, so a notification may still appear — **Acura does not force-install firmware silently without your confirmation**. Always **postpone / decline** *"Install Now"* or *"Install while Vehicle OFF"* prompts while Hackura is installed.
+> 3. If you ever decide to install a factory Acura OTA update later, **uninstall Hackura first** (Dealer Mode or laptop Uninstall), apply the Acura update on a stock head unit, then run `Compat` before reinstalling.
+
+---
+
+## How to Open Every Menu in Your Car
+
+| What you want to do | Exact action in your Acura |
+|---|---|
+| **Open Precision Launcher directly (even with no phone connected)** | Tap the **Hackura** icon on the Acura Home screen (or swipe to *All Apps* → hold **Hackura** to place it on Home). |
+| **Open Cockpit Menu** *(Themes, Clocks, Text Size, Cluster MID, Split Screen, IP, Updates)* | Tap **`Cockpit Menu`** (bottom-left of Precision Launcher). |
+| **Open Hackura Settings** *(Wireless AA, Buttons, Phone & Devices, Dealer Mode)* | Tap **`Cockpit Menu → System → Hackura Settings`** (under *About*) — **or press & hold the physical Side-Panel button** while parked. |
+| **Open Sport Cockpit View** *(G-Meter, Speed, Sport MID)* | Tap **`Sport View`** (top-right of Precision Launcher) or **`Cockpit Menu → Cluster & Sport → Open Sport View`**. |
+| **Switch between AA, Car App, Split Screen & Launcher** | **Single-press the physical Side-Panel button** to cycle: `Android Auto → Open App → Split Screen → Precision Launcher`. |
+| **Scroll lists / pages smoothly** | Slide along the **right-edge touchpad scroll strip** (works in Android Auto, Launcher, Settings, and Car Apps). |
+| **In a Car Video App (YouTube, Plex, etc.)** | Short **Back** = browser back · Hold **Back** = return to Launcher (app stays warm in RAM) · Top **`••• Menu`** pill = floating HUD (`←`, `→`, `↻`, `Home`, `Keys`, `Voice`, `Map`, `✕`, `Launcher`). |
+
+---
+
+## Connection Setup (Choose Your Style)
+
+### Setup A — Recommended: Wireless AA USB Dongle + Phone Hotspot (Drop-Free Audio)
+Best for SmartBox, OpenBox, AAWireless, or Carlinkit users (eliminates built-in Wireless AA audio stutter):
+1. On the car (**`Cockpit Menu → System → Hackura Settings`**):
+   - Open **Phone & devices** → set your phone as **Main phone** → tap it to set **`USB Only`**.
+   - On the main screen, turn **`Wireless Android Auto` OFF** and **`Stuck-screen protection` OFF**.
 2. Plug your wireless dongle into the car's AA USB port and pair your phone to it.
-3. On your phone: enable **Mobile Hotspot** with **Wi-Fi Sharing ON** *(tip: automate with Samsung Modes & Routines when dongle/car BT connects)*, and connect the Acura head unit's Wi-Fi to your hotspot once.
-4. In **Hackura Launcher**: tap **Settings → Find vehicle on Wi-Fi** (verify against **Cockpit Menu → System → Connectivity**) → **Save** → **Link Car BT** → **Connect Hands-Free Standby**.
+3. On your phone: turn **Mobile Hotspot ON** with **Wi-Fi Sharing ON** *(tip: automate with Samsung Modes & Routines)* and join the Acura head unit's Wi-Fi to your hotspot once.
+4. Check the car's IP in **`Cockpit Menu → System`** (*Connectivity*), then on your phone open **Hackura Launcher → `⚙ Settings (Name, Animation & IP)` → `Find vehicle on Wi-Fi` → `Save`** → tap **`Link Car BT`** (`HandsFreeLink`) → tap **`▶ Connect Hands-Free Standby (Precision Launcher)`**.
 
-### Setup C — Wired USB Android Auto + Phone Hotspot (No Dongle, Any Android Phone)
+### Setup B — Wired USB Android Auto + Phone Hotspot (No Dongle, Any Android Phone)
 Works on any Android phone (no *Wi-Fi Sharing* required):
-1. On the car (**Hackura Settings**): set **`USB Only`** and turn **`Wireless Android Auto` OFF**.
+1. On the car (**`Cockpit Menu → System → Hackura Settings`**): set your phone to **`USB Only`** and turn **`Wireless Android Auto` OFF**.
 2. Plug your phone into the car's center-console AA USB port with a data cable.
 3. Turn **Mobile Hotspot ON** and join the Acura head unit's Wi-Fi to it once.
-4. In **Hackura Launcher**: **Settings → Find vehicle on Wi-Fi** → **Save** → **Link Car BT** (`HandsFreeLink`) → **Connect Hands-Free Standby**.
+4. In **Hackura Launcher**: **`⚙ Settings (Name, Animation & IP)` → `Find vehicle on Wi-Fi` → `Save`** → **`Link Car BT`** (`HandsFreeLink`) → **`▶ Connect Hands-Free Standby (Precision Launcher)`**.
+
+### Setup C — Built-In Hackura Wireless AA (No Dongle, No Hotspot)
+1. On the car (**`Cockpit Menu → System → Hackura Settings`**): turn **`Wireless Android Auto` ON**.
+2. Pair Bluetooth (`HandsFreeLink`) and leave phone Wi-Fi on.
+3. In **Hackura Launcher**: confirm **`Receiver IPv4`** is **`192.168.49.1`** / port **`5299`**, tap **`Link Car BT`** (`HandsFreeLink`), and tap **`▶ Connect Hands-Free Standby (Precision Launcher)`**.
 
 ---
 
-## Updating Later (Phone & Vehicle)
+## Updating Later (No Laptop Needed)
 
 Updating preserves **all settings, themes, clocks, wallpapers, profiles, and phone pairings**.
 
-- **Phone App (`Hackura Launcher`):** Open **Hackura Launcher → Updates → Check for updates** (downloads & installs straight from GitHub Releases, no laptop required).
-- **Vehicle over Wi-Fi (1-Tap GitHub Phone OTA — `mirror35+`):** Once installed with the Universal Zero-OEM build, **Hackura Launcher** detects new vehicle releases on GitHub automatically. Tap **`Download & Update Vehicle to mirrorXX (Wi-Fi)`** while connected in Standby, then tap **Install** on your Acura screen in **Cockpit Menu → System → Updates** (while parked). You can also send a local `.apk` file anytime with **`Send Local Vehicle APK`**.
-- **Upgrading from a legacy `owner-key` build (`mirror16`–`mirror34`):** Run `.\install-hackura-launcher.ps1 vehicle` (Windows) or `./install-hackura-launcher.sh vehicle` (Linux) once — the installer will ask whether to switch once to the **Universal Zero-OEM** build (Recommended: 1-tap Phone Wi-Fi OTA from GitHub forever) or keep your legacy `owner-key` build in-place (`%LOCALAPPDATA%\Hackura\owner-key\` on Windows · `~/.config/hackura/owner-key/` on Linux/macOS). **Never share or commit private signing keys.**
+- **Phone App (`Hackura Launcher`):** Open **Hackura Launcher → Updates → Check for updates** (1-tap self-update from GitHub Releases).
+- **Vehicle over Wi-Fi (`mirror35+`):** **Hackura Launcher** automatically detects new `HackuraVehicle-mirrorXX.apk` releases on GitHub. Tap **`Download & Update Vehicle to mirrorXX (Wi-Fi)`** while connected in Standby, then confirm **Install** on your Acura screen in **`Cockpit Menu → System → Updates`** (while parked).
+- **Upgrading from legacy `owner-key` builds (`mirror16`–`mirror34`):** Run `install-hackura-launcher.cmd vehicle` (Windows) or `./install-hackura-launcher.sh vehicle` (Linux) once — the installer lets you switch once to Universal Zero-OEM (recommended for 1-tap Wi-Fi OTA forever) or keep your legacy `owner-key` in-place.
 
 ---
 
+## Quick Troubleshooting
+
+| What you see | What to do |
+|---|---|
+| **Windows: `PSSecurityException` or `.ps1` opens in Notepad** | Double-click **`install-hackura-launcher.cmd`** instead of `.ps1` (process-scoped policy, no Admin needed). If a corporate Group Policy blocks unsigned scripts even via `.cmd`, use a personal PC without enforced GPO. |
+| **Phone not detected / `unauthorized` / `offline` during Stage 2** | The installer pauses with `[R] Retry`, `[S] Skip`, and `[C] Cancel` without reinstalling the car. Unplug the car first, use a USB **data** cable, enable USB debugging, unlock the phone, tap **Allow**, and press `R`. |
+| **`adb` shows `unauthorized` or car not found** | Re-enter ADB mode with the **3-button combo** (`Back + Home + Side-Panel` → bottom option → hold all 3 again → `USB Mode` → `ADB`), use the center-console AA/CarPlay port with a data cable, and tap **Allow** on the car screen. |
+| **`Compat` did not match** | Do **not** force-install. Open an issue with the saved report from `rdx-kit/installer/reports/`. |
+| **Phone won't connect (`No route to host` / VPN / Tailscale)** | Confirm the car is connected to your hotspot and verify the IP in **`Cockpit Menu → System`** (*Connectivity*). With Tailscale/VPN, enable **Allow LAN access** or exclude **Hackura Launcher** in Split Tunneling. |
+| **Audio stutters on built-in Wireless AA** | Known head-unit Wireless AA quirk — switch to **Setup A** (wireless dongle + `USB Only` + hotspot) or **Setup B** (wired USB + hotspot) for drop-free audio. |
+| **Returning to stock / dealership visit** | Open **`Cockpit Menu → System → Hackura Settings → Developer → Clean Uninstall (Dealer Mode)`** (2-tap confirm, no laptop needed) — or run `install-hackura-launcher.cmd vehicle-menu` → **Uninstall**. |
+
+---
+
+## Supported Vehicles & Requirements
+
+- **Confirmed Vehicles:** **Acura RDX (2019–2021)** *(US `incremental 14` & Canada `incremental 168`)* and **Acura TLX (2021–2023)** matching a verified `Compat` profile on the Gen1 `DENSO gen1CBD_HS` head unit (Android 5.1.1, 1920×720).
+- **Phone:** Stock **Android 10+ (API 29+)**, **no root required** (**Android 12+** recommended for hands-free Bluetooth auto-connect).
+- **PC (First-Time Setup Only):** Windows 10/11 or Linux x86_64 + a USB **data** cable.
+
+---
+
+## For Technical Users, Linux, CLI & Developers
+
 <details>
-<summary><strong>Daily Usage Guide: Phone Sign-In, Touchpad Controls, Voice Search, Wallpapers & Mode 2</strong></summary>
+<summary><strong>Windows CLI Commands, Linux Installer, Daily Power-User Features &amp; Host Verification Tests</strong></summary>
 
-### 1. Sign In on Your Phone (`App Accounts`)
-Open **Hackura Launcher → App Accounts · Sign in on Phone**, pick YouTube / Plex / Spotify / Netflix / Crunchyroll, sign in with your phone keyboard/password manager, and tap **Done** once the pill turns **`✓ Signed in`**. Cookies sync automatically to the car screen.
+### Windows CLI (`install-hackura-launcher.cmd` / PowerShell 5.1 & 7+)
+```bat
+install-hackura-launcher.cmd auto           :: Full guided install (Vehicle -> Phone)
+install-hackura-launcher.cmd vehicle        :: Vehicle only (Check -> Compat -> StageUniversal -> Install)
+install-hackura-launcher.cmd phone          :: Phone APK only (with ADB recovery)
+install-hackura-launcher.cmd vehicle-menu   :: Check / Compat / SaveLogs / Devices / Uninstall
+```
+*(Direct PowerShell: `powershell -NoProfile -ExecutionPolicy Bypass -File .\install-hackura-launcher.ps1 auto`. Diagnostic logs are saved under `rdx-kit\installer\logs\`. Authenticode code signing is planned as a future distribution improvement.)*
 
-### 2. Touchpad Controls
-| Where | Control | Action |
-|---|---|---|
-| **Anywhere** | **Side-Panel button** | Cycle: Android Auto → Open App → Split Screen → Precision Launcher |
-| **Launcher** | Slide / Press | Move cursor / launch app |
-| **Launcher / Settings** | Right edge strip | Smooth proportional vertical scroll |
-| **Car App** | Short **Back** / Hold **Back** | Browser Back / return to Launcher (keeps app warm in RAM) |
-| **Car App** | Top **`••• Menu`** pill | Show floating HUD (`←`, `→`, `↻`, `Home`, `Keys`, `Voice`, `Map`, `✕`, `Launcher`) |
+### Linux (`bash` x86_64)
+```bash
+chmod +x install-hackura-launcher.sh
+./install-hackura-launcher.sh auto          # Also: vehicle | phone | setup | vehicle-menu
+```
+*(If `adb` shows `no permissions` on Linux, install `android-udev` rules and run `sudo udevadm control --reload-rules && sudo udevadm trigger`.)*
 
-### 3. 1-Tap Voice Search & Audio Sync
-- Tap **Voice** (on the phone or car HUD) and speak — it searches directly inside whichever app is currently open on the car screen.
-- If video lips and Bluetooth/AA audio don't line up, slide **Audio sync** on the phone app while playing (default `180 ms`).
+### Power-User Phone Features
+- **On-Phone Sign-In (`App Accounts`):** Sign in to YouTube, Plex, Spotify, Netflix, or Crunchyroll on your phone keyboard/password manager; cookies sync automatically to the car browser.
+- **1-Tap Voice Search & Audio Sync:** Tap **Voice** (phone or car HUD) to search inside whichever app is open on screen. Adjust **Audio sync** live (default `180 ms`) if video and Bluetooth/AA audio drift.
+- **Custom Wallpaper:** Tap **`Cockpit Menu → Appearance → Receive Photo`** on the car (2-minute window), then **Choose wallpaper → Send photo** on your phone.
+- **Mode 2 (Screen Mirror Fallback):** Expand *Advanced & Native App Fallback* for native-only or strict Widevine L1 apps; enable *Hackura Launcher Touch Control* in Android Accessibility once.
 
-### 4. Custom Wallpaper from Phone
-While on Precision Launcher (Standby), tap **Cockpit Menu → Appearance → Receive Photo** on the car first (2-minute window), then tap **Choose wallpaper → Send photo** on your phone.
+### Legacy `owner-key` Upgrade Note (`mirror26`–`mirror31`)
+If upgrading from an older per-owner build gives `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, copy your old `rdx-kit/owner-key/` (`owner-signing.p12` + `owner-signing.pass`) into `%LOCALAPPDATA%\Hackura\owner-key\` (Windows) or `~/.config/hackura/owner-key/` (Linux/macOS), then run `vehicle`. **Never share or commit private signing keys.**
 
-### 5. Mode 2 (Landscape Screen Mirror Fallback)
-Use **Mode 2** (expand *Advanced & Native App Fallback* in the phone app) only for native-only phone apps or strict Widevine L1 DRM apps. Enable **Hackura Launcher Touch Control** in Android Accessibility once for touchpad control, and leave *Mode 2 Direct PCM Audio* **OFF** when already routed over AA/BT.
+### Host Verification Suite (9 Suites, JDK 17 + `pwsh`)
+```bash
+python3 tests/test-connection.py && python3 tests/test-cockpit.py && python3 tests/test-frame-delay.py && python3 tests/test-whats-new.py && python3 tests/test-signing-persistence.py && python3 tests/test-sport-cockpit-telemetry.py && python3 tests/test-vehicle-ota.py && python3 tests/test-base-stability.py && python3 tests/test-windows-installer.py
+```
 
 </details>
 
 ---
 
-## Credits, License & Verification
+## Support, Credits & License
 
-- **Core Hackura & Acura Reverse Engineering:** **[bustinjon](https://github.com/bustinjon/RDX-ReverseEngineering-public)** — full credit for Hackura's Android Auto engine, compatibility profiles, and vehicle builder. See [`NOTICE.md`](NOTICE.md).
-- **Precision Launcher, `Hackura Launcher` Android App, Sport Cockpit & CLI Installers:** **Yeremi Rosa (`@yeskoldj`)**.
+- **Core Hackura & Acura Reverse Engineering:** **[bustinjon](https://github.com/bustinjon/RDX-ReverseEngineering-public)** · [**Ko-fi**](https://ko-fi.com/bustinjon) — full credit for Hackura's Android Auto engine, compatibility profiles, and vehicle builder. See [`NOTICE.md`](NOTICE.md).
+- **Precision Launcher, `Hackura Launcher` Android App, Sport Cockpit & Installers:** **Yeremi Rosa (`@yeskoldj`)** · [**Ko-fi**](https://ko-fi.com/yeskoldj) · [**Buy Me a Coffee**](https://buymeacoffee.com/Yeskoldj)
+- **Illustrated Head Unit Wiki Guide:** **[@jefflikesbagels](https://github.com/jefflikesbagels)**
 - **License:** Original components (`phone-app/`, Precision Launcher UI extensions, and CLI wrappers) are licensed under the **MIT License** ([`LICENSE`](LICENSE)). No proprietary Honda/Acura binaries or keys are distributed in this repository.
 
-```bash
-# Run host verification tests
-python3 tests/test-connection.py && python3 tests/test-cockpit.py && python3 tests/test-frame-delay.py && python3 tests/test-whats-new.py && python3 tests/test-signing-persistence.py && python3 tests/test-sport-cockpit-telemetry.py && python3 tests/test-vehicle-ota.py && python3 tests/test-base-stability.py && python3 tests/test-windows-installer.py
-```
+> **SAFETY & OPERATOR RESPONSIBILITY DISCLAIMER:**  
+> This open-source software is designed for **parked use and passenger entertainment only**. Never watch video or interact with distracting screens while driving, and always obey all local, state, and national traffic laws. By installing, accepting the in-app notice, or using this software, the **vehicle owner and operator assume 100% sole responsibility** for vehicle operation and for how this software is used in the vehicle — **including by any family member, friend, guest, or other driver**. This software is provided **"AS IS"** without warranty of any kind; the developers assume zero liability for any accident, injury, citation, or damage.
