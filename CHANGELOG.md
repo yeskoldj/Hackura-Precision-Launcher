@@ -6,6 +6,11 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.16** | Update from the app | **Yes: mirror42 (1-Tap Wi-Fi OTA)** — Now Playing MID (Suggested by Jono: Media Only / Media + Speed / Media + Road Info) + Car Browser artwork sync |
+| **5.6.15** | Update from the app | **Yes: mirror41 (1-Tap Wi-Fi OTA)** — Theme-Synced Precision Volume HUD, unified cockpit overlays & Samsung S26 Ultra updater hardening |
+| **5.6.14** | Update from the app | **Yes: mirror40 (1-Tap Wi-Fi OTA)** — 1-Tap YouTube touchpad stabilization, default Digital Speed MID & USB AA launch polish |
+| **5.6.13** | Update from the app | Nothing to do if you have **mirror39** (Precision OLED Phone Redesign) |
+| **5.6.12** | Update from the app | **Yes: mirror39 (1-Tap Wi-Fi OTA)** — Quick Actions crash hotfix, solitary Side-Panel OEM sidebar block & Hybrid Quick Switcher default |
 | **5.6.8** | Update from the app | **Yes: mirror36 (1-Tap Wi-Fi OTA)** — Quick Switcher, Adaptive App Layout, Multi-Driver Profiles, Smart Connectivity & Auto-Updates |
 | **5.6.7** | Update from the app | Nothing to do if you have **mirror35** (Windows 1-click installer + Canadian `incremental 168` compat) |
 | **5.6.6** | Update from the app | **Yes: mirror35 (Universal Zero-OEM)** — 1-tap GitHub OTA from phone after 1-time install |
@@ -25,6 +30,18 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.16 / Vehicle mirror42] - 2026-12-29
+
+Adds **Now Playing MID** — suggested by **Jono** — bringing live album artwork, song title, artist, and playback progress directly onto the factory Acura `120×120` speedometer MID without root or extra hardware.
+
+### Added
+- **Now Playing MID (`Cockpit Menu → Cluster & Sport → Now Playing MID` — Suggested by Jono):**
+  - **Three selectable display modes:** **Media Only** (artwork, song, artist, progress bar), **Media + Speed** (media + live digital speed in MPH/KM/H), and **Media + Road Info** (media + verified OEM speed limit sign when reliably available, never fabricated).
+  - **Unified Media Sources:** Works across both **Android Auto** media apps and **Precision Launcher Car Browser** apps (Spotify, YouTube, YT Music, Plex, etc.), including live web artwork extraction (`CarBrowserPresentation.java`).
+  - **Automatic Navigation Priority & Restoration:** Active Google Maps / Waze turn-by-turn navigation always takes priority over Now Playing MID and restores it automatically when guidance ends.
+  - **Theme & IDS Drive Mode Sync + Anti-Flicker Throttling:** Matches the active cockpit theme and IDS Drive Mode, uses clean fallbacks when artwork or metadata is unavailable, quantizes progress to 5% steps with style-scoped change signatures to prevent flicker/CPU churn, and persists settings independently per driver profile.
+  - Updated **What's New** (`shared/release-notes.json`, `CarNews`, `WhatsNew`), **Interactive Feature Tour** (`CoachTourLogic`), and added full host regression suite (`tests/test-now-playing-mid.py`).
 
 ## [Phone 5.6.8 / Vehicle mirror36] - 2026-12-28
 

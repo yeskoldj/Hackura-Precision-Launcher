@@ -51,9 +51,11 @@ public class CheckCoachTour {
         expect(!replay.hasNextCategory(), "single-category replay has no next category");
         expect(!replay.skipCategory(), "skipCategory on single-category replay finishes session");
 
-        // 4) Version gating: mirror25 must not advertise mirror36 features
+        // 4) Version gating: mirror25 must not advertise mirror36 features; mirror42 includes Now Playing MID
         CoachTourLogic.Session old = CoachTourLogic.startSession(25, null, "", false);
         expect(old.size() == 1 && "veh_split_standby".equals(old.current().id), "mirror25 must only show mirror25 tips");
+        CoachTourLogic.Session latest = CoachTourLogic.startSession(42, CoachTourLogic.CAT_UPDATES, "", false);
+        expect(latest.size() == 2 && "veh_now_playing_mid".equals(latest.current().id), "mirror42 updates category must start with Now Playing MID");
     }
 }
 """

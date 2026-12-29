@@ -33,8 +33,9 @@ public final class HondaNavProviderService extends Service {
         TX_GET_MANEUVER_TYPE_IMAGE = 0x0c, TX_IS_PROVIDER_ENABLED = 0x24, TX_GET_GUIDANCE_STATUS = 0x26;
     private static final String FRAMEWORK_PKG = "com.honda.navigationframework";
 
-    /** 0 = off, 1..4 = standard Cluster MID gauges, 5..7 = Sport Cockpit v1 (240x120 2x scaled, 7.9 FPS, 100% real data). */
+    /** 0 = off, 1..4 = standard Cluster MID gauges, 5..7 = Sport Cockpit v1, 8 = Now Playing MID. */
     static volatile int liveGaugeMode = 0;
+    static volatile int liveNowPlayingStyle = NowPlayingMidLogic.STYLE_MEDIA_ONLY;
     static volatile int liveSpeed = 0;
     static volatile boolean liveKmh = false;
     static volatile int liveAccent = 0xFFFF0033;
@@ -437,7 +438,10 @@ public final class HondaNavProviderService extends Service {
                         boolean kmh = liveKmh;
                         int accent = liveAccent;
                         Bitmap bmp;
-                        if (mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+                        if (mode == NowPlayingMidLogic.MID_NOW_PLAYING) {
+                            bmp = NowPlayingMidRenderer.render(liveNowPlayingStyle, TelemetryBus.get(),
+                                SystemClock.elapsedRealtime(), val, kmh, accent, liveLcdNight);
+                        } else if (mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
                                 && mode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR) {
                             bmp = SportCockpitMidRenderer.render(mode, TelemetryBus.get(),
                                 SystemClock.elapsedRealtime(), val, kmh, accent,

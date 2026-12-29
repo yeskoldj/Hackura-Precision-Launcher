@@ -82,6 +82,11 @@ final class CoachTourLogic {
             "Up to 3 drivers keep separate themes, wallpapers, layouts, and greetings — auto-switched by phone or changed in Home & Layout.",
             "Cockpit Menu -> Home & Layout -> Driver", 36),
         new Tip(
+            "veh_now_playing_mid", CAT_UPDATES, "Updates & Cockpit", ANCHOR_MENU,
+            "Now Playing MID (by Jono)",
+            "Show album art, song title, artist & progress on the Acura speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
+            "Cockpit Menu -> Cluster & Sport -> Now Playing MID", 42),
+        new Tip(
             "veh_ota_cockpit", CAT_UPDATES, "Updates & Cockpit", ANCHOR_MENU,
             "Cockpit Menu & Wi-Fi OTA",
             "Customize themes, Sport MID gauges, and welcome animations here. A header badge alerts you whenever a vehicle update is ready.",

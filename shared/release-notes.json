@@ -1,7 +1,19 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 41,
+  "latestVehiclePublished": 42,
   "highlights": [
+    {
+      "id": "now_playing_mid",
+      "title": "Now Playing MID (Suggested by Jono)",
+      "summary": "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
+      "howTo": "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
+      "settingsPath": "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
+      "icon": "gauge",
+      "scope": "both",
+      "minVehicle": 42,
+      "minPhone": "5.6.16",
+      "controlChange": false
+    },
     {
       "id": "themed_volume_hud",
       "title": "Theme-Synced Volume HUD & Cockpit Polish",
@@ -136,6 +148,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 42,
+      "scope": "both",
+      "text": "Added Car Browser album/video artwork extraction (Spotify, YouTube, YT Music, Plex) for both Precision Launcher and the 120x120 Now Playing MID, with per-driver persistence and anti-flicker progress throttling."
+    },
     {
       "minVehicle": 41,
       "scope": "vehicle",

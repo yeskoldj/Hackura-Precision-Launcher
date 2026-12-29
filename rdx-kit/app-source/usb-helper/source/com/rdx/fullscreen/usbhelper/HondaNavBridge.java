@@ -106,6 +106,7 @@ final class HondaNavBridge {
 
     // Saved Cluster MID Gauge preferences (applied live whenever AA navigation is idle)
     private static volatile int wantedGaugeMode = 0;
+    private static volatile int wantedNowPlayingStyle = NowPlayingMidLogic.STYLE_MEDIA_ONLY;
     private static volatile int wantedTopMode = 0;
     private static volatile boolean wantedGaugeKmh = false;
     private static volatile boolean wantedShowTrip = false;
@@ -148,6 +149,7 @@ final class HondaNavBridge {
     private boolean lastGaugeTrip;
     private int lastGaugeTripTenths = -1;
     private int lastGaugeAccent;
+    private String lastMediaSig = "";
     private long lastGaugePushAt;
     private final SimpleDateFormat fmt12 = new SimpleDateFormat("h:mm", Locale.US);
     private final SimpleDateFormat fmt24 = new SimpleDateFormat("HH:mm", Locale.US);
@@ -155,9 +157,11 @@ final class HondaNavBridge {
     private final Runnable gaugePeriodicTick = new Runnable() {
         @Override public void run() {
             if (!gaugeRunning || aaNavActive || dead) return;
-            boolean sportMode = wantedGaugeMode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED;
+            boolean sportMode = wantedGaugeMode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+                && wantedGaugeMode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR;
+            boolean nowPlaying = wantedGaugeMode == NowPlayingMidLogic.MID_NOW_PLAYING;
             pushGaugeFrame(sportMode);
-            long interval = sportMode ? 135L : ((wantedGaugeMode == 3 && sprintState == 2) ? 250L : 1000L);
+            long interval = sportMode ? 135L : (nowPlaying ? 1500L : ((wantedGaugeMode == 3 && sprintState == 2) ? 250L : 1000L));
             worker.postDelayed(this, interval);
         }
     };
@@ -237,9 +241,16 @@ final class HondaNavBridge {
 
     /** Called by CarLauncherView when the user changes Cluster MID style, top info, units, trip, Nav MID speed, clock, or theme. */
     static void configureClusterGauge(final Context ctx, int mode, int topMode, boolean kmh, boolean showTrip, boolean navSpeed, boolean full24h, int accent) {
-        wantedGaugeMode = (mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
-            && mode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR)
+        configureClusterGauge(ctx, mode, topMode, kmh, showTrip, navSpeed, full24h, accent, wantedNowPlayingStyle);
+    }
+
+    /** Full Cluster MID configuration including Now Playing MID display style (0=Media Only, 1=Media+Speed, 2=Media+Road Info). */
+    static void configureClusterGauge(final Context ctx, int mode, int topMode, boolean kmh, boolean showTrip, boolean navSpeed, boolean full24h, int accent, int nowPlayingStyle) {
+        wantedGaugeMode = (mode == NowPlayingMidLogic.MID_NOW_PLAYING
+            || (mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+                && mode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR))
             ? mode : CockpitLogic.normalizeClusterMode(mode);
+        wantedNowPlayingStyle = NowPlayingMidLogic.normalizeStyle(nowPlayingStyle);
         wantedTopMode = CockpitLogic.normalizeClusterTop(topMode);
         wantedGaugeKmh = kmh;
         wantedShowTrip = showTrip;
@@ -249,6 +260,7 @@ final class HondaNavBridge {
         HondaNavProviderService.liveNavSpeed = navSpeed;
         HondaNavProviderService.liveKmh = kmh;
         HondaNavProviderService.liveAccent = accent;
+        HondaNavProviderService.liveNowPlayingStyle = wantedNowPlayingStyle;
         SHARED_WORKER.post(new Runnable() { @Override public void run() {
             HondaNavBridge b = activeBridge;
             if (b == null && wantedGaugeMode > 0 && ctx != null) {
@@ -266,6 +278,18 @@ final class HondaNavBridge {
                 }
             } else {
                 HondaNavProviderService.liveGaugeMode = 0;
+            }
+        }});
+    }
+
+    /** Event-driven refresh hook when AA or Car Browser media metadata/state changes. */
+    static void notifyMediaChanged() {
+        if (wantedGaugeMode != NowPlayingMidLogic.MID_NOW_PLAYING) return;
+        SHARED_WORKER.post(new Runnable() { @Override public void run() {
+            HondaNavBridge b = activeBridge;
+            if (b != null && b.gaugeRunning && !b.aaNavActive && !b.dead
+                    && wantedGaugeMode == NowPlayingMidLogic.MID_NOW_PLAYING) {
+                b.pushGaugeFrame(false);
             }
         }});
     }
@@ -422,25 +446,49 @@ final class HondaNavBridge {
 
         int val = CockpitLogic.speedDisplay(gaugeSpeedMps, kmh);
         int maxVal = CockpitLogic.speedDisplay(gaugeMaxSpeedMps, kmh);
-        if (mode == 3) updateSprintState(val, kmh, now);
-        else sprintState = 0;
+        String top;
+        int tripTenths = -1;
+        String clockStr = "";
+        if (mode == NowPlayingMidLogic.MID_NOW_PLAYING) {
+            sprintState = 0;
+            int npStyle = wantedNowPlayingStyle;
+            NowPlayingMidLogic.TrackInfo track = NowPlayingMidRenderer.currentTrack();
+            int speedLimit = (npStyle == NowPlayingMidLogic.STYLE_MEDIA_ROAD)
+                ? NowPlayingMidRenderer.resolvedOemSpeedLimit(TelemetryBus.get(), now, kmh) : 0;
+            boolean overLimit = (npStyle == NowPlayingMidLogic.STYLE_MEDIA_ROAD && speedLimit > 0)
+                && NowPlayingMidRenderer.isOverOemSpeedLimit(TelemetryBus.get(), now, val, kmh);
+            TelemetrySample ids = TelemetryBus.get().resolveReal(TelemetrySample.CH_IDS_MODE, now);
+            int idsMode = (ids != null && ids.isUsable(now)) ? (int) Math.round(ids.value) : -1;
+            String mediaSig = NowPlayingMidLogic.frameSignature(track, npStyle, val, kmh,
+                speedLimit, overLimit, accent, idsMode, now);
+            boolean changed = force || mode != lastGaugeMode || !mediaSig.equals(lastMediaSig);
+            if (!changed) return;
+            if (!force && now - lastGaugePushAt < 600L) return;
+            lastMediaSig = mediaSig;
+            top = NowPlayingMidLogic.formatStreetLine(track, npStyle, val, kmh, speedLimit);
+            showTrip = false; // keep OEM MID clean for Now Playing text
+            HondaNavProviderService.liveNowPlayingStyle = npStyle;
+        } else {
+            if (mode == 3) updateSprintState(val, kmh, now);
+            else sprintState = 0;
 
-        String clockStr = (wantedFull24h ? fmt24 : fmt12).format(new Date());
-        long sprintElapsed = sprintState == 2 ? Math.max(0L, now - sprintStartMs) : lastSprintMs;
-        String top = CockpitLogic.clusterTopLine(topMode, mode, val, maxVal, kmh, gaugeHasFix, gaugeBearing,
-            gaugeHasAlt, gaugeAltMeters, clockStr, Math.max(0L, now - gaugeDriveStartMs),
-            sprintState == 2, sprintElapsed, bestSprintMs);
-        double tripDisp = kmh ? (tripMeters / 1000.0) : (tripMeters / 1609.344);
-        int tripTenths = showTrip ? (int) Math.round(tripDisp * 10.0) : -1;
+            clockStr = (wantedFull24h ? fmt24 : fmt12).format(new Date());
+            long sprintElapsed = sprintState == 2 ? Math.max(0L, now - sprintStartMs) : lastSprintMs;
+            top = CockpitLogic.clusterTopLine(topMode, mode, val, maxVal, kmh, gaugeHasFix, gaugeBearing,
+                gaugeHasAlt, gaugeAltMeters, clockStr, Math.max(0L, now - gaugeDriveStartMs),
+                sprintState == 2, sprintElapsed, bestSprintMs);
+            double tripDisp = kmh ? (tripMeters / 1000.0) : (tripMeters / 1609.344);
+            tripTenths = showTrip ? (int) Math.round(tripDisp * 10.0) : -1;
 
-        boolean changed = force || val != lastGaugeSpeed || !top.equals(lastGaugeTop)
-            || (mode == 4 && !clockStr.equals(lastGaugeClock))
-            || mode != lastGaugeMode || sprintState != lastGaugeSprintState
-            || kmh != lastGaugeKmh || showTrip != lastGaugeTrip
-            || tripTenths != lastGaugeTripTenths || accent != lastGaugeAccent;
-        if (!changed) return;
-        long minInterval = (mode == 3 && sprintState == 2) ? 250L : 400L;
-        if (!force && now - lastGaugePushAt < minInterval) return;
+            boolean changed = force || val != lastGaugeSpeed || !top.equals(lastGaugeTop)
+                || (mode == 4 && !clockStr.equals(lastGaugeClock))
+                || mode != lastGaugeMode || sprintState != lastGaugeSprintState
+                || kmh != lastGaugeKmh || showTrip != lastGaugeTrip
+                || tripTenths != lastGaugeTripTenths || accent != lastGaugeAccent;
+            if (!changed) return;
+            long minInterval = (mode == 3 && sprintState == 2) ? 250L : 400L;
+            if (!force && now - lastGaugePushAt < minInterval) return;
+        }
 
         lastGaugeSpeed = val;
         lastGaugeTop = top;

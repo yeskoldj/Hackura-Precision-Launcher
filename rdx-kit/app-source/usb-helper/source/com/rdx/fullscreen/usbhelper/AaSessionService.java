@@ -1056,11 +1056,13 @@ public final class AaSessionService extends Service
                     if (state != lastState) { lastState = state; log("TRACK_INFO_STATUS state=" + state); }
                     AaMediaSourceService.phoneStatus(state, seconds);
                     AaOverlayService.updateMediaState(state, source);
+                    NowPlayingMidRenderer.updateAaState(state, seconds, source);
                 }
                 public void onMediaMetadata(String song, String album, String artist, byte[] art, String playlist, int duration, int rating) {
                     log("TRACK_INFO_METADATA titleLen=" + (song == null ? 0 : song.length()) + " artBytes=" + (art == null ? 0 : art.length) + " durationS=" + duration);
                     AaMediaSourceService.phoneMetadata(song, album, artist, art, duration);
                     AaOverlayService.updateMediaMetadata(song, album, artist, art);
+                    NowPlayingMidRenderer.updateAaMetadata(song, album, artist, art, duration);
                 }
             });
         try {

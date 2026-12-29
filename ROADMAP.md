@@ -12,6 +12,15 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Shipped & Completed
 
+### `v5.6.16-mirror42`
+- **Now Playing MID (Suggested by Jono):** Selectable native `120×120` Acura speedometer MID mode under `Cockpit Menu → Cluster & Sport → Now Playing MID` with three display options (**Media Only**, **Media + Speed**, and **Media + Road Info** with verified OEM speed limit when available), live album artwork, song title, artist, playback progress bar, Car Browser artwork extraction (Spotify, YouTube, YT Music, Plex) alongside Android Auto media, active theme & IDS Drive Mode sync, automatic navigation priority & restoration, anti-flicker change-signature throttling, and independent per-driver persistence.
+
+### `v5.6.15-mirror41`
+- **Theme-Synced Precision Volume HUD & Unified Cockpit Flow:** Razor-sharp obsidian glass Volume HUD with Canvas vector speaker waves, recessed precision track, live theme/IDS gradient bar, unified theme accents across toasts/Day-Night popup/cursor/Split Screen seam, Android 5.1.1 emulator-verified UI fixes, and Android 15/16 / Samsung Galaxy S26 Ultra in-app updater hardening.
+
+### `v5.6.14-mirror40` / `v5.6.13` / `v5.6.12-mirror39`
+- **1-Tap YouTube Touchpad Stabilization & OLED Phone Redesign:** Steady Cursor click stabilization (0% dropped clicks across 1,000 taps), full obsidian OLED phone UI replacing legacy gray Android controls, Quick Actions Layout Preset crash hotfix with self-healing recovery, solitary Side-Panel button capture blocking Acura's OEM 30% sidebar, and default Hybrid Quick Switcher.
+
 ### `v5.6.11` (Phone-Only True-3D Color Expansion — Compatible with `mirror21+` / `mirror38`)
 - **Full 5-Color True-3D OEM Lineup (10 Signed `HKW1` Packs Total):** Added **Apex Blue Pearl**, **Platinum White Pearl**, and **Liquid Carbon Metallic** alongside **Majestic Black Pearl** and **Performance Red Pearl** for both **Acura RDX** (with 20" Type S Y-spoke sport rims & red Brembo calipers) and **Acura TLX Type S** — streams over Wi-Fi without requiring a vehicle APK update.
 

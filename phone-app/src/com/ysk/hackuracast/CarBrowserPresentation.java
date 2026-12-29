@@ -150,6 +150,11 @@ public final class CarBrowserPresentation extends Presentation {
         + "var t=(ms&&ms.title)?String(ms.title):'';"
         + "var a=(ms&&ms.artist)?String(ms.artist):'';"
         + "var al=(ms&&ms.album)?String(ms.album):'';"
+        + "var art='';"
+        + "if(ms&&ms.artwork&&ms.artwork.length){"
+        + "for(var j=0;j<ms.artwork.length;j++){var aw=ms.artwork[j];if(aw&&aw.src){art=String(aw.src);if(aw.sizes&&/^(96|120|128|150|160|180|192|200|226|256|300)x/i.test(aw.sizes))break;}}"
+        + "}"
+        + "if(!art){var og=document.querySelector('meta[property=\"og:image\"]');if(og&&og.content)art=String(og.content);}"
         + "var m=null,list=document.querySelectorAll('video,audio');"
         + "for(var i=0;i<list.length;i++){"
         + "if(!list[i].paused&&!list[i].ended&&!list[i].muted&&list[i].volume>0){m=list[i];break;}"
@@ -162,12 +167,76 @@ public final class CarBrowserPresentation extends Presentation {
         + "t=(document.title||'').replace(/\\s*[\\-\\|\\u2013\\u2014]\\s*(YouTube Music|YouTube|Spotify|Netflix|Plex|Crunchyroll|Twitch|SoundCloud|Tubi|Prime Video).*$/i,'').trim();"
         + "}"
         + "var st=playing?1:(m&&t?2:0);"
-        + "return JSON.stringify({t:t.slice(0,120),a:a.slice(0,80),al:al.slice(0,80),s:st,d:dur,p:pos});"
+        + "return JSON.stringify({t:t.slice(0,120),a:a.slice(0,80),al:al.slice(0,80),art:art.slice(0,512),s:st,d:dur,p:pos});"
         + "}catch(e){return '';}})()";
     private String lastMediaSig = "";
     private long lastMediaSentMs = 0L;
+    private volatile String cachedArtUrl = "";
+    private volatile String cachedArtB64 = "";
+    private volatile String fetchingArtUrl = "";
     private boolean mediaBgMode = false;
     private int mediaEpoch = 0;
+
+    private void fetchArtworkAsync(final String url) {
+        if (url == null || !(url.startsWith("https://") || url.startsWith("http://"))) return;
+        if (url.equals(cachedArtUrl) || url.equals(fetchingArtUrl)) return;
+        fetchingArtUrl = url;
+        new Thread(new Runnable() {
+            @Override public void run() {
+                java.net.HttpURLConnection conn = null;
+                try {
+                    conn = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+                    conn.setConnectTimeout(4000);
+                    conn.setReadTimeout(5000);
+                    conn.setRequestProperty("User-Agent", "Mozilla/5.0");
+                    if (conn.getResponseCode() != 200) return;
+                    java.io.InputStream in = conn.getInputStream();
+                    java.io.ByteArrayOutputStream raw = new java.io.ByteArrayOutputStream();
+                    byte[] buf = new byte[8192];
+                    int n, total = 0;
+                    while ((n = in.read(buf)) > 0) {
+                        total += n;
+                        if (total > 512 * 1024) return;
+                        raw.write(buf, 0, n);
+                    }
+                    in.close();
+                    byte[] bytes = raw.toByteArray();
+                    android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                    o.inJustDecodeBounds = true;
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+                    if (o.outWidth <= 0 || o.outHeight <= 0) return;
+                    int sample = 1;
+                    while (Math.max(o.outWidth, o.outHeight) / sample > 128) sample *= 2;
+                    o = new android.graphics.BitmapFactory.Options();
+                    o.inSampleSize = sample;
+                    o.inPreferredConfig = android.graphics.Bitmap.Config.RGB_565;
+                    android.graphics.Bitmap bmp = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+                    if (bmp == null) return;
+                    android.graphics.Bitmap scaled = bmp;
+                    if (Math.max(bmp.getWidth(), bmp.getHeight()) > 128) {
+                        float sc = 128f / Math.max(bmp.getWidth(), bmp.getHeight());
+                        scaled = android.graphics.Bitmap.createScaledBitmap(bmp,
+                            Math.max(1, Math.round(bmp.getWidth() * sc)),
+                            Math.max(1, Math.round(bmp.getHeight() * sc)), true);
+                        bmp.recycle();
+                    }
+                    java.io.ByteArrayOutputStream jpg = new java.io.ByteArrayOutputStream();
+                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 70, jpg);
+                    scaled.recycle();
+                    byte[] jBytes = jpg.toByteArray();
+                    if (jBytes.length > 0 && jBytes.length <= 16384) {
+                        cachedArtUrl = url;
+                        cachedArtB64 = android.util.Base64.encodeToString(jBytes, android.util.Base64.NO_WRAP);
+                        lastMediaSig = ""; // trigger next poll to ship freshly fetched artwork once
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    if (conn != null) conn.disconnect();
+                    if (url.equals(fetchingArtUrl)) fetchingArtUrl = "";
+                }
+            }
+        }, "Hackura-CarArt").start();
+    }
 
     private static String appSourceName(String url) {
         if (url == null) return "Hackura";
@@ -223,15 +292,20 @@ public final class CarBrowserPresentation extends Presentation {
                                 String title = js.optString("t", "").trim();
                                 String artist = js.optString("a", "").trim();
                                 String album = js.optString("al", "").trim();
+                                String artUrl = js.optString("art", "").trim();
                                 int dur = js.optInt("d", 0);
                                 int pos = js.optInt("p", 0);
                                 if (st == 0 || title.isEmpty()) {
                                     emitMediaStopped();
                                     return;
                                 }
+                                if (!artUrl.isEmpty() && !artUrl.equals(cachedArtUrl)) {
+                                    fetchArtworkAsync(artUrl);
+                                }
+                                String artPayload = (!artUrl.isEmpty() && artUrl.equals(cachedArtUrl)) ? cachedArtB64 : "";
                                 String src = appSourceName(curUrl);
                                 if (artist.isEmpty()) artist = src;
-                                String sig = st + "|" + src + "|" + title + "|" + artist + "|" + album + "|" + dur;
+                                String sig = st + "|" + src + "|" + title + "|" + artist + "|" + album + "|" + dur + "|" + (artPayload.isEmpty() ? "0" : artUrl);
                                 long now = SystemClock.uptimeMillis();
                                 if (sig.equals(lastMediaSig) && (st != 1 || now - lastMediaSentMs < 15000L)) return;
                                 lastMediaSig = sig;
@@ -244,6 +318,7 @@ public final class CarBrowserPresentation extends Presentation {
                                 out.put("state", st);
                                 out.put("duration", dur);
                                 out.put("position", pos);
+                                if (!artPayload.isEmpty()) out.put("art", artPayload);
                                 if (callbacks != null) callbacks.onMediaMeta(out.toString());
                             } catch (Exception ignored) { }
                         }

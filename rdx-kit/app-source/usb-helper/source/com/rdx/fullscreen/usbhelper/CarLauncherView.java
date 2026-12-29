@@ -2211,8 +2211,12 @@ public final class CarLauncherView extends FrameLayout {
     int textSizeMode() { return CockpitLogic.normalizeTextSize(setting("text_size", 0)); }
     int clusterMode() {
         int m = setting("cluster_mid", 1);
+        if (m == NowPlayingMidLogic.MID_NOW_PLAYING) return m;
         if (m >= SportCockpitMidRenderer.MID_SPORT_G_SPEED && m <= SportCockpitMidRenderer.MID_IDS_PERF_BAR) return m;
         return CockpitLogic.normalizeClusterMode(m);
+    }
+    int nowPlayingMidStyle() {
+        return NowPlayingMidLogic.normalizeStyle(setting("cluster_np_style", NowPlayingMidLogic.STYLE_MEDIA_ONLY));
     }
     int clusterTopMode() { return CockpitLogic.normalizeClusterTop(setting("cluster_top", 0)); }
     float textScale() { return CockpitLogic.textScale(textSizeMode()); }
@@ -2589,6 +2593,23 @@ public final class CarLauncherView extends FrameLayout {
             choice(spdRow, "Off", "cluster_trip:0", setting("cluster_trip", 0) == 0);
             choice(spdRow, "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
 
+            subHeader(panel, "NOW PLAYING MID");
+            boolean npActive = clusterMode() == NowPlayingMidLogic.MID_NOW_PLAYING;
+            int npStyle = nowPlayingMidStyle();
+            LinearLayout npRow = row(panel, 62);
+            cell(npRow, "Display Mode", 21, Color.WHITE, 1.15f, null, false);
+            choice(npRow, "Off", "cluster_np_off:0", !npActive);
+            choice(npRow, "Media Only", "cluster_np_pick:0", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_ONLY);
+            choice(npRow, "Media + Speed", "cluster_np_pick:1", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_SPEED);
+            choice(npRow, "Media + Road Info", "cluster_np_pick:2", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_ROAD);
+            TextView npHint = new TextView(getContext());
+            npHint.setText("Artwork, song, artist & progress on the Acura 120\u00D7120 MID (AA, Spotify, YouTube, Plex). Active navigation always takes priority \u00B7 Suggested by Jono.");
+            npHint.setTextColor(0xFF94A3B8);
+            npHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * CockpitLogic.menuTextScale(textSizeMode()));
+            LinearLayout.LayoutParams npHintLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            npHintLp.setMargins(8, 2, 8, 8);
+            panel.addView(npHint, npHintLp);
+
             subHeader(panel, "NAVIGATION");
             LinearLayout navRow = row(panel, 62);
             cell(navRow, "Nav MID", 21, Color.WHITE, 1.25f, null, false);
@@ -2777,6 +2798,26 @@ public final class CarLauncherView extends FrameLayout {
         String action=fields[0];
         int value=fields.length==2 ? Integer.parseInt(fields[1]) : 0;
         if ("close".equals(action)) { confirmResetSection = -1; closeMenu(); return; }
+        if ("cluster_np_pick".equals(action)) {
+            confirmResetSection = -1;
+            int st = NowPlayingMidLogic.normalizeStyle(value);
+            prefs.edit()
+                .putInt(key("cluster_mid"), NowPlayingMidLogic.MID_NOW_PLAYING)
+                .putInt(key("cluster_np_style"), st)
+                .apply();
+            applyThemeAndApps();
+            refreshMenuContent();
+            return;
+        }
+        if ("cluster_np_off".equals(action)) {
+            confirmResetSection = -1;
+            if (clusterMode() == NowPlayingMidLogic.MID_NOW_PLAYING) {
+                prefs.edit().putInt(key("cluster_mid"), 0).apply();
+                applyThemeAndApps();
+            }
+            refreshMenuContent();
+            return;
+        }
         if ("sport_ui".equals(action)) {
             confirmResetSection = -1;
             closeMenu();
@@ -3392,9 +3433,10 @@ public final class CarLauncherView extends FrameLayout {
         SportCockpitTheme.idsThemeSyncEnabled = setting("ids_theme_sync", 1) == 1;
         SportCockpitTheme.autoDayNightEnabled = setting("auto_day_night", 1) == 1;
         int cm = clusterMode();
-        if (SportCockpitService.EXPERIMENTAL_FEATURES
-                && cm >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
-                && cm <= SportCockpitMidRenderer.MID_IDS_PERF_BAR) {
+        if (cm == NowPlayingMidLogic.MID_NOW_PLAYING
+                || (SportCockpitService.EXPERIMENTAL_FEATURES
+                    && cm >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+                    && cm <= SportCockpitMidRenderer.MID_IDS_PERF_BAR)) {
             try {
                 android.content.Intent si = new android.content.Intent(getContext(), SportCockpitService.class);
                 si.setAction(SportCockpitService.ACT_START);
@@ -3403,7 +3445,8 @@ public final class CarLauncherView extends FrameLayout {
         }
         HondaNavBridge.configureClusterGauge(getContext(), cm, clusterTopMode(),
             setting("speed_kmh", 0) == 1, setting("cluster_trip", 0) == 1,
-            setting("cluster_nav_speed", 1) == 1, setting("hours", 0) == 1, theme.accent);
+            setting("cluster_nav_speed", 1) == 1, setting("hours", 0) == 1, theme.accent,
+            nowPlayingMidStyle());
     }
 
     private void applyThemeAndApps() {

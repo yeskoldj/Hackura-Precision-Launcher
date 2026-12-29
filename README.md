@@ -34,7 +34,7 @@ Transform Acura's small boxed Android Auto into a true edge-to-edge widescreen c
 ![Before vs After and Split Screen on 1920x720 Acura display](docs/media/before-after-splitscreen.png)
 
 ### 2. Live OEM Speedometer MID Gauges & Nav Arrows + Speed ($0 Hardware, No Root)
-Turn your factory Acura speedometer screen into a live **`120×120` performance display** — **Digital Speed**, **Type S Sport Arc**, **0–60 Sprint Timer**, **Speed + Clock**, **theme-colored Google Maps / Waze Turn Arrows + Live Speed**, and **Native Acura OEM G-Force / IDS gauges** — with automatic yield to turn-by-turn navigation.
+Turn your factory Acura speedometer screen into a live **`120×120` performance & media display** — **Digital Speed**, **Type S Sport Arc**, **0–60 Sprint Timer**, **Speed + Clock**, **Now Playing MID** *(album artwork, song, artist & progress in `Media Only`, `Media + Speed`, or `Media + Road Info` — suggested by Jono)*, **theme-colored Google Maps / Waze Turn Arrows + Live Speed**, and **Native Acura OEM G-Force / IDS gauges** — with automatic priority for active turn-by-turn navigation.
 
 ![8 Live OEM Speedometer MID Gauges](docs/media/cluster-mid-showcase.png)
 
@@ -76,7 +76,7 @@ Make the cabin yours: **5 ambient themes** (with optional **IDS Drive Mode** aut
 | **Fullscreen Android Auto** | Uses 100% of the 1920×720 Acura display (Coolwalk & AA 18.3+ Cielo, Dark & Light Mode), direct cursor or relative **Trackpad** mode, right-edge scroll strip, custom steering-wheel button mapping, and optional built-in **Wireless AA** (no dongle). |
 | **Precision Cockpit Launcher** | Standalone 1920×720 car launcher (opens even with no phone plugged in), 5 themes, 7 clocks, 3 text sizes (`Standard`/`Large`/`Extra Large`), custom phone wallpapers, RDX/TLX Type S welcome animation, and live Now Playing card. |
 | **Car Video & Web Apps** | YouTube, Plex, Spotify, Netflix, Crunchyroll, Browser & custom sites with **4-app Warm Standby** (~20 ms instant switch), **Split Screen** beside AA Maps, **1-tap Voice Search**, and on-phone cookie-synced sign-in — **your phone screen stays free**. |
-| **OEM Speedometer MID & Sport Cockpit** | Live `120×120` cluster gauges (`Digital`, `Sport Arc`, `0–60`, `Speed+Clk`, `Nav Arrow + Speed`, `G+Speed`, `G-Radar`, `IDS Bar`), real Acura OEM G-Forces, IDS Drive Mode theme sync, Solar/LCD auto Day/Night, and optional future OBD-II expansion ([Roadmap](docs/CLUSTER-TELEMETRY-ROADMAP.md)). |
+| **OEM Speedometer MID & Sport Cockpit** | Live `120×120` cluster gauges (`Digital`, `Sport Arc`, `0–60`, `Speed+Clk`, `Now Playing MID` *(Media Only / Media + Speed / Media + Road Info, suggested by Jono)*, `Nav Arrow + Speed`, `G+Speed`, `G-Radar`, `IDS Bar`), real Acura OEM G-Forces, IDS Drive Mode theme sync, Solar/LCD auto Day/Night, and optional future OBD-II expansion ([Roadmap](docs/CLUSTER-TELEMETRY-ROADMAP.md)). |
 | **10-Second Install & 1-Tap Wi-Fi OTA** | Official **Universal Zero-OEM APK** (0 bytes of proprietary Honda/Acura binaries, no JDK/SDK download). Plug in a laptop **once** — every future vehicle & phone update installs in 1 tap from your phone over Wi-Fi. |
 | **Safe & Reversible** | Zero root, zero factory firmware edits, reverse camera & Bluetooth calls stay stock, and **2-tap Clean Uninstall (Dealer Mode)** returns the car cleanly to stock anytime. |
 

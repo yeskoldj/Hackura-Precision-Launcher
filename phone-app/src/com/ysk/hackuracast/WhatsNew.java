@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 41;
+    static final int LATEST_VEHICLE = 42;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -55,6 +55,13 @@ final class WhatsNew {
 
     /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "now_playing_mid",
+            "Now Playing MID (Suggested by Jono)",
+            "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
+            "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
+            "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
+            "gauge", "both", 42, "5.6.16", false),
         new Highlight(
             "themed_volume_hud",
             "Theme-Synced Volume HUD & Cockpit Polish",
@@ -135,6 +142,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(42, "both", "Added Car Browser album/video artwork extraction (Spotify, YouTube, YT Music, Plex) for both Precision Launcher and the 120x120 Now Playing MID, with per-driver persistence and anti-flicker progress throttling."),
         new MinorFix(41, "vehicle", "Emulator-verified fixes: cold-tap guard for YouTube/Car Browser touches (0% dropped clicks in 1,000-click test), What's New highlight cards height fix on Android 5.1.1, unclipped Quick Switcher header on 1-card views, crisp monochrome icons, and improved Android 15/16 / Samsung S26 Ultra in-app updater with Auto Blocker guidance."),
         new MinorFix(40, "both", "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."),
         new MinorFix(39, "vehicle", "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."),
@@ -163,6 +171,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.16", "42",
+            "42|Now Playing MID (Suggested by Jono): selectable 120x120 Acura speedometer MID mode under Cockpit Menu \u2192 Cluster & Sport with Media Only, Media + Speed, and Media + Road Info (verified OEM speed limit) layouts, album artwork, song title, artist, playback progress, theme & IDS Drive Mode sync, automatic navigation priority, clean fallbacks, and per-driver persistence.",
+            "42|Car Browser Artwork Sync: extracts live artwork thumbnails from Spotify, YouTube, YT Music, and Plex web sessions for both Precision Launcher and the Acura 120x120 Now Playing MID."},
         {"5.6.15", "41",
             "41|Theme-Synced Precision Volume HUD & Unified Cockpit Flow: redesigned the Volume HUD into a sharper obsidian dark-glass pill with vector speaker waves, precision bar ticks, and live theme-synced gradient fill & border that automatically match your active theme and IDS Drive Mode; unified theme accents across toasts, Day/Night popup, AA cursor dot, floating AA pill, and Split Screen seam; plus emulator-verified fixes for cold-tap YouTube touches, Android 5.1.1 What's New card heights, 1-card Quick Switcher header, and crisp monochrome icons.",
             "|Android 15/16 & Samsung Galaxy S26 Ultra Self-Update Hardening: launches update confirmation directly from the foreground Activity, checks install ownership before requesting silent install, extends download timeout to 45s, and displays exact error details including Samsung Auto Blocker guidance."},

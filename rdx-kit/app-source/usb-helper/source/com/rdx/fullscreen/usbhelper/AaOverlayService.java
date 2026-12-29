@@ -1641,6 +1641,7 @@ public final class AaOverlayService extends Service {
     private static volatile int lastMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
     private volatile boolean carMediaShowing = false;
     private volatile String carMediaSong = "", carMediaArtist = "", carMediaAlbum = "";
+    private volatile Bitmap carMediaArt = null;
     private volatile int carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
 
     static void updateMediaState(final int state, final String source) {
@@ -1654,7 +1655,9 @@ public final class AaOverlayService extends Service {
                     if (state == com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING
                             && inst.carMediaState != com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING) {
                         inst.carMediaShowing = false;
+                        inst.carMediaArt = null;
                         AaMediaSourceService.clearCarMedia();
+                        NowPlayingMidRenderer.clearCarMedia();
                     } else {
                         return;
                     }
@@ -1710,6 +1713,7 @@ public final class AaOverlayService extends Service {
         lastMediaSource = "";
         lastMediaArt = null;
         lastMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
+        NowPlayingMidRenderer.clearAa();
         final AaOverlayService inst = instance;
         if (inst == null || inst.destroyed) return;
         inst.handler.post(new Runnable() {
@@ -1854,7 +1858,7 @@ public final class AaOverlayService extends Service {
             }
         });
         if (carMediaShowing) {
-            lv.setNowPlaying(carMediaSong, carMediaArtist, carMediaAlbum, null, carMediaState);
+            lv.setNowPlaying(carMediaSong, carMediaArtist, carMediaAlbum, carMediaArt, carMediaState);
         } else {
             lv.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
         }
@@ -2438,8 +2442,10 @@ public final class AaOverlayService extends Service {
                             if (carMediaShowing) {
                                 carMediaShowing = false;
                                 carMediaSong = ""; carMediaArtist = ""; carMediaAlbum = "";
+                                carMediaArt = null;
                                 carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
                                 AaMediaSourceService.clearCarMedia();
+                                NowPlayingMidRenderer.clearCarMedia();
                                 if (launcherView != null) {
                                     launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
                                 }
@@ -2518,17 +2524,33 @@ public final class AaOverlayService extends Service {
                             String source = obj.optString("source", "Hackura").trim();
                             int duration = obj.optInt("duration", 0);
                             int position = obj.optInt("position", 0);
+                            String artB64 = obj.optString("art", "").trim();
                             if (st == 0 || title.isEmpty()) {
                                 if (carMediaShowing) {
                                     carMediaShowing = false;
                                     carMediaSong = ""; carMediaArtist = ""; carMediaAlbum = "";
+                                    carMediaArt = null;
                                     carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
                                     AaMediaSourceService.clearCarMedia();
+                                    NowPlayingMidRenderer.clearCarMedia();
                                     if (launcherView != null) {
                                         launcherView.setNowPlaying(lastMediaSong, lastMediaArtist, lastMediaAlbum, lastMediaArt, lastMediaState);
                                     }
                                 }
                                 return;
+                            }
+                            Bitmap decodedArt = null;
+                            if (!artB64.isEmpty() && artB64.length() <= 32768) {
+                                try {
+                                    byte[] rawArt = android.util.Base64.decode(artB64, android.util.Base64.DEFAULT);
+                                    if (rawArt != null && rawArt.length > 0 && rawArt.length <= 24576) {
+                                        BitmapFactory.Options o = new BitmapFactory.Options();
+                                        o.inPreferredConfig = Bitmap.Config.RGB_565;
+                                        decodedArt = BitmapFactory.decodeByteArray(rawArt, 0, rawArt.length, o);
+                                    }
+                                } catch (RuntimeException | OutOfMemoryError ignored) { decodedArt = null; }
+                            } else if (title.equals(carMediaSong)) {
+                                decodedArt = carMediaArt;
                             }
                             int mapped = st == 1
                                 ? com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING
@@ -2537,10 +2559,12 @@ public final class AaOverlayService extends Service {
                             carMediaSong = title;
                             carMediaArtist = artist.isEmpty() ? source : artist;
                             carMediaAlbum = album;
+                            carMediaArt = decodedArt;
                             carMediaState = mapped;
                             AaMediaSourceService.carMedia(AaOverlayService.this, title, album, carMediaArtist, source, mapped, duration, position);
+                            NowPlayingMidRenderer.updateCarMedia(title, album, carMediaArtist, source, mapped, duration, position, decodedArt);
                             if (launcherView != null) {
-                                launcherView.setNowPlaying(carMediaSong, carMediaArtist, carMediaAlbum, null, mapped);
+                                launcherView.setNowPlaying(carMediaSong, carMediaArtist, carMediaAlbum, carMediaArt, mapped);
                             }
                         } catch (Exception e) {
                             Log.w(TAG, "CAR_MEDIA_PARSE_ERR " + e.getClass().getSimpleName());
@@ -2589,8 +2613,10 @@ public final class AaOverlayService extends Service {
         if (carMediaShowing) {
             carMediaShowing = false;
             carMediaSong = ""; carMediaArtist = ""; carMediaAlbum = "";
+            carMediaArt = null;
             carMediaState = com.google.android.projection.protocol.MediaPlaybackStatus.STOPPED;
             AaMediaSourceService.clearCarMedia();
+            NowPlayingMidRenderer.clearCarMedia();
         }
         hideMirrorLayer();
     }
