@@ -239,11 +239,14 @@ function Find-Adb {
         return $AdbPath
     }
     $exeName = if ($script:IsUnixHost) { 'adb' } else { 'adb.exe' }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { '' }
     $candidates = @(
         (Join-Path $RdxKit "installer\adb\$exeName"),
-        (Join-Path $RdxKit "prereqs\android-sdk\platform-tools\$exeName"),
-        (Join-Path $env:USERPROFILE "HackuraKit-T400\prereqs\android-sdk\platform-tools\$exeName")
+        (Join-Path $RdxKit "prereqs\android-sdk\platform-tools\$exeName")
     )
+    if ($homeDir) {
+        $candidates += (Join-Path $homeDir "HackuraKit-T400\prereqs\android-sdk\platform-tools\$exeName")
+    }
     foreach ($c in $candidates) {
         if ($c -and (Test-Path -LiteralPath $c)) { return $c }
     }
@@ -254,11 +257,14 @@ function Find-Adb {
 
 function Find-Jdk17 {
     $javacName = if ($script:IsUnixHost) { 'javac' } else { 'javac.exe' }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { '' }
     $candidates = @(
         (Join-Path $RdxKit 'prereqs\jdk17'),
-        $env:JAVA_HOME,
-        (Join-Path $env:USERPROFILE 'HackuraKit-T400\prereqs\jdk17')
+        $env:JAVA_HOME
     )
+    if ($homeDir) {
+        $candidates += (Join-Path $homeDir 'HackuraKit-T400\prereqs\jdk17')
+    }
     foreach ($c in $candidates) {
         if (-not $c) { continue }
         $javac = Join-Path $c "bin\$javacName"
@@ -272,13 +278,18 @@ function Find-Jdk17 {
 
 function Find-AndroidSdk {
     $aaptName = if ($script:IsUnixHost) { 'aapt' } else { 'aapt.exe' }
+    $homeDir = if ($env:USERPROFILE) { $env:USERPROFILE } elseif ($env:HOME) { $env:HOME } else { '' }
     $candidates = @(
         (Join-Path $RdxKit 'prereqs\android-sdk'),
         $env:ANDROID_HOME,
-        $env:ANDROID_SDK_ROOT,
-        (Join-Path $env:LOCALAPPDATA 'Android\Sdk'),
-        (Join-Path $env:USERPROFILE 'HackuraKit-T400\prereqs\android-sdk')
+        $env:ANDROID_SDK_ROOT
     )
+    if ($env:LOCALAPPDATA) {
+        $candidates += (Join-Path $env:LOCALAPPDATA 'Android\Sdk')
+    }
+    if ($homeDir) {
+        $candidates += (Join-Path $homeDir 'HackuraKit-T400\prereqs\android-sdk')
+    }
     foreach ($c in $candidates) {
         if (-not $c) { continue }
         $aapt = Join-Path $c "build-tools\32.0.0\$aaptName"
@@ -345,6 +356,73 @@ function Invoke-VehicleStepCaptured {
         StdOut   = $r.StdOut
         StdErr   = $r.StdErr
     }
+}
+
+function Invoke-VehicleStepInteractive {
+    param(
+        [Parameter(Mandatory = $true)][string]$Action,
+        [switch]$PassAllowUntested
+    )
+    $adb = Find-Adb
+    $psExe = (Get-Process -Id $PID).Path
+    $argList = @('-NoLogo', '-NoProfile')
+    if (-not $script:IsUnixHost) {
+        $argList += @('-ExecutionPolicy', 'Bypass')
+    }
+    $argList += @('-File', $VehicleInstaller, '-Action', $Action)
+    if ($adb) { $argList += @('-AdbPath', $adb) }
+    if ($PassAllowUntested -and $AllowUntested) { $argList += '-AllowUntested' }
+
+    $beforeSet = @{}
+    if (Test-Path -LiteralPath $LogDir) {
+        foreach ($f in @(Get-ChildItem -LiteralPath $LogDir -Filter 'installer-*.txt' -ErrorAction SilentlyContinue)) {
+            $beforeSet[$f.FullName] = "$($f.LastWriteTimeUtc.Ticks):$($f.Length)"
+        }
+    }
+
+    $psi = New-Object System.Diagnostics.ProcessStartInfo
+    $psi.FileName = $psExe
+    $psi.UseShellExecute = $false
+    $psi.CreateNoWindow = $false
+    $psi.RedirectStandardOutput = $false
+    $psi.RedirectStandardError = $false
+    $psi.RedirectStandardInput = $false
+
+    if ($script:IsUnixHost) {
+        foreach ($a in $argList) { [void]$psi.ArgumentList.Add([string]$a) }
+    } else {
+        $escaped = @()
+        foreach ($a in $argList) { $escaped += (ConvertTo-WinArg ([string]$a)) }
+        $psi.Arguments = ($escaped -join ' ')
+    }
+
+    Write-InstallLog ("EXEC_INTERACTIVE: $psExe -Action $Action")
+    $proc = $null
+    try {
+        $proc = [System.Diagnostics.Process]::Start($psi)
+        $proc.WaitForExit()
+        $rc = $proc.ExitCode
+    } catch {
+        Write-InstallLog ("EXEC_INTERACTIVE_ERROR: " + $_.Exception.Message)
+        return [pscustomobject]@{ ExitCode = -1; LogText = '' }
+    } finally {
+        if ($proc) { try { $proc.Dispose() } catch { } }
+    }
+
+    $logText = ''
+    if (Test-Path -LiteralPath $LogDir) {
+        $newLogs = @(Get-ChildItem -LiteralPath $LogDir -Filter 'installer-*.txt' -ErrorAction SilentlyContinue |
+            Where-Object {
+                $sig = "$($_.LastWriteTimeUtc.Ticks):$($_.Length)"
+                (-not $beforeSet.ContainsKey($_.FullName)) -or ($beforeSet[$_.FullName] -ne $sig)
+            } |
+            Sort-Object LastWriteTimeUtc -Descending)
+        if ($newLogs.Count -gt 0) {
+            try { $logText = Get-Content -LiteralPath $newLogs[0].FullName -Raw -ErrorAction SilentlyContinue } catch { $logText = '' }
+        }
+    }
+    Write-InstallLog ("EXEC_INTERACTIVE_RC=$rc action=$Action")
+    return [pscustomobject]@{ ExitCode = $rc; LogText = $logText }
 }
 
 function Prompt-RecoveryChoice {
@@ -418,14 +496,24 @@ function Install-Vehicle {
 
     Write-Host ''
     Write-Status -Tag 'STEP' -Message '[Step 3/4] Preparing Hackura 0.9-T400-mirror35 (Universal Zero-OEM fast path)...'
-    $r3u = Invoke-VehicleStepCaptured -Action 'StageUniversal'
+    $r3u = Invoke-VehicleStepInteractive -Action 'StageUniversal'
     if ($r3u.ExitCode -ne 0) {
         Write-Status -Tag 'ERROR' -Message 'Universal Zero-OEM staging failed. See the installer log for details.'
         return $false
     }
-    if ($r3u.Output -notmatch 'UNIVERSAL_STAGED_READY') {
+    $stagedMeta = Join-Path $RdxKit 'installer\app\build.json'
+    $stagedReady = ($r3u.LogText -match 'UNIVERSAL_STAGED_READY')
+    if (-not $stagedReady -and (Test-Path -LiteralPath $stagedMeta)) {
+        try {
+            $mj = Get-Content -LiteralPath $stagedMeta -Raw | ConvertFrom-Json
+            if ($mj -and $mj.universalZeroOem -eq $true -and ($r3u.LogText -notmatch 'UNIVERSAL_FALLBACK_OWNER_BUILD')) {
+                $stagedReady = $true
+            }
+        } catch { }
+    }
+    if (-not $stagedReady) {
         Write-Status -Tag 'STEP' -Message '[Step 3/4] Building legacy per-owner Hackura 0.9-T400-mirror35 from your vehicle...'
-        $r3 = Invoke-VehicleStepCaptured -Action 'Build'
+        $r3 = Invoke-VehicleStepInteractive -Action 'Build'
         if ($r3.ExitCode -ne 0) {
             Write-Status -Tag 'ERROR' -Message 'Vehicle APK build failed. See the installer log for details.'
             return $false
@@ -434,11 +522,15 @@ function Install-Vehicle {
 
     Write-Host ''
     Write-Status -Tag 'STEP' -Message '[Step 4/4] Installing Hackura 0.9-T400-mirror35 onto Acura head unit...'
-    $r4 = Invoke-VehicleStepCaptured -Action 'Install' -PassAllowUntested
+    $r4 = Invoke-VehicleStepInteractive -Action 'Install' -PassAllowUntested
     if ($r4.ExitCode -ne 0) {
         Write-Status -Tag 'ERROR' -Message 'Vehicle installation did not complete. Nothing on your phone was touched.'
         $lp = Get-InstallLogPath
         if ($lp) { Write-Status -Tag 'INFO' -Message "Diagnostic log: $lp" }
+        return $false
+    }
+    if ($r4.LogText -match 'Stopped; nothing was changed\.') {
+        Write-Status -Tag 'INFO' -Message 'Vehicle installation cancelled by user.'
         return $false
     }
 

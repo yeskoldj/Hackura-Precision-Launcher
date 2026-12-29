@@ -69,7 +69,7 @@ def test_cmd_bootstrapper_contract():
     assert '"%PS_SCRIPT%" %*' in txt, 'Must forward explicit CLI arguments (auto/vehicle/phone/vehicle-menu)'
     assert 'Group Policy' in txt, 'Must document Group Policy handling cleanly'
     assert 'echo %CMDCMDLINE%' not in txt, 'Must not pass unquoted %CMDCMDLINE% to echo (breaks on parens/&)'
-    print('[1/8] CMD bootstrapper contract (ASCII, CRLF, process-scoped policy, no admin, spaces): PASS')
+    print('[1/9] CMD bootstrapper contract (ASCII, CRLF, process-scoped policy, no admin, spaces): PASS')
 
 
 def test_ps51_compat_and_no_bare_adb():
@@ -99,7 +99,7 @@ def test_ps51_compat_and_no_bare_adb():
     """
     r = subprocess.run([PWSH, '-NoLogo', '-NoProfile', '-Command', script], capture_output=True, text=True, check=True)
     assert 'AST_OK' in r.stdout
-    print('[2/8] PS 5.1/7+ compatibility, AST, and zero unsafe bare native calls: PASS')
+    print('[2/9] PS 5.1/7+ compatibility, AST, and zero unsafe bare native calls: PASS')
 
 
 def make_mock_adb(path: Path, state_file: Path, log_file: Path):
@@ -237,7 +237,7 @@ def test_adb_startup_stderr_and_daemon_recovery():
         st = json.loads(state.read_text(encoding='utf-8'))
         assert st['start_calls'] >= 2 and st['kill_calls'] >= 1, f'Expected daemon kill+restart: {st}'
         assert st['install_targets'][0]['serial'] == 'PHONE001' and st['install_targets'][0]['exists']
-    print('[3/8] ADB startup stderr safety & automatic daemon restart recovery (PS 5.1/7+): PASS')
+    print('[3/9] ADB startup stderr safety & automatic daemon restart recovery (PS 5.1/7+): PASS')
 
 
 def test_full_connection_recovery_matrix():
@@ -285,7 +285,7 @@ def test_full_connection_recovery_matrix():
         assert st.get('reconnect_calls', 0) >= 1, 'Expected automatic adb reconnect offline'
         assert all(t['serial'] != 'CARRDX01' for t in st.get('install_targets', [])), 'Must NEVER install phone app onto car!'
         assert st['install_targets'][0]['serial'] == 'PHONEREC1'
-    print('[4/8] Connection recovery (none/car-connected/unauthorized/offline auto-reconnect): PASS')
+    print('[4/9] Connection recovery (none/car-connected/unauthorized/offline auto-reconnect): PASS')
 
 
 def test_multiple_phones_selection():
@@ -317,7 +317,7 @@ def test_multiple_phones_selection():
         assert 'Galaxy S24 Ultra' in r.stdout
         st = json.loads(state.read_text(encoding='utf-8'))
         assert st['install_targets'][0]['serial'] == 'PHONE_B', f'Wrong phone chosen: {st["install_targets"]}'
-    print('[5/8] Multiple connected phones picker (ignores Honda head unit): PASS')
+    print('[5/9] Multiple connected phones picker (ignores Honda head unit): PASS')
 
 
 def test_stage1_idempotency_retry_skip_cancel():
@@ -360,7 +360,7 @@ def test_stage1_idempotency_retry_skip_cancel():
         """
         r2 = subprocess.run([PWSH, '-NoLogo', '-NoProfile', '-Command', ps_cancel], input='C\n', capture_output=True, text=True, check=True)
         assert 'CANCEL_OK' in r2.stdout
-    print('[6/8] Stage 1 idempotency (never reinstalls vehicle) & Retry/Skip/Cancel: PASS')
+    print('[6/9] Stage 1 idempotency (never reinstalls vehicle) & Retry/Skip/Cancel: PASS')
 
 
 def test_paths_with_spaces_phone_only():
@@ -389,7 +389,7 @@ def test_paths_with_spaces_phone_only():
         st = json.loads(state.read_text(encoding='utf-8'))
         assert st['install_targets'][0]['exists'], 'APK path with spaces was mangled!'
         assert 'Hackura Precision (Test Folder) v5.6.7' in st['install_targets'][0]['apk']
-    print('[7/8] Phone-only CLI flow in directory containing spaces & parentheses: PASS')
+    print('[7/9] Phone-only CLI flow in directory containing spaces & parentheses: PASS')
 
 
 def test_compat_profiles_and_ota_continuity():
@@ -459,7 +459,49 @@ public class OtaUpgradeTest {{
             assert 'OTA_CONTINUITY_OK' in r.stdout
         else:
             print('  (android.jar not present on host; skipping VehicleOtaManager javac step, covered by test-vehicle-ota.py)')
-    print('[8/8] Compat profiles (14 + 168) & OTA upgrade continuity (mirror35 -> mirror36): PASS')
+    print('[8/9] Compat profiles (14 + 168) & OTA upgrade continuity (mirror35 -> mirror36): PASS')
+
+
+def test_interactive_vehicle_steps_never_buffer_prompts():
+    """Regression test: StageUniversal, Build, and Install MUST run interactively (never RedirectStandardOutput)
+    so Hackura-Installer.ps1 Continue? [y/N] prompts are immediately visible to the user and never deadlock.
+    """
+    ps1_txt = PS1_FILE.read_text(encoding='ascii')
+    for action in ('StageUniversal', 'Build', 'Install'):
+        assert f"Invoke-VehicleStepCaptured -Action '{action}'" not in ps1_txt, \
+            f'Interactive action {action} MUST NOT use buffered Invoke-VehicleStepCaptured!'
+        assert f"Invoke-VehicleStepInteractive -Action '{action}'" in ps1_txt, \
+            f'Interactive action {action} MUST use live Invoke-VehicleStepInteractive!'
+
+    # Live execution test with a dummy child script that prints a prompt and reads stdin via Read-Host
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+        fake_veh = tdir / 'FakeVehicleInstaller.ps1'
+        fake_veh.write_text(
+            "param([string]$Action, [string]$AdbPath, [switch]$AllowUntested)\n"
+            "$ans = Read-Host 'Continue? [y/N]'\n"
+            "Write-Host ('LIVE_PROMPT_ANSWER=' + $ans)\n"
+            "if ($ans -ne 'y') { exit 2 }\n"
+            "exit 0\n",
+            encoding='ascii',
+        )
+        ps_code = f"""
+        $ErrorActionPreference = 'Stop'
+        . '{PS1_FILE}' -EngineOnly
+        $VehicleInstaller = '{fake_veh}'
+        $res = Invoke-VehicleStepInteractive -Action 'Install'
+        if ($res.ExitCode -ne 0) {{ throw "Expected ExitCode 0, got $($res.ExitCode)" }}
+        Write-Host 'INTERACTIVE_STEP_OK'
+        """
+        r = subprocess.run(
+            [PWSH, '-NoLogo', '-NoProfile', '-Command', ps_code],
+            input='y\n',
+            capture_output=True, text=True, timeout=15, check=True,
+        )
+        assert 'Continue? [y/N]' in r.stdout, f'Prompt was not visible on live stdout: {r.stdout!r}'
+        assert 'LIVE_PROMPT_ANSWER=y' in r.stdout, r.stdout
+        assert 'INTERACTIVE_STEP_OK' in r.stdout, r.stdout
+    print('[9/9] Interactive vehicle steps (StageUniversal/Build/Install) stream prompts live without deadlock: PASS')
 
 
 if __name__ == '__main__':
@@ -471,4 +513,5 @@ if __name__ == '__main__':
     test_stage1_idempotency_retry_skip_cancel()
     test_paths_with_spaces_phone_only()
     test_compat_profiles_and_ota_continuity()
-    print('PASS: All 8 Windows installer reliability, recovery & OTA continuity checks passed')
+    test_interactive_vehicle_steps_never_buffer_prompts()
+    print('PASS: All 9 Windows installer reliability, interactive prompt, recovery & OTA continuity checks passed')
