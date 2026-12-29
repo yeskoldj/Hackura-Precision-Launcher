@@ -92,6 +92,7 @@ jobs:
         with:
           workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          create_credentials_file: false
           token_format: access_token
           access_token_scopes: https://www.googleapis.com/auth/firebase.messaging
 
