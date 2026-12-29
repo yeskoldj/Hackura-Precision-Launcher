@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 45,
+  "latestVehiclePublished": 46,
   "highlights": [
     {
       "id": "now_playing_mid",
@@ -148,6 +148,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 46,
+      "scope": "both",
+      "text": "Vehicle OTA now automatically pauses Hackura Wireless AA when tapping Install (plus a 1-tap Pause Wireless AA button in System -> Updates so the car reconnects to your hotspot) and automatically restores Wireless AA after installation completes."
+    },
     {
       "minVehicle": 44,
       "scope": "vehicle",

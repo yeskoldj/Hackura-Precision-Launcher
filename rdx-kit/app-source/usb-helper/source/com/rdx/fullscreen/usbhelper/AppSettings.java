@@ -147,6 +147,48 @@ final class AppSettings {
         return isKnownFeature(key) && prefs(c).edit().putBoolean(key, on).commit();
     }
 
+    private static final String KEY_OTA_RESTORE_WIRELESS = "ota_restore_wireless";
+
+    /** True when Hackura temporarily paused Wireless AA so a vehicle OTA update can complete cleanly. */
+    static boolean wirelessPausedForOta(Context c) {
+        return prefs(c).getBoolean(KEY_OTA_RESTORE_WIRELESS, false);
+    }
+
+    /**
+     * Temporarily disables Hackura Wireless AA (stopping Wi-Fi Direct / P2P station pause and, when
+     * stopActiveAa is true, ending any active AA session) so Wi-Fi OTA transfer and Android's
+     * PackageInstaller prompt are never blocked or obscured. Automatically restored after update.
+     */
+    static boolean pauseWirelessForOta(Context c, boolean stopActiveAa) {
+        if (c == null) return false;
+        boolean wasOn = feature(c, WIRELESS_AA);
+        if (wasOn) {
+            prefs(c).edit()
+                .putBoolean(KEY_OTA_RESTORE_WIRELESS, true)
+                .putBoolean(WIRELESS_AA, false)
+                .commit();
+            try { WirelessProbeService.stop(c); } catch (RuntimeException ignored) { }
+            try { WirelessProbeService.restoreAfterBoot(c); } catch (RuntimeException ignored) { }
+        }
+        if (stopActiveAa) {
+            try { c.stopService(new android.content.Intent(c, AaSessionService.class)); } catch (RuntimeException ignored) { }
+        }
+        return wasOn;
+    }
+
+    /** Restores Hackura Wireless AA automatically after an OTA update completes or Hackura reopens. */
+    static boolean restoreWirelessAfterOta(Context c) {
+        if (c == null) return false;
+        SharedPreferences p = prefs(c);
+        if (!p.getBoolean(KEY_OTA_RESTORE_WIRELESS, false)) return false;
+        p.edit()
+            .putBoolean(KEY_OTA_RESTORE_WIRELESS, false)
+            .putBoolean(WIRELESS_AA, true)
+            .commit();
+        try { WirelessProbeService.startDaily(c); } catch (RuntimeException ignored) { }
+        return true;
+    }
+
     /** Back to the defaults: options on, test switches off, standard density, volume display on, medium panel. */
     static boolean resetAll(Context c) {
         SharedPreferences.Editor e = prefs(c).edit().putInt("dpi", DPI_DEFAULT)

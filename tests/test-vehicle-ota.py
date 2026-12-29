@@ -230,3 +230,17 @@ with tempfile.TemporaryDirectory() as work:
             assert any(n == 'META-INF/MANIFEST.MF' for n in names), 'Universal APK missing v1 MANIFEST.MF'
             assert any(n.startswith('META-INF/') and n.upper().endswith(('.RSA', '.EC', '.DSA')) for n in names), 'Universal APK missing v1 signature'
         print(f'PASS: Universal Zero-OEM APK verified ({u_apk.stat().st_size} B, 0 OEM files, v1 signed)')
+
+# Verify Wireless AA auto-pause on OTA Install + auto-restore on MY_PACKAGE_REPLACED / HelperActivity
+veh_src = root / 'rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper'
+app_settings_txt = (veh_src / 'AppSettings.java').read_text()
+clv_txt = (veh_src / 'CarLauncherView.java').read_text()
+boot_txt = (veh_src / 'BootBlockerReceiver.java').read_text()
+helper_txt = (veh_src / 'HelperActivity.java').read_text()
+manifest_txt = (root / 'rdx-kit/app-source/usb-helper/AndroidManifest.xml').read_text()
+assert 'pauseWirelessForOta(' in app_settings_txt and 'restoreWirelessAfterOta(' in app_settings_txt
+assert 'pauseWirelessForOta(context, true)' in clv_txt and 'ota_pause_wireless' in clv_txt
+assert 'ACTION_MY_PACKAGE_REPLACED' in boot_txt and 'restoreWirelessAfterOta' in boot_txt
+assert 'restoreWirelessAfterOta' in helper_txt
+assert 'android.intent.action.MY_PACKAGE_REPLACED' in manifest_txt
+print('PASS: Automatic Wireless AA pause on OTA install & auto-restore invariants verified')

@@ -22,6 +22,7 @@ public final class HelperActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        AppSettings.restoreWirelessAfterOta(this);
         String did;
         if (AaOverlayService.hasSession()) {
             AaOverlayService.onRestoreRequest("hackura");

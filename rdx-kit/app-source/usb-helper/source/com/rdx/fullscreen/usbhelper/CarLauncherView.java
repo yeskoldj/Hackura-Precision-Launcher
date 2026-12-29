@@ -2757,6 +2757,17 @@ public final class CarLauncherView extends FrameLayout {
             if (stagedOta != null && stagedOta.ok) {
                 choice(updBtns, "Install " + stagedOta.versionName, "install_ota", true);
             }
+            boolean wirelessOn = AppSettings.feature(getContext(), AppSettings.WIRELESS_AA);
+            boolean wirelessPaused = AppSettings.wirelessPausedForOta(getContext());
+            if (wirelessOn || wirelessPaused) {
+                LinearLayout wRow = row(panel, 58);
+                cell(wRow, wirelessPaused
+                    ? "Wireless AA paused for update (auto-restores after install)"
+                    : "Wireless AA is ON (auto-pauses on Install, or pause now for Wi-Fi OTA)",
+                    18, wirelessPaused ? 0xFF22C55E : 0xFFF59E0B, 2.7f, null, false);
+                choice(wRow, wirelessPaused ? "Resume Wireless AA" : "Pause Wireless AA",
+                    wirelessPaused ? "ota_resume_wireless" : "ota_pause_wireless", wirelessPaused);
+            }
             String sysMsg = updateNote.length() > 0 ? updateNote : connectionNote;
             if (sysMsg.length() > 0) cell(row(panel, 44), sysMsg, 19, 0xFFB9C7DA, 1f, null, false);
 
@@ -2815,6 +2826,20 @@ public final class CarLauncherView extends FrameLayout {
                 prefs.edit().putInt(key("cluster_mid"), 0).apply();
                 applyThemeAndApps();
             }
+            refreshMenuContent();
+            return;
+        }
+        if ("ota_pause_wireless".equals(action)) {
+            confirmResetSection = -1;
+            AppSettings.pauseWirelessForOta(getContext().getApplicationContext(), false);
+            updateNote = "Wireless AA paused for Wi-Fi update. Car Wi-Fi can now connect to your hotspot (auto-restores after install).";
+            refreshMenuContent();
+            return;
+        }
+        if ("ota_resume_wireless".equals(action)) {
+            confirmResetSection = -1;
+            AppSettings.restoreWirelessAfterOta(getContext().getApplicationContext());
+            updateNote = "Wireless AA resumed.";
             refreshMenuContent();
             return;
         }
@@ -3002,8 +3027,8 @@ public final class CarLauncherView extends FrameLayout {
             refreshMenuContent();
             return;
         }
-        Context context = getContext().getApplicationContext();
-        java.io.File staged = VehicleOtaManager.findStagedApk(context);
+        final Context context = getContext().getApplicationContext();
+        final java.io.File staged = VehicleOtaManager.findStagedApk(context);
         if (staged == null) {
             stagedOta = null;
             updateNote = "Staged APK no longer present. Send it again from your phone.";
@@ -3015,17 +3040,27 @@ public final class CarLauncherView extends FrameLayout {
             refreshMenuContent();
             return;
         }
-        VehicleOtaManager.ValidationResult vr = VehicleOtaManager.launchInstallPrompt(
-            context, staged, stagedOta != null ? stagedOta.sha256 : "", false);
-        if (vr.ok) {
-            updateNote = "Confirm 'Install' with the touchpad on Android's installer prompt.";
-            closeMenu();
-            AaOverlayService.releaseOverlayForInstall(context);
-        } else {
+        final String expectedSha = stagedOta != null ? stagedOta.sha256 : "";
+        VehicleOtaManager.ValidationResult precheck = VehicleOtaManager.validateApk(context, staged, expectedSha, false);
+        if (!precheck.ok) {
             stagedOta = null;
-            updateNote = "Install aborted (" + vr.code + "): " + vr.detail;
+            updateNote = "Install aborted (" + precheck.code + "): " + precheck.detail;
+            refreshMenuContent();
+            return;
         }
-        refreshMenuContent();
+        // Automatically pause Hackura Wireless AA & tear down overlays BEFORE launching Android's
+        // PackageInstaller so Wireless AA never re-attaches or obscures the Install button.
+        boolean pausedWireless = AppSettings.pauseWirelessForOta(context, true);
+        updateNote = pausedWireless
+            ? "Paused Wireless AA for update (will auto-restore). Confirm 'Install' on Android's prompt."
+            : "Confirm 'Install' with the touchpad on Android's installer prompt.";
+        closeMenu();
+        AaOverlayService.releaseOverlayForInstall(context);
+        new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(new Runnable() {
+            @Override public void run() {
+                VehicleOtaManager.launchInstallPrompt(context, staged, expectedSha, false);
+            }
+        }, 350L);
     }
 
     private void openSportCockpitOverlay() {

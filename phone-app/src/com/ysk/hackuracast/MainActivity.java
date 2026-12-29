@@ -1803,7 +1803,8 @@ public final class MainActivity extends Activity {
     private void onGithubVehicleOta() {
         if (!CastService.isRunning || CastService.activeMode != CastService.MODE_STANDBY) {
             showInfoDialog("Connect to Vehicle First",
-                "Connect Hackura Launcher in Hands-Free Standby over Wi-Fi, then tap Download & Update Vehicle.");
+                "Connect Hackura Launcher in Hands-Free Standby over Wi-Fi, then tap Download & Update Vehicle.\n\n"
+                    + "Tip: If Hackura Wireless AA is ON in your car, tap 'Pause Wireless AA' under Cockpit Menu \u2192 System \u2192 Updates so your car can connect to your phone's hotspot.");
             return;
         }
         AppUpdater.VehicleRelease rel = AppUpdater.cachedVehicle(this);

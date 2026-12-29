@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 45;
+    static final int LATEST_VEHICLE = 46;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -142,6 +142,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(46, "both", "Vehicle OTA now automatically pauses Hackura Wireless AA when tapping Install (plus a 1-tap Pause Wireless AA button in System -> Updates so the car reconnects to your hotspot) and automatically restores Wireless AA after installation completes."),
         new MinorFix(44, "vehicle", "Now Playing MID v2.1 polish: replaced steppy character-shifting on Honda's static OEM top line with clean 3.5s Song Title <-> Artist alternation (word-safe trimming), paired with enlarged 98x98 Media Only artwork and spacious stacked 72x72 artwork + full-width Digital Speed."),
         new MinorFix(42, "both", "Added Car Browser album/video artwork extraction (Spotify, YouTube, YT Music, Plex) for both Precision Launcher and the 120x120 Now Playing MID, with per-driver persistence and anti-flicker progress throttling."),
         new MinorFix(41, "vehicle", "Emulator-verified fixes: cold-tap guard for YouTube/Car Browser touches (0% dropped clicks in 1,000-click test), What's New highlight cards height fix on Android 5.1.1, unclipped Quick Switcher header on 1-card views, crisp monochrome icons, and improved Android 15/16 / Samsung S26 Ultra in-app updater with Auto Blocker guidance."),
@@ -172,6 +173,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.20", "46",
+            "46|Automatic Wireless AA Pause for Vehicle Updates: tapping Install in Cockpit Menu \u2192 System \u2192 Updates now automatically toggles Hackura Wireless AA OFF, tears down overlays cleanly before Android's PackageInstaller opens, and automatically restores Wireless AA once the update completes (plus a 1-tap Pause Wireless AA control in Updates so the car reconnects to your hotspot)."},
         {"5.6.19", "45",
             "|Phone Self-Update UX & Faster Update Alerts: live download percentage progress, clear \"Preparing Android installer \u2014 please wait 3\u20135 seconds (do not tap again)\" status with locked button state to prevent duplicate taps, plus high-priority update notifications checked every 2 hours in the background and automatically when connecting to the car.",
             "45|Cleaned up in-app Now Playing MID labels across Cockpit Menu, What's New, and guided tips."},
