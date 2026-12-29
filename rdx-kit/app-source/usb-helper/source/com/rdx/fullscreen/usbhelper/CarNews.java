@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 46;
+    static final int LATEST_VEHICLE_PUBLISHED = 47;
 
     static final class Highlight {
         final String id;
@@ -57,6 +57,13 @@ final class CarNews {
 
     /** Synchronized with shared/release-notes.json (verified by tests/test-whats-new.py). */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "perf_telemetry_suite",
+            "Native Sport Performance Timers",
+            "Real GPS acceleration & braking timers (0-30, 0-60/0-100, 1/8 mi, 1/4 mi with trap speed, 60-0 braking distance) plus directional Peak G Hold (Lat / Accel / Brake) inside Sport View.",
+            "Open Cockpit Menu -> Cluster & Sport -> Open Sport View. Uses 100% real GPS and Acura OEM G-Forces (zero simulated telemetry); tap Reset Peaks & Timers anytime.",
+            "Cockpit Menu -> Cluster & Sport -> Open Sport View",
+            "gauge", "vehicle", 47, "5.6.21", false),
         new Highlight(
             "now_playing_mid",
             "Now Playing MID",
@@ -144,6 +151,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(47, "both", "Fixed Full Tour freeze on Android 5.1.1 / PowerVR SGX544 (4-rect scrim + non-focus-stealing overlay + deferred mount), added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar, hardened Wi-Fi OTA busy-lock & GitHub ETag 304 caching, and brought Linux/macOS installer parity."),
         new MinorFix(46, "both", "Vehicle OTA now automatically pauses Hackura Wireless AA when tapping Install (plus a 1-tap Pause Wireless AA button in System -> Updates so the car reconnects to your hotspot) and automatically restores Wireless AA after installation completes."),
         new MinorFix(44, "vehicle", "Now Playing MID v2.1 polish: replaced steppy character-shifting on Honda's static OEM top line with clean 3.5s Song Title <-> Artist alternation (word-safe trimming), paired with enlarged 98x98 Media Only artwork and spacious stacked 72x72 artwork + full-width Digital Speed."),
         new MinorFix(42, "both", "Added Car Browser album/video artwork extraction (Spotify, YouTube, YT Music, Plex) for both Precision Launcher and the 120x120 Now Playing MID, with per-driver persistence and anti-flicker progress throttling."),
@@ -159,6 +167,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror47: Fixed Full Tour freeze on PowerVR SGX544/API 22 (replaced full-screen EVEN_ODD path cutout with 4-rect scrim, prevented key focus stealing, deferred layout/mount, added tap-outside escape); added Native Sport Performance Timers (0-30, 0-60/0-100, 1/8 mi, 1/4 mi + trap, 60-0 braking, directional Peak G Hold) fed strictly by real GPS + OEM G-Forces; added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar; added auto-cleanup of installed staged OTA APKs, CastService otaBusy disconnect/watchdog reset, GitHub ETag 304 caching, and Linux/macOS installer parity.",
             "mirror46: Automatically pauses Hackura Wireless AA (stopping P2P/AA session & restoring Wi-Fi station) and releases overlays cleanly 350ms before launching Android's PackageInstaller when Install is tapped, then auto-restores Wireless AA on MY_PACKAGE_REPLACED / next launch; also adds a 1-tap Pause/Resume Wireless AA control inside Cockpit Menu -> System -> Updates.",
             "mirror45: Cleaned up Now Playing MID labels across Cockpit Menu, What's New, and Interactive Feature Tour.",
             "mirror44: Now Playing MID v2.1 — replaced choppy character-shifting on Honda's static OEM top text line with crisp OEM-style 3.5s Song Title <-> Artist page alternation (word-boundary trimming, static when no distinct artist), keeping the enlarged 98x98 Media Only cover and spacious 72x72 + full-width Digital Speed layout.",

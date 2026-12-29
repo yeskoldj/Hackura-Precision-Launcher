@@ -194,6 +194,7 @@ with tempfile.TemporaryDirectory() as work:
     sources = [
         src_dir / 'TelemetrySample.java',
         src_dir / 'TelemetryProvider.java',
+        src_dir / 'PerformanceTelemetryLogic.java',
         src_dir / 'TelemetryBus.java',
         src_dir / 'NativeOemTelemetryProvider.java',
         src_dir / 'OemNavInfoTelemetryProvider.java',

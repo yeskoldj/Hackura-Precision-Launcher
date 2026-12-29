@@ -1,23 +1,33 @@
 #!/usr/bin/env bash
-# Hackura Precision Edition (0.9-T400-mirror38 + Hackura Launcher v5.6.11) - Linux CLI Installer
+# Hackura Precision Edition (0.9-T400-mirror47 + Hackura Launcher v5.6.21) - Linux & macOS Installer
 # Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 # Core Hackura by bustinjon: https://github.com/bustinjon/RDX-ReverseEngineering-public
-# Precision Launcher, Hackura Launcher & Linux/Windows CLI by: Yeremi Rosa (@yeskoldj)
+# Precision Launcher, Hackura Launcher & CLI Installers by: Yeremi Rosa (@yeskoldj)
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RDX_KIT="$ROOT_DIR/rdx-kit"
 RDX_SCRIPT="$RDX_KIT/hackura.sh"
+UNIVERSAL_APK="$RDX_KIT/universal/HackuraVehicle.apk"
 PHONE_DIR="$ROOT_DIR/phone-app"
 PHONE_APK="$PHONE_DIR/HackuraLauncher.apk"
 PHONE_BUILD="$PHONE_DIR/build-phone-app.sh"
 PHONE_PKG="com.ysk.hackuracast"
+VEH_LABEL="0.9-T400-mirror47"
+PHONE_LABEL="v5.6.21"
+OS_NAME="$(uname -s 2>/dev/null || echo Linux)"
 
 find_adb() {
   if [[ -x "$RDX_KIT/prereqs/android-sdk/platform-tools/adb" ]]; then
     echo "$RDX_KIT/prereqs/android-sdk/platform-tools/adb"
   elif [[ -x "$HOME/HackuraKit-T400/prereqs/android-sdk/platform-tools/adb" ]]; then
     echo "$HOME/HackuraKit-T400/prereqs/android-sdk/platform-tools/adb"
+  elif [[ -x "$HOME/Library/Android/sdk/platform-tools/adb" ]]; then
+    echo "$HOME/Library/Android/sdk/platform-tools/adb"
+  elif [[ -x "/opt/homebrew/bin/adb" ]]; then
+    echo "/opt/homebrew/bin/adb"
+  elif [[ -x "/usr/local/bin/adb" ]]; then
+    echo "/usr/local/bin/adb"
   elif command -v adb >/dev/null 2>&1; then
     command -v adb
   else
@@ -26,60 +36,92 @@ find_adb() {
 }
 
 ensure_toolchain() {
+  if [[ -f "$UNIVERSAL_APK" ]] && [[ -n "$(find_adb)" ]] && command -v pwsh >/dev/null 2>&1; then
+    echo "[OK]   Universal Zero-OEM package detected + adb & pwsh ready (skipping JDK/SDK download)."
+    return 0
+  fi
   "$RDX_SCRIPT" setup
 }
 
 install_rdx() {
-  echo "=== [Acura RDX / TLX] Installing Hackura Precision Launcher 0.9-T400-mirror38 (Check -> Compat -> Build -> Install) ==="
+  if [[ -f "$UNIVERSAL_APK" ]]; then
+    echo "=== [Acura RDX / TLX] Installing Hackura Precision Launcher $VEH_LABEL (Universal Zero-OEM fast path) ==="
+  else
+    echo "=== [Acura RDX / TLX] Installing Hackura Precision Launcher $VEH_LABEL (Check -> Compat -> Build -> Install) ==="
+  fi
   "$RDX_SCRIPT" auto "$@"
 }
 
 build_phone_apk() {
   if [[ ! -x "$PHONE_BUILD" ]]; then
-    echo "ERROR: Phone build script not found: $PHONE_BUILD" >&2
+    echo "[ERROR] Phone build script not found: $PHONE_BUILD" >&2
     return 1
   fi
-  echo "=== [Phone] Building HackuraLauncher.apk ==="
+  echo "[STEP] Building HackuraLauncher.apk ($PHONE_LABEL)..."
   "$PHONE_BUILD"
 }
 
-detect_phone_serial() {
+# Echoes one of:
+#   PHONE:<serial>
+#   UNAUTH:<summary>
+#   OFFLINE:<summary>
+#   CAR_ONLY
+#   NONE
+#   MULTI:<serial1>|<serial2>...
+inspect_phone_state() {
   local adb="$1"
   local line serial state
   local phones=()
   local unauth=()
+  local offline=()
+  local car_seen=0
 
   while IFS= read -r line; do
-    [[ -z "$line" || "$line" == List* ]] && continue
+    [[ -z "$line" || "$line" == List* || "$line" == \*daemon* ]] && continue
     serial="$(echo "$line" | awk '{print $1}')"
     state="$(echo "$line" | awk '{print $2}')"
     [[ -z "$serial" || -z "$state" ]] && continue
-    if [[ "$state" == "unauthorized" || "$state" == "offline" ]]; then
-      unauth+=("$serial ($state)")
+    if [[ "$state" == "unauthorized" ]]; then
+      unauth+=("$serial")
+      continue
+    fi
+    if [[ "$state" == "offline" ]]; then
+      offline+=("$serial")
       continue
     fi
     [[ "$state" != "device" ]] && continue
     # Skip the Honda/Acura head unit so we never install the phone app onto the car.
     if "$adb" -s "$serial" shell pm path com.honda.settings 2>/dev/null | grep -q "^package:"; then
+      car_seen=1
       continue
     fi
     phones+=("$serial")
-  done < <("$adb" devices 2>/dev/null)
-
-  if (( ${#phones[@]} == 0 )); then
-    if (( ${#unauth[@]} > 0 )); then
-      echo "WARN: Device detected but not authorized: ${unauth[*]}" >&2
-      echo "      Unlock your phone and tap 'Allow USB debugging' (Always allow)." >&2
-    fi
-    return 1
-  fi
+  done < <("$adb" devices 2>/dev/null || true)
 
   if (( ${#phones[@]} == 1 )); then
-    echo "${phones[0]}"
-    return 0
+    echo "PHONE:${phones[0]}"
+  elif (( ${#phones[@]} > 1 )); then
+    local joined
+    joined="$(IFS='|'; echo "${phones[*]}")"
+    echo "MULTI:$joined"
+  elif (( ${#unauth[@]} > 0 )); then
+    echo "UNAUTH:${unauth[*]}"
+  elif (( ${#offline[@]} > 0 )); then
+    echo "OFFLINE:${offline[*]}"
+  elif (( car_seen == 1 )); then
+    echo "CAR_ONLY"
+  else
+    echo "NONE"
   fi
+}
 
-  echo "Multiple Android phones detected:" >&2
+choose_multi_phone() {
+  local adb="$1"
+  local joined="$2"
+  local IFS='|'
+  local phones=()
+  read -r -a phones <<< "$joined"
+  echo "[WAITING] Multiple Android phones detected:" >&2
   local i model
   for i in "${!phones[@]}"; do
     model="$("$adb" -s "${phones[$i]}" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
@@ -91,20 +133,24 @@ detect_phone_serial() {
     echo "${phones[$((pick - 1))]}"
     return 0
   fi
-  echo "ERROR: Invalid selection." >&2
+  echo "[ERROR] Invalid selection." >&2
   return 1
 }
 
 install_phone() {
+  local allow_skip="${1:-0}"
   local adb
   adb="$(find_adb)"
   if [[ -z "$adb" ]]; then
-    echo ">  adb not found yet; running toolchain setup..."
+    echo "[STEP] adb not found yet; running toolchain setup..."
     ensure_toolchain
     adb="$(find_adb)"
   fi
   if [[ -z "$adb" ]]; then
-    echo "ERROR: adb is still unavailable." >&2
+    echo "[ERROR] adb is still unavailable." >&2
+    if [[ "$OS_NAME" == "Darwin" ]]; then
+      echo "        Install via Homebrew: brew install --cask android-platform-tools" >&2
+    fi
     return 1
   fi
 
@@ -112,43 +158,102 @@ install_phone() {
     build_phone_apk
   fi
   if [[ ! -f "$PHONE_APK" ]]; then
-    echo "ERROR: HackuraLauncher.apk not found at $PHONE_APK" >&2
+    echo "[ERROR] HackuraLauncher.apk not found at $PHONE_APK" >&2
     return 1
   fi
 
-  echo "=== [Phone] Installing Hackura Launcher v5.6.11 onto your Android phone ==="
+  echo "=== [Phone] Installing Hackura Launcher $PHONE_LABEL onto your Android phone ==="
   "$adb" start-server >/dev/null 2>&1 || true
 
   local serial=""
-  if ! serial="$(detect_phone_serial "$adb")"; then
-    echo "No Android phone detected yet (Honda head unit is ignored automatically)."
-    echo "1. Plug your Android phone into this laptop via USB (USB debugging enabled)."
-    echo "2. Unlock the phone and tap 'Allow' on the USB debugging prompt."
-    read -rp "Press Enter once your phone is connected (or Ctrl+C to cancel)..." _
-    "$adb" kill-server >/dev/null 2>&1 || true
-    "$adb" start-server >/dev/null 2>&1 || true
-    sleep 1
-    if ! serial="$(detect_phone_serial "$adb")"; then
-      echo "ERROR: Phone still not found or unauthorized over ADB." >&2
-      echo "       If 'adb devices' shows 'no permissions', install android-udev rules and reload udev." >&2
-      return 1
+  while true; do
+    local state_str kind payload
+    state_str="$(inspect_phone_state "$adb")"
+    kind="${state_str%%:*}"
+    payload="${state_str#*:}"
+
+    case "$kind" in
+      PHONE)
+        serial="$payload"
+        break
+        ;;
+      MULTI)
+        if serial="$(choose_multi_phone "$adb" "$payload")"; then
+          break
+        fi
+        ;;
+      UNAUTH)
+        echo
+        echo "[WAITING] Phone connected ($payload) but USB debugging is NOT authorized yet."
+        echo "          1. Unlock your phone screen."
+        echo "          2. Tap 'Allow' (check 'Always allow from this computer')."
+        ;;
+      OFFLINE)
+        echo
+        echo "[WAITING] Phone appears OFFLINE ($payload)."
+        echo "          1. Unplug and replug the USB cable (avoid charge-only cables)."
+        echo "          2. Toggle USB Debugging OFF/ON if needed."
+        ;;
+      CAR_ONLY)
+        echo
+        echo "[WAITING] Only the Acura head unit is connected; no Android phone detected yet."
+        echo "          1. Unplug the laptop from the car (Stage 1 is already complete)."
+        echo "          2. Plug your Android phone in with USB debugging enabled."
+        ;;
+      *)
+        echo
+        echo "[WAITING] Android phone not detected."
+        echo "          Connect your phone with a data USB cable, enable USB debugging, unlock it, and tap Allow."
+        if [[ "$OS_NAME" == "Linux" ]]; then
+          echo "          (Linux tip: if 'adb devices' shows 'no permissions', install android-udev rules.)"
+        fi
+        ;;
+    esac
+
+    echo
+    echo "  [R] Retry"
+    if [[ "$allow_skip" == "1" ]]; then
+      echo "  [S] Skip phone installation (keep Vehicle install intact)"
     fi
-  fi
+    echo "  [C] Cancel"
+    local action=""
+    read -rp "Choose [R/S/C]: " action || return 1
+    case "${action^^}" in
+      ""|R)
+        "$adb" kill-server >/dev/null 2>&1 || true
+        "$adb" start-server >/dev/null 2>&1 || true
+        sleep 1
+        ;;
+      S)
+        if [[ "$allow_skip" == "1" ]]; then
+          echo "[OK]   Skipped phone installation. Vehicle installation remains intact."
+          return 2
+        fi
+        ;;
+      C)
+        echo "[INFO] Phone installation cancelled."
+        return 1
+        ;;
+    esac
+  done
 
   local model android_ver
   model="$("$adb" -s "$serial" shell getprop ro.product.model 2>/dev/null | tr -d '\r')"
   android_ver="$("$adb" -s "$serial" shell getprop ro.build.version.release 2>/dev/null | tr -d '\r')"
   echo "[OK]   Phone detected: ${model:-Android} (Android ${android_ver:-?}, serial ...${serial: -4})"
-  echo "[STEP] Installing Hackura Launcher v5.6.11..."
+  echo "[STEP] Installing Hackura Launcher $PHONE_LABEL..."
   local install_out
   if ! install_out="$("$adb" -s "$serial" install -r "$PHONE_APK" 2>&1)"; then
     echo "[ERROR] adb install failed:" >&2
     echo "$install_out" >&2
+    if echo "$install_out" | grep -qi "INSTALL_FAILED_UPDATE_INCOMPATIBLE"; then
+      echo "        Signing mismatch: uninstall any older test build of Hackura Launcher on your phone first." >&2
+    fi
     return 1
   fi
 
   if "$adb" -s "$serial" shell pm path "$PHONE_PKG" 2>/dev/null | grep -q "^package:"; then
-    echo "[OK]   Hackura Launcher v5.6.11 ($PHONE_PKG) installed and verified on ${model:-your phone}."
+    echo "[OK]   Hackura Launcher $PHONE_LABEL ($PHONE_PKG) installed and verified on ${model:-your phone}."
   else
     echo "[ERROR] Install finished but $PHONE_PKG was not found on the phone." >&2
     return 1
@@ -159,42 +264,51 @@ run_full_auto() {
   echo "================================================================="
   echo " Hackura Precision Edition — Full Guided Install (RDX/TLX + Phone)"
   echo "================================================================="
-  echo "Stage 1/3: Verify Linux toolchain (pwsh, JDK 17, Android SDK)"
-  echo "Stage 2/3: Install Hackura 0.9-T400-mirror38 on Acura RDX / TLX (ADB mode)"
-  echo "Stage 3/3: Install Hackura Launcher v5.6.11 on your Android phone"
+  echo "Platform:  $OS_NAME"
+  echo "Stage 1/3: Verify toolchain (pwsh + adb; JDK/SDK only if building from source)"
+  echo "Stage 2/3: Install Hackura $VEH_LABEL on Acura RDX / TLX (ADB mode)"
+  echo "Stage 3/3: Install Hackura Launcher $PHONE_LABEL on your Android phone"
   echo
 
-  echo ">>> [Stage 1/3] Checking toolchain..."
+  echo "[STEP] [Stage 1/3] Checking toolchain..."
   if ! ensure_toolchain; then
-    echo "AUTO STOPPED at Stage 1/3 (Toolchain setup failed)." >&2
+    echo "[ERROR] AUTO STOPPED at Stage 1/3 (Toolchain setup failed)." >&2
     exit 1
   fi
 
   echo
-  echo ">>> [Stage 2/3] Acura RDX / TLX Head Unit (0.9-T400-mirror38)"
+  echo "[STEP] [Stage 2/3] Acura RDX / TLX Head Unit ($VEH_LABEL)"
   echo "Make sure the car is parked, phone UNPLUGGED, USB Mode = ADB, and laptop connected to the car."
   read -rp "Press Enter when the laptop is connected to the vehicle..." _
   if ! install_rdx "$@"; then
-    echo "AUTO STOPPED at Stage 2/3 (Vehicle install failed or Compat did not match)." >&2
+    echo "[ERROR] AUTO STOPPED at Stage 2/3 (Vehicle install failed or Compat did not match)." >&2
     exit 1
   fi
+  echo "[OK]   Vehicle installation completed ($VEH_LABEL)."
 
   echo
-  echo ">>> [Stage 3/3] Android Phone (Hackura Launcher v5.6.11)"
-  echo "1. Unplug the laptop from the car."
+  echo "[STEP] [Stage 3/3] Android Phone (Hackura Launcher $PHONE_LABEL)"
+  echo "1. Unplug the laptop from the car (Stage 2 will NOT be reinstalled if you retry)."
   echo "2. Plug your Android phone into this laptop with USB debugging enabled."
   read -rp "Press Enter when your Android phone is connected..." _
-  if ! install_phone; then
-    echo "AUTO STOPPED at Stage 3/3 (Phone APK install failed)." >&2
+  local phone_rc=0
+  install_phone 1 || phone_rc=$?
+  if (( phone_rc == 1 )); then
+    echo "[WARN] Phone installation was not completed. Your Acura vehicle installation is ALREADY complete." >&2
+    echo "       Run './install-hackura-launcher.sh phone' anytime to finish only the phone step." >&2
     exit 1
   fi
 
   echo
   echo "================================================================="
-  echo " ALL DONE! Acura RDX/TLX (0.9-T400-mirror38) & Phone (Hackura Launcher v5.6.11) are ready."
+  if (( phone_rc == 2 )); then
+    echo " VEHICLE READY ($VEH_LABEL)! Install Phone ($PHONE_LABEL) later via './install-hackura-launcher.sh phone'."
+  else
+    echo " ALL DONE! Acura RDX/TLX ($VEH_LABEL) & Phone (Hackura Launcher $PHONE_LABEL) are ready."
+  fi
   echo "================================================================="
   echo "Next steps in the car:"
-  echo "  1. Unplug your laptop and power the car OFF and back ON (power-cycling exits ADB and restores CarPlay/AA automatically)."
+  echo "  1. Unplug your laptop and power the car OFF and back ON (exits ADB and restores CarPlay/AA automatically)."
   echo "  2. Important: disable Acura Wi-Fi Auto Download (Home -> System Updates -> MENU -> Auto Download) and decline factory OTA install prompts while Hackura is installed."
   echo "  3. Open Hackura Launcher on your phone -> tap 'Connect Hands-Free Standby'."
   echo "  4. Use Precision Launcher on your RDX/TLX to switch between Android Auto, YouTube, Plex, Spotify & more."
@@ -202,18 +316,18 @@ run_full_auto() {
 }
 
 usage() {
-  cat <<'EOF'
-Hackura Precision Edition (0.9-T400-mirror38 + Hackura Launcher v5.6.11) - Linux Installer
+  cat <<EOF
+Hackura Precision Edition ($VEH_LABEL + Hackura Launcher $PHONE_LABEL) - Linux & macOS Installer
 Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 Upstream: https://github.com/bustinjon/RDX-ReverseEngineering-public
 
 Usage:
   ./install-hackura-launcher.sh auto           Full guided install: Toolchain -> RDX/TLX -> Phone
-  ./install-hackura-launcher.sh vehicle        Guarded RDX/TLX install: Check -> Compat -> Build -> Install
+  ./install-hackura-launcher.sh vehicle        Guarded RDX/TLX install: Check -> Compat -> Stage/Build -> Install
                                                (aliases: car, rdx, tlx)
-  ./install-hackura-launcher.sh phone          Install Hackura Launcher v5.6.11 onto connected Android phone
+  ./install-hackura-launcher.sh phone          Install Hackura Launcher $PHONE_LABEL onto connected Android phone
   ./install-hackura-launcher.sh build-phone    Rebuild HackuraLauncher.apk from phone-app/ source
-  ./install-hackura-launcher.sh setup          Download & verify Linux prerequisites into rdx-kit/prereqs/
+  ./install-hackura-launcher.sh setup          Download & verify prerequisites into rdx-kit/prereqs/
   ./install-hackura-launcher.sh vehicle-menu   Open RDX/TLX tools menu (Check/Compat/Uninstall/Logs/etc.)
                                                (alias: rdx-menu)
   ./install-hackura-launcher.sh                Open interactive menu
@@ -224,9 +338,9 @@ if [[ $# -eq 0 ]]; then
   while true; do
     echo
     echo "=== Hackura Precision Edition (Acura RDX / TLX + Phone) ==="
-    echo "1) Full Auto Install       (Toolchain -> RDX/TLX 0.9-T400-mirror38 -> Phone v5.6.11)"
-    echo "2) Install Vehicle Only    (Check -> Compat -> Build -> Install on Acura RDX / TLX)"
-    echo "3) Install Phone Only      (Install Hackura Launcher v5.6.11 on Android phone via ADB)"
+    echo "1) Full Auto Install       (Toolchain -> RDX/TLX $VEH_LABEL -> Phone $PHONE_LABEL)"
+    echo "2) Install Vehicle Only    (Check -> Compat -> Stage/Build -> Install on Acura RDX / TLX)"
+    echo "3) Install Phone Only      (Install Hackura Launcher $PHONE_LABEL on Android phone via ADB)"
     echo "4) Rebuild Phone APK       (Compile & sign HackuraLauncher.apk from source)"
     echo "5) Setup Toolchain         (Check/download pwsh, JDK 17, Android SDK)"
     echo "6) Vehicle Tools Menu      (Check, Compat, Uninstall, Car Logs, Devices)"
@@ -237,7 +351,7 @@ if [[ $# -eq 0 ]]; then
     case "$choice" in
       1) run_full_auto ;;
       2) install_rdx || true ;;
-      3) install_phone || true ;;
+      3) install_phone 0 || true ;;
       4) build_phone_apk || true ;;
       5) ensure_toolchain || true ;;
       6) "$RDX_SCRIPT" || true ;;
@@ -250,12 +364,12 @@ if [[ $# -eq 0 ]]; then
   done
 fi
 
-cmd="${1,,}"
+cmd="$(echo "$1" | tr '[:upper:]' '[:lower:]')"
 shift || true
 case "$cmd" in
   auto)                  run_full_auto "$@" ;;
   vehicle|car|rdx|tlx)   install_rdx "$@" ;;
-  phone)                 install_phone "$@" ;;
+  phone)                 install_phone 0 ;;
   build-phone)           build_phone_apk "$@" ;;
   setup)                 ensure_toolchain ;;
   vehicle-menu|rdx-menu) exec "$RDX_SCRIPT" "$@" ;;

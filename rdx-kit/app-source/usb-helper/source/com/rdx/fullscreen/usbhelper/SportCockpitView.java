@@ -227,17 +227,18 @@ public final class SportCockpitView extends View {
         c.drawText(live ? String.format(Locale.US, "LAT %+.2fg   LONG %+.2fg", rawG.value, rawG.value2) : "WAITING FOR OEM G-FORCES",
             cx, statsY, text);
 
+        PerformanceTelemetryLogic perf = bus.performance();
         text.setColor(theme.accent);
-        text.setTextSize(22f);
-        c.drawText(String.format(Locale.US, "PEAK  %.2fg  (LAT %.2f / LONG %.2f)",
-            bus.getPeakTotalG(), bus.getPeakLatG(), bus.getPeakLongG()), cx, statsY + 34f, text);
+        text.setTextSize(20f);
+        c.drawText(String.format(Locale.US, "PEAK %.2fg  |  LAT %.2f  ACC %.2f  BRK %.2f",
+            bus.getPeakTotalG(), perf.getPeakLatG(), perf.getPeakAccelG(), perf.getPeakBrakeG()), cx, statsY + 34f, text);
 
         btnResetPeak.set(x + 24f, y + ch - 62f, x + cw - 24f, y + ch - 16f);
         paint.setColor(theme.trackBg);
         c.drawRoundRect(btnResetPeak, 12f, 12f, paint);
         text.setColor(theme.textPrimary);
         text.setTextSize(19f);
-        c.drawText("RESET PEAK G", btnResetPeak.centerX(), btnResetPeak.centerY() + 7f, text);
+        c.drawText("RESET PEAKS & TIMERS", btnResetPeak.centerX(), btnResetPeak.centerY() + 7f, text);
     }
 
     private void drawDriveCard(Canvas c, float x, float y, float cw, float ch, SportCockpitTheme theme, long now) {
@@ -262,12 +263,12 @@ public final class SportCockpitView extends View {
         // Big central digital speed
         text.setColor(theme.textPrimary);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(118f);
-        c.drawText(spd.isUsable(now) ? String.valueOf(dispSpd) : "--", x + cw * 0.5f, y + 180f, text);
+        text.setTextSize(96f);
+        c.drawText(spd.isUsable(now) ? String.valueOf(dispSpd) : "--", x + cw * 0.5f, y + 148f, text);
 
         text.setColor(theme.accent);
-        text.setTextSize(26f);
-        c.drawText(kmh ? "KM/H" : "MPH", x + cw * 0.5f, y + 216f, text);
+        text.setTextSize(22f);
+        c.drawText(kmh ? "KM/H" : "MPH", x + cw * 0.5f, y + 180f, text);
 
         // Altitude + Compass + OEM Speed Limit row (with unit conversion & staleness guard)
         TelemetrySample lim = bus.resolveReal(TelemetrySample.CH_SPEED_LIMIT, now);
@@ -278,31 +279,88 @@ public final class SportCockpitView extends View {
         String dirTxt = bear.isUsable(now) ? CockpitLogic.compassHeading((float) bear.value) + " (" + Math.round(bear.value) + "\u00B0)" : "--";
         String limTxt = limVal > 0 ? ("  |  LIM " + limVal) : "";
         text.setColor(overLim ? 0xFFFF0033 : theme.textPrimary);
-        text.setTextSize(23f);
-        c.drawText("ALT " + altTxt + "  |  HDG " + dirTxt + limTxt, x + cw * 0.5f, y + 286f, text);
+        text.setTextSize(20f);
+        c.drawText("ALT " + altTxt + "  |  HDG " + dirTxt + limTxt, x + cw * 0.5f, y + 216f, text);
 
-        // Optional real OBD-II strip (real sensors only — never simulated)
+        // $0 Native GPS Performance Timers (100% real GPS + OEM G-Force, zero simulated values)
+        PerformanceTelemetryLogic perf = bus.performance();
+        float boxTop = y + 236f;
+        float boxBottom = y + ch - 82f;
+        RectF perfBox = new RectF(x + 18f, boxTop, x + cw - 18f, boxBottom);
+        paint.setColor(theme.surfaceBg);
+        c.drawRoundRect(perfBox, 14f, 14f, paint);
+
+        text.setColor(theme.textMuted);
+        text.setTextAlign(Paint.Align.LEFT);
+        text.setTextSize(15f);
+        c.drawText("PERFORMANCE TIMERS  (GPS REAL)", perfBox.left + 14f, perfBox.top + 24f, text);
+
+        String st = perf.stateLabel();
+        text.setColor("RUN LIVE".equals(st) ? theme.accent : ("ARMED".equals(st) ? 0xFF22C55E : 0xFFF59E0B));
+        text.setTextAlign(Paint.Align.RIGHT);
+        c.drawText(st, perfBox.right - 14f, perfBox.top + 24f, text);
+
+        float cellW = (perfBox.width() - 28f) / 3f;
+        float row1Y = perfBox.top + 82f;
+        float row2Y = perfBox.top + 174f;
+        paint.setColor(0x1EFFFFFF);
+        c.drawLine(perfBox.left + 16f, perfBox.top + 128f, perfBox.right - 16f, perfBox.top + 128f, paint);
+        drawPerfCell(c, perfBox.left + 14f, row1Y, cellW,
+            kmh ? "0-50 KM/H" : "0-30 MPH",
+            PerformanceTelemetryLogic.formatTimeSec(perf.getBest0to30Ms(kmh)), "", theme);
+        drawPerfCell(c, perfBox.left + 14f + cellW, row1Y, cellW,
+            kmh ? "0-100 KM/H" : "0-60 MPH",
+            PerformanceTelemetryLogic.formatTimeSec(perf.getBest0to60Ms(kmh)), "", theme);
+        drawPerfCell(c, perfBox.left + 14f + cellW * 2f, row1Y, cellW,
+            kmh ? "100-0 BRK" : "60-0 BRK",
+            PerformanceTelemetryLogic.formatDist(perf.getBestBrakeDistM(), kmh), "", theme);
+
+        drawPerfCell(c, perfBox.left + 14f, row2Y, cellW * 1.5f,
+            "1/8 MILE",
+            PerformanceTelemetryLogic.formatTimeSec(perf.getBestEighthMs()),
+            PerformanceTelemetryLogic.formatTrap(perf.getBestEighthTrapMps(), kmh), theme);
+        drawPerfCell(c, perfBox.left + 14f + cellW * 1.5f, row2Y, cellW * 1.5f,
+            "1/4 MILE",
+            PerformanceTelemetryLogic.formatTimeSec(perf.getBestQuarterMs()),
+            PerformanceTelemetryLogic.formatTrap(perf.getBestQuarterTrapMps(), kmh), theme);
+
+        // Compact optional real OBD-II strip (real sensors only — never simulated)
         TelemetrySample rpm = bus.resolveReal(TelemetrySample.CH_RPM, now);
         TelemetrySample boost = bus.resolveReal(TelemetrySample.CH_BOOST_PSI, now);
         TelemetrySample cool = bus.resolveReal(TelemetrySample.CH_COOLANT_C, now);
 
-        RectF engBox = new RectF(x + 20f, y + ch - 160f, x + cw - 20f, y + ch - 18f);
+        RectF engBox = new RectF(x + 18f, y + ch - 70f, x + cw - 18f, y + ch - 16f);
         paint.setColor(theme.surfaceBg);
-        c.drawRoundRect(engBox, 14f, 14f, paint);
+        c.drawRoundRect(engBox, 12f, 12f, paint);
 
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(16f);
-        c.drawText("OBD-II EXTENSION  (OPTIONAL - REAL ONLY)",
-            engBox.left + 14f, engBox.top + 26f, text);
+        text.setTextSize(14f);
+        c.drawText("OBD-II", engBox.left + 12f, engBox.centerY() + 5f, text);
 
         text.setColor(theme.textPrimary);
-        text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(26f);
+        text.setTextAlign(Paint.Align.RIGHT);
+        text.setTextSize(19f);
         String line = (boost.isUsable(now) ? String.format(Locale.US, "%.1f PSI", boost.value) : "-- PSI")
             + "  |  " + (rpm.isUsable(now) ? Math.round(rpm.value) + " RPM" : "-- RPM")
             + "  |  " + (cool.isUsable(now) ? Math.round(cool.value) + "C" : "--C");
-        c.drawText(line, engBox.centerX(), engBox.top + 82f, text);
+        c.drawText(line, engBox.right - 12f, engBox.centerY() + 6f, text);
+    }
+
+    private void drawPerfCell(Canvas c, float x, float y, float w, String label, String val, String sub, SportCockpitTheme theme) {
+        float cx = x + w * 0.5f;
+        text.setTextAlign(Paint.Align.CENTER);
+        text.setColor(theme.textMuted);
+        text.setTextSize(13f);
+        c.drawText(label, cx, y - 18f, text);
+        text.setColor(val.startsWith("--") ? 0xFF64748B : theme.textPrimary);
+        text.setTextSize(26f);
+        c.drawText(val, cx, y + 12f, text);
+        if (sub != null && !sub.isEmpty()) {
+            text.setColor(theme.accent);
+            text.setTextSize(14f);
+            c.drawText(sub, cx, y + 30f, text);
+        }
     }
 
     private void drawControlHealthCard(Canvas c, float x, float y, float cw, float ch, SportCockpitTheme theme, long now) {

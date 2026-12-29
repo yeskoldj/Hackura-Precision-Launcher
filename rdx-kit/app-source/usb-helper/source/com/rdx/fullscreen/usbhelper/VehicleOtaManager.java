@@ -242,6 +242,38 @@ public final class VehicleOtaManager {
         return null;
     }
 
+    /**
+     * Automatically deletes staged OTA APKs whose versionCode is already installed (or older),
+     * freeing head-unit storage after an update completes while preserving newer pending APKs.
+     */
+    public static int cleanupInstalledStagedApks(Context ctx) {
+        if (ctx == null) return 0;
+        int removed = 0;
+        try {
+            PackageManager pm = ctx.getPackageManager();
+            PackageInfo cur = pm.getPackageInfo(ctx.getPackageName(), 0);
+            File ext = ctx.getExternalFilesDir(null);
+            if (ext == null) return 0;
+            File[] candidates = new File[] {
+                new File(new File(ext, "ota"), "update.apk"),
+                new File(ext, "update.apk")
+            };
+            for (File f : candidates) {
+                if (f == null || !f.isFile()) continue;
+                try {
+                    PackageInfo pi = pm.getPackageArchiveInfo(f.getAbsolutePath(), 0);
+                    if (pi != null && ctx.getPackageName().equals(pi.packageName) && pi.versionCode <= cur.versionCode) {
+                        if (f.delete()) {
+                            removed++;
+                            Log.i(TAG, "OTA_CLEANUP_REMOVED path=" + f.getName() + " vCode=" + pi.versionCode);
+                        }
+                    }
+                } catch (Throwable ignored) { }
+            }
+        } catch (Throwable ignored) { }
+        return removed;
+    }
+
     /** READ-ONLY check of Android's Unknown Sources gate (NEVER modifies the setting!). */
     public static boolean isUnknownSourcesEnabled(Context ctx) {
         if (ctx == null) return false;

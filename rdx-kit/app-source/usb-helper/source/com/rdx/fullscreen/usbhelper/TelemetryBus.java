@@ -48,6 +48,7 @@ public final class TelemetryBus {
     private double peakLatG = 0d;
     private double peakLongG = 0d;
     private double peakTotalG = 0d;
+    private final PerformanceTelemetryLogic perf = new PerformanceTelemetryLogic();
 
     // Visual-only smoothed G coordinates for fluid MID (7.9 fps) and Central UI (60 fps)
     private double visLatG = 0d;
@@ -74,7 +75,10 @@ public final class TelemetryBus {
         peakLatG = 0d;
         peakLongG = 0d;
         peakTotalG = 0d;
+        perf.reset();
     }
+
+    public PerformanceTelemetryLogic performance() { return perf; }
 
     /** Publishes a sample and computes its empirical EWMA update rate (Hz). */
     public synchronized TelemetrySample publish(
@@ -112,6 +116,9 @@ public final class TelemetryBus {
             if (absLat > peakLatG) peakLatG = absLat;
             if (absLong > peakLongG) peakLongG = absLong;
             if (total > peakTotalG) peakTotalG = total;
+            perf.onGForceSample(value, value2, nowMs);
+        } else if (channel == TelemetrySample.CH_SPEED_MPS && valid && !simulated) {
+            perf.onSpeedSample(value, value2, nowMs);
         }
         return s;
     }

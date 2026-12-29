@@ -1083,10 +1083,26 @@ public final class CastService extends Service {
             otaStatus = "Verifying signature on vehicle...";
             broadcastState(isRunning, activeMode, lastStatus);
             sendPacket(TYPE_OTA_FINISH, null);
+            // Guard against lost TCP reply after TYPE_OTA_FINISH so otaBusy can never get stuck
+            mainHandler.postDelayed(new Runnable() {
+                @Override public void run() {
+                    if (otaBusy && otaStatus.startsWith("Verifying signature")) {
+                        otaBusy = false;
+                        otaStatus = "No verification reply from vehicle. Check Cockpit Menu \u2192 System \u2192 Updates.";
+                        broadcastState(isRunning, activeMode, lastStatus);
+                    }
+                }
+            }, 30000L);
         } catch (Exception e) {
             otaBusy = false;
             otaStatus = "Vehicle transfer failed: " + e.getMessage();
             broadcastState(isRunning, activeMode, lastStatus);
+        } finally {
+            try {
+                if (apkFile != null && "github-vehicle-ota.apk".equals(apkFile.getName())) {
+                    apkFile.delete();
+                }
+            } catch (Throwable ignored) { }
         }
     }
 
@@ -1567,6 +1583,10 @@ public final class CastService extends Service {
         outStream = null;
         closeQuietly(socket);
         socket = null;
+        if (otaBusy) {
+            otaBusy = false;
+            otaStatus = "Vehicle connection ended during update transfer.";
+        }
         releaseWakeLock();
     }
 

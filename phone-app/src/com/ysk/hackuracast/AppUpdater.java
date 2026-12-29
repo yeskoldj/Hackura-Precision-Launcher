@@ -152,10 +152,11 @@ final class AppUpdater {
         if (asked) say(c, "Checking GitHub\u2026");
         new Thread(new Runnable() { @Override public void run() {
             try {
-                String json = new String(read(API, 1024 * 1024, null), "UTF-8");
+                SharedPreferences sp = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
+                String json = readReleasesJsonCached(sp);
                 Release found = parse(json);
                 VehicleRelease vFound = parseVehicle(json);
-                SharedPreferences.Editor saved = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE).edit().putLong("checked", System.currentTimeMillis());
+                SharedPreferences.Editor saved = sp.edit().putLong("checked", System.currentTimeMillis());
                 int vehicle = Math.max(vehicle(new JSONObject(json).optString("tag_name")), vFound != null ? vFound.mirrorVersion : 0);
                 if (vehicle > 0) saved.putInt("vehicle", vehicle);
                 if (vFound != null) {
@@ -173,11 +174,52 @@ final class AppUpdater {
             } catch (Exception e) {
                 Log.w(TAG, "CHECK_ERR " + e);
                 busy = false;
-                say(c, asked ? "Could not reach GitHub. Check your internet connection." : "");
+                String msg = (e.getMessage() != null && e.getMessage().contains("403"))
+                    ? "GitHub rate limit reached on this network. Try again in a few minutes."
+                    : "Could not reach GitHub. Check your internet connection.";
+                say(c, asked ? msg : "");
             } finally {
                 if (onDone != null) onDone.run();
             }
         } }, "Hackura-update-check").start();
+    }
+
+    /**
+     * Reads GitHub releases/latest with If-None-Match (ETag) caching.
+     * GitHub explicitly exempts 304 Not Modified replies from the 60 req/hr CGNAT rate limit.
+     */
+    private static String readReleasesJsonCached(SharedPreferences sp) throws IOException {
+        String cachedEtag = sp.getString("releases_etag", "");
+        String cachedJson = sp.getString("releases_json", "");
+        HttpURLConnection http = (HttpURLConnection) new URL(API).openConnection();
+        http.setConnectTimeout(15000);
+        http.setReadTimeout(20000);
+        http.setRequestProperty("User-Agent", "HackuraLauncher");
+        http.setRequestProperty("Accept", "application/vnd.github+json");
+        if (!cachedEtag.isEmpty() && !cachedJson.isEmpty()) {
+            http.setRequestProperty("If-None-Match", cachedEtag);
+        }
+        try {
+            int code = http.getResponseCode();
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED && !cachedJson.isEmpty()) {
+                return cachedJson;
+            }
+            if (code != 200) {
+                if (code == 403 && !cachedJson.isEmpty()) return cachedJson;
+                throw new IOException("HTTP " + code);
+            }
+            InputStream in = http.getInputStream();
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            copy(in, out, 1024 * 1024);
+            String body = new String(out.toByteArray(), "UTF-8");
+            String etag = http.getHeaderField("ETag");
+            SharedPreferences.Editor ed = sp.edit().putString("releases_json", body);
+            if (etag != null && !etag.trim().isEmpty()) ed.putString("releases_etag", etag.trim());
+            ed.apply();
+            return body;
+        } finally {
+            http.disconnect();
+        }
     }
 
     /** Posts a single non-spam Android notification when a newer phone or vehicle update is found. */

@@ -41,7 +41,8 @@ public class BootBlockerReceiver extends BroadcastReceiver {
         }
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             boolean restored = AppSettings.restoreWirelessAfterOta(context);
-            Log.i("RDX.PERSIST", "PACKAGE_REPLACED restoredWireless=" + restored);
+            int cleaned = VehicleOtaManager.cleanupInstalledStagedApks(context);
+            Log.i("RDX.PERSIST", "PACKAGE_REPLACED restoredWireless=" + restored + " cleanedOta=" + cleaned);
             return;
         }
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action)) {
@@ -50,6 +51,7 @@ public class BootBlockerReceiver extends BroadcastReceiver {
         boolean persistent = PersistentMode.isEnabled(context);
         Log.i("RDX.PERSIST", "BOOT_RECEIVED persistent=" + persistent + " canWrite=" + PersistentMode.canWrite(context));
         AppSettings.restoreWirelessAfterOta(context);
+        VehicleOtaManager.cleanupInstalledStagedApks(context);
         WirelessProbeService.restoreAfterBoot(context); // T180: never leave saved Wi-Fi paused after a power-off
         WirelessProbeService.startDaily(context);        // T220: everyday wireless Android Auto starts with the car
         boolean blackout = false; // T300 (CODEX-T300): retired with its Developer toggle; a stored ON is ignored

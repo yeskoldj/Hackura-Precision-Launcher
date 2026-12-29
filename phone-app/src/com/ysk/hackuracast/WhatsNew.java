@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 46;
+    static final int LATEST_VEHICLE = 47;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -55,6 +55,13 @@ final class WhatsNew {
 
     /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "perf_telemetry_suite",
+            "Native Sport Performance Timers",
+            "Real GPS acceleration & braking timers (0-30, 0-60/0-100, 1/8 mi, 1/4 mi with trap speed, 60-0 braking distance) plus directional Peak G Hold (Lat / Accel / Brake) inside Sport View.",
+            "Open Cockpit Menu -> Cluster & Sport -> Open Sport View. Uses 100% real GPS and Acura OEM G-Forces (zero simulated telemetry); tap Reset Peaks & Timers anytime.",
+            "Cockpit Menu -> Cluster & Sport -> Open Sport View",
+            "gauge", "vehicle", 47, "5.6.21", false),
         new Highlight(
             "now_playing_mid",
             "Now Playing MID",
@@ -142,6 +149,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(47, "both", "Fixed Full Tour freeze on Android 5.1.1 / PowerVR SGX544 (4-rect scrim + non-focus-stealing overlay + deferred mount), added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar, hardened Wi-Fi OTA busy-lock & GitHub ETag 304 caching, and brought Linux/macOS installer parity."),
         new MinorFix(46, "both", "Vehicle OTA now automatically pauses Hackura Wireless AA when tapping Install (plus a 1-tap Pause Wireless AA button in System -> Updates so the car reconnects to your hotspot) and automatically restores Wireless AA after installation completes."),
         new MinorFix(44, "vehicle", "Now Playing MID v2.1 polish: replaced steppy character-shifting on Honda's static OEM top line with clean 3.5s Song Title <-> Artist alternation (word-safe trimming), paired with enlarged 98x98 Media Only artwork and spacious stacked 72x72 artwork + full-width Digital Speed."),
         new MinorFix(42, "both", "Added Car Browser album/video artwork extraction (Spotify, YouTube, YT Music, Plex) for both Precision Launcher and the 120x120 Now Playing MID, with per-driver persistence and anti-flicker progress throttling."),
@@ -173,6 +181,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.21", "47",
+            "47|Native Sport Performance Timers & Full Tour Freeze Fix: adds real GPS 0\u201330, 0\u201360/0\u2013100, 1/8 mi, 1/4 mi + trap speed, 60\u20130 braking distance, and directional Peak G Hold (Lat/Accel/Brake) inside Sport View; adds selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and a theme-synced Now Playing progress bar; fixes Full Tour freeze while Wireless AA is connected (SGX544-safe 4-rect scrim + focus-safe dismiss); auto-cleans installed staged OTA APKs.",
+            "|OTA Reliability & Linux/macOS Installer Parity: fixes stuck otaBusy lock on mid-transfer disconnect with a 30s watchdog & temp APK cleanup, adds GitHub Releases ETag / 304 caching to prevent rate limits, and upgrades install-hackura-launcher.sh with Universal Zero-OEM fast path and interactive phone recovery."},
         {"5.6.20", "46",
             "46|Automatic Wireless AA Pause for Vehicle Updates: tapping Install in Cockpit Menu \u2192 System \u2192 Updates now automatically toggles Hackura Wireless AA OFF, tears down overlays cleanly before Android's PackageInstaller opens, and automatically restores Wireless AA once the update completes (plus a 1-tap Pause Wireless AA control in Updates so the car reconnects to your hotspot)."},
         {"5.6.19", "45",

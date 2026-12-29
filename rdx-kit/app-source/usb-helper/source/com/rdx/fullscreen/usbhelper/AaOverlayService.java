@@ -159,6 +159,7 @@ public final class AaOverlayService extends Service {
     private final VolumeFeedback volumeFeedback = new VolumeFeedback();
     private View volumeHud;
     private int volumeMax = -1; // from AudioManager.getMasterMaxVolume() when available
+    private int lastVolumeHudStyle = -1;
     private boolean volumeReceiverRegistered;
     private final Runnable hideVolumeHud = new Runnable() {
         public void run() {
@@ -1533,7 +1534,8 @@ public final class AaOverlayService extends Service {
                     c.drawCircle(fillRight-br, mid, br*0.55f, cap);
                 }
 
-                // Bold tabular level readout
+                // Bold tabular level readout (scales proportionally across Pill, Compact Slim & Bottom Bar)
+                text.setTextSize(Math.max(18f, h * 0.37f));
                 text.setColor(level>0 ? Color.WHITE : 0xFF94A3B8);
                 Paint.FontMetrics fm=text.getFontMetrics();
                 float baseline=mid-(fm.ascent+fm.descent)*0.5f;
@@ -1546,9 +1548,10 @@ public final class AaOverlayService extends Service {
         volumeHud.setLongClickable(false);
         volumeHud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         volumeHud.setVisibility(View.GONE);
-        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(Math.round(480*scale),Math.round(70*scale),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        layout.topMargin=18;
+        lastVolumeHudStyle = -1;
+        FrameLayout.LayoutParams layout=volumeHudLayoutParams(launcherView != null ? launcherView.volumeHudStyle() : CockpitLogic.VOL_HUD_PILL, scale);
         container.addView(volumeHud,layout);
+        lastVolumeHudStyle = launcherView != null ? launcherView.volumeHudStyle() : CockpitLogic.VOL_HUD_PILL;
         try {
             registerReceiver(volumeReceiver,new IntentFilter(VolumeFeedback.ACTION));
             volumeReceiverRegistered=true;
@@ -1558,12 +1561,37 @@ public final class AaOverlayService extends Service {
         }
     }
 
+    private FrameLayout.LayoutParams volumeHudLayoutParams(int style, float scale) {
+        int s = CockpitLogic.normalizeVolumeHudStyle(style);
+        if (s == CockpitLogic.VOL_HUD_COMPACT) {
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                Math.round(380 * scale), Math.round(50 * scale), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            lp.topMargin = 14;
+            return lp;
+        }
+        if (s == CockpitLogic.VOL_HUD_BOTTOM) {
+            FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                Math.round(480 * scale), Math.round(62 * scale), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+            lp.bottomMargin = 20;
+            return lp;
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+            Math.round(480 * scale), Math.round(70 * scale), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = 18;
+        return lp;
+    }
+
     private void showVolumeFeedback() {
         if(destroyed || volumeHud==null || volumeFeedback.level()<0)return;
         if(volumeHud instanceof TextView){ // plain T24 look, unchanged
             ((TextView)volumeHud).setText("Volume "+volumeFeedback.level());
             volumeHud.setVisibility(View.VISIBLE);
         }else{
+            int style = launcherView != null ? launcherView.volumeHudStyle() : CockpitLogic.VOL_HUD_PILL;
+            if (style != lastVolumeHudStyle) {
+                lastVolumeHudStyle = style;
+                volumeHud.setLayoutParams(volumeHudLayoutParams(style, AaSessionService.flags().volumeScale()));
+            }
             volumeHud.animate().cancel();
             if(volumeHud.getVisibility()!=View.VISIBLE){volumeHud.setAlpha(0f);volumeHud.setVisibility(View.VISIBLE);}
             volumeHud.animate().alpha(1f).setDuration(150).start();

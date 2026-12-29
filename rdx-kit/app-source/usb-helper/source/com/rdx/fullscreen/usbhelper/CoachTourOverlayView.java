@@ -4,7 +4,6 @@ import android.content.Context;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -18,8 +17,9 @@ import android.widget.TextView;
 
 /**
  * Lightweight API 22-safe spotlight coach-mark overlay for Precision Launcher (1920x720).
- * Uses Path.FillType.EVEN_ODD (zero offscreen bitmap allocation) to highlight the live UI anchor
- * with a glowing theme-accent ring and displays a floating card with Next, Skip Category, and Skip All.
+ * Uses 4 axis-aligned scrim rectangles (zero Path.FillType.EVEN_ODD or offscreen alpha-mask
+ * allocation, preventing PowerVR SGX544 / hwui stalls while Wireless AA video is decoding)
+ * and keeps focus non-stealing so hardware Back / Side-Panel keys always work.
  */
 final class CoachTourOverlayView extends FrameLayout {
 
@@ -38,12 +38,15 @@ final class CoachTourOverlayView extends FrameLayout {
     private final int accentColor;
     private final float textScale;
 
-    private final Paint scrimPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint scrimPaint = new Paint();
     private final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Path scrimPath = new Path();
     private final RectF spotlightRect = new RectF();
     private boolean hasSpotlight = false;
+    private int lastCardW = -1, lastCardLeft = -1, lastCardTop = -1;
+    private final Runnable positionTask = new Runnable() {
+        @Override public void run() { updateSpotlightAndCardPosition(); }
+    };
 
     private final LinearLayout card;
     private final TextView catBadge;
@@ -66,7 +69,14 @@ final class CoachTourOverlayView extends FrameLayout {
 
         setWillNotDraw(false);
         setClickable(true);
-        setFocusable(true);
+        setFocusable(false);
+        setFocusableInTouchMode(false);
+        // Safe escape hatch: tapping the dimmed area outside the card dismisses cleanly without trapping input
+        setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                dismissPreserveProgress();
+            }
+        });
 
         scrimPaint.setColor(0xBA04060B);
         scrimPaint.setStyle(Paint.Style.FILL);
@@ -82,6 +92,7 @@ final class CoachTourOverlayView extends FrameLayout {
         card = new LinearLayout(ctx);
         card.setOrientation(LinearLayout.VERTICAL);
         card.setPadding(28, 22, 28, 22);
+        card.setClickable(true);
         card.setBackground(rounded(0xF80C121E, 22f, withAlpha(accentColor, 0xCC), 2));
 
         LinearLayout topRow = new LinearLayout(ctx);
@@ -209,15 +220,22 @@ final class CoachTourOverlayView extends FrameLayout {
         nextBtn.setText(hasNext ? "Next  \u2192" : "Done");
         skipCatBtn.setVisibility(session.hasNextCategory() ? View.VISIBLE : View.GONE);
 
-        post(new Runnable() {
-            @Override public void run() { updateSpotlightAndCardPosition(); }
-        });
+        removeCallbacks(positionTask);
+        post(positionTask);
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        updateSpotlightAndCardPosition();
+        // Never mutate child LayoutParams synchronously during layout pass on API 22
+        removeCallbacks(positionTask);
+        post(positionTask);
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(positionTask);
+        super.onDetachedFromWindow();
     }
 
     private void updateSpotlightAndCardPosition() {
@@ -262,9 +280,16 @@ final class CoachTourOverlayView extends FrameLayout {
             leftMargin = Math.max(36, Math.min(pw - cardW - 36, leftMargin));
             topMargin = Math.max(44, Math.min(ph - 380, (int) (spotlightRect.centerY() - 165f)));
         }
-        lp.leftMargin = leftMargin;
-        lp.topMargin = topMargin;
-        card.setLayoutParams(lp);
+        if (cardW != lastCardW || leftMargin != lastCardLeft || topMargin != lastCardTop) {
+            lastCardW = cardW;
+            lastCardLeft = leftMargin;
+            lastCardTop = topMargin;
+            lp.width = cardW;
+            lp.gravity = Gravity.TOP | Gravity.LEFT;
+            lp.leftMargin = leftMargin;
+            lp.topMargin = topMargin;
+            card.setLayoutParams(lp);
+        }
         invalidate();
     }
 
@@ -274,18 +299,22 @@ final class CoachTourOverlayView extends FrameLayout {
         int h = getHeight();
         if (w <= 0 || h <= 0) return;
 
-        scrimPath.reset();
-        scrimPath.setFillType(Path.FillType.EVEN_ODD);
-        scrimPath.addRect(0f, 0f, w, h, Path.Direction.CW);
-        if (hasSpotlight) {
-            scrimPath.addRoundRect(spotlightRect, 22f, 22f, Path.Direction.CCW);
+        // Hardware-safe 4-rectangle scrim (avoids Android 5.1.1 PowerVR SGX544 EVEN_ODD path mask stalls)
+        if (!hasSpotlight) {
+            canvas.drawRect(0f, 0f, w, h, scrimPaint);
+            return;
         }
-        canvas.drawPath(scrimPath, scrimPaint);
+        float l = Math.max(0f, Math.min(w, spotlightRect.left));
+        float t = Math.max(0f, Math.min(h, spotlightRect.top));
+        float r = Math.max(l, Math.min(w, spotlightRect.right));
+        float b = Math.max(t, Math.min(h, spotlightRect.bottom));
+        if (t > 0f) canvas.drawRect(0f, 0f, w, t, scrimPaint);
+        if (b < h) canvas.drawRect(0f, b, w, h, scrimPaint);
+        if (l > 0f && b > t) canvas.drawRect(0f, t, l, b, scrimPaint);
+        if (r < w && b > t) canvas.drawRect(r, t, w, b, scrimPaint);
 
-        if (hasSpotlight) {
-            canvas.drawRoundRect(spotlightRect, 22f, 22f, glowPaint);
-            canvas.drawRoundRect(spotlightRect, 22f, 22f, ringPaint);
-        }
+        canvas.drawRoundRect(spotlightRect, 20f, 20f, glowPaint);
+        canvas.drawRoundRect(spotlightRect, 20f, 20f, ringPaint);
     }
 
     private TextView label(Context ctx, String text, float px, int color, boolean bold) {
@@ -300,6 +329,7 @@ final class CoachTourOverlayView extends FrameLayout {
     private TextView actionBtn(Context ctx, String text, int fill, int stroke, int color, boolean primary) {
         TextView b = label(ctx, text, (primary ? 18f : 16f) * textScale, color, primary);
         b.setGravity(Gravity.CENTER);
+        b.setClickable(true);
         b.setPadding(primary ? 28 : 18, 13, primary ? 28 : 18, 13);
         b.setBackground(rounded(fill, 14f, stroke, primary ? 2 : 1));
         return b;

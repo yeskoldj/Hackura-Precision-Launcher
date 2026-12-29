@@ -169,6 +169,8 @@ public final class CarLauncherView extends FrameLayout {
     private MediaControlView npPrevBtn;
     private MediaControlView npPlayPauseBtn;
     private MediaControlView npNextBtn;
+    private FrameLayout npProgressTrack;
+    private View npProgressFill;
     private LinearLayout analogRow;
     private TextView analogDayView;
     private TextView analogDateView;
@@ -1241,6 +1243,15 @@ public final class CarLauncherView extends FrameLayout {
         npTop.addView(npMeta, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         nowPlayingCard.addView(npTop, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        // Sleek theme-accented live playback progress bar (hidden automatically for live streams with unknown duration)
+        npProgressTrack = new FrameLayout(getContext());
+        npProgressTrack.setVisibility(View.GONE);
+        npProgressFill = new View(getContext());
+        npProgressTrack.addView(npProgressFill, new FrameLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT));
+        LinearLayout.LayoutParams prLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 5);
+        prLp.setMargins(0, 12, 0, 0);
+        nowPlayingCard.addView(npProgressTrack, prLp);
+
         // Crisp Canvas vector controls (100% visible on Android 5.1 with zero missing Unicode glyphs!)
         npPrevBtn = makeMediaBtn(MediaControlView.KIND_PREV, 88);
         npPlayPauseBtn = makeMediaBtn(MediaControlView.KIND_PAUSE, 85);
@@ -2209,6 +2220,7 @@ public final class CarLauncherView extends FrameLayout {
     int padResponse() { return setting("response", 1); }
     boolean trackpadMode() { return setting("pointer_mode", 0) == 1; }
     int textSizeMode() { return CockpitLogic.normalizeTextSize(setting("text_size", 0)); }
+    int volumeHudStyle() { return CockpitLogic.normalizeVolumeHudStyle(setting("vol_hud_style", 0)); }
     int clusterMode() {
         int m = setting("cluster_mid", 1);
         if (m == NowPlayingMidLogic.MID_NOW_PLAYING) return m;
@@ -2473,6 +2485,7 @@ public final class CarLauncherView extends FrameLayout {
             }
             optionsH(panel, 60, "Brightness", "dim", setting("dim", 2), "60%", "80%", "100%");
             optionsH(panel, 60, "Text Size", "text_size", textSizeMode(), "Standard", "Large", "Extra Large");
+            optionsH(panel, 60, "Volume HUD", "vol_hud_style", volumeHudStyle(), "Precision Pill", "Compact Slim", "Bottom Bar");
             subHeader(panel, "WALLPAPER");
             LinearLayout wallRow = row(panel, 62);
             cell(wallRow, "Wallpaper", 21, Color.WHITE, 1.1f, null, false);
@@ -2899,8 +2912,13 @@ public final class CarLauncherView extends FrameLayout {
         if ("tour".equals(action)) {
             confirmResetSection = -1;
             closeMenuImmediate();
-            String cat = (fields.length == 2 && !"all".equals(fields[1])) ? fields[1] : null;
-            openCoachTour(cat, true);
+            final String cat = (fields.length == 2 && !"all".equals(fields[1])) ? fields[1] : null;
+            // Defer overlay mount by one frame so the Cockpit Menu click/dismiss completes cleanly on API 22
+            post(new Runnable() {
+                @Override public void run() {
+                    if (!disposed) openCoachTour(cat, true);
+                }
+            });
             return;
         }
         if ("safety".equals(action)) {
@@ -3208,6 +3226,7 @@ public final class CarLauncherView extends FrameLayout {
         dial.setStyle(cStyle == 4 ? CockpitDial.STYLE_CLASSIC
             : (cStyle == 6 ? CockpitDial.STYLE_TACHO : CockpitDial.STYLE_CHRONO));
         dial.setTime(hour24, minute, theme.accent);
+        updateNowPlayingProgressBar();
         if (greetingView != null) greetingView.setText(CockpitLogic.greeting(hour24, ownerName()));
 
         String formattedTime = timeFmt.format(now);
@@ -3268,6 +3287,33 @@ public final class CarLauncherView extends FrameLayout {
         updateNowPlayingAndStatus();
     }
 
+    private void updateNowPlayingProgressBar() {
+        if (npProgressTrack == null || npProgressFill == null) return;
+        if (nowPlayingCard == null || nowPlayingCard.getVisibility() != View.VISIBLE) {
+            npProgressTrack.setVisibility(View.GONE);
+            return;
+        }
+        NowPlayingMidLogic.TrackInfo track = NowPlayingMidRenderer.currentTrack();
+        float frac = track != null ? track.progressFraction(android.os.SystemClock.elapsedRealtime()) : -1f;
+        if (frac < 0f) {
+            npProgressTrack.setVisibility(View.GONE);
+            return;
+        }
+        npProgressTrack.setVisibility(View.VISIBLE);
+        npProgressTrack.setBackground(makeRounded(0x28FFFFFF, 3f, 0, 0));
+        npProgressFill.setBackground(makeRounded(theme.accent, 3f, 0, 0));
+        int trackW = npProgressTrack.getWidth();
+        if (trackW <= 0) trackW = Math.max(0, nowPlayingCard.getWidth() - 40);
+        if (trackW > 0) {
+            int fillW = Math.max(6, Math.round(trackW * Math.max(0f, Math.min(1f, frac))));
+            ViewGroup.LayoutParams lp = npProgressFill.getLayoutParams();
+            if (lp != null && lp.width != fillW) {
+                lp.width = fillW;
+                npProgressFill.setLayoutParams(lp);
+            }
+        }
+    }
+
     private void updateNowPlayingAndStatus() {
         if (phonePill != null) {
             android.text.SpannableString state = new android.text.SpannableString(phoneConnected ? "\u25CF  Connected" : "\u25CF  Standby");
@@ -3299,10 +3345,12 @@ public final class CarLauncherView extends FrameLayout {
             npPrevBtn.setBackground(makeRounded(0x1CFFFFFF, 16f, 0, 0));
             npPlayPauseBtn.setBackground(makeRounded(blendColor(theme.accent, 0xFF000000, 0.14f), 16f, 0, 0));
             npNextBtn.setBackground(makeRounded(0x1CFFFFFF, 16f, 0, 0));
+            updateNowPlayingProgressBar();
             return;
         }
 
         if (nowPlayingCard != null) nowPlayingCard.setVisibility(View.GONE);
+        if (npProgressTrack != null) npProgressTrack.setVisibility(View.GONE);
         setMusicExpanded(false);
         int wMode = widgetMode();
         if (wMode == 3) { // Clean: hide all idle cards for open ambient wallpaper

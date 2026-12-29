@@ -640,6 +640,13 @@ final class CockpitLogic {
         return Math.max(0, Math.min(Math.max(1, totalPages) - 1, page));
     }
 
+    static final int VOL_HUD_PILL = 0, VOL_HUD_COMPACT = 1, VOL_HUD_BOTTOM = 2;
+
+    /** 0 = Precision Pill (top), 1 = Compact Slim (top), 2 = Bottom Bar. */
+    static int normalizeVolumeHudStyle(int mode) {
+        return (mode >= VOL_HUD_PILL && mode <= VOL_HUD_BOTTOM) ? mode : VOL_HUD_PILL;
+    }
+
     /**
      * Exact preference keys reset by "Reset to Default" for each of the 6 Cockpit Menu categories:
      * 0=Appearance, 1=Home & Layout, 2=Cluster & Sport, 3=Apps & Media, 4=Controls, 5=System.
@@ -647,7 +654,7 @@ final class CockpitLogic {
      */
     static String[] categoryResetKeys(int category) {
         switch (category) {
-            case 0: return new String[] { "local_theme_override", "ids_theme_sync", "auto_day_night", "dim", "text_size", "wall", "entrance" };
+            case 0: return new String[] { "local_theme_override", "ids_theme_sync", "auto_day_night", "dim", "text_size", "vol_hud_style", "wall", "entrance" };
             case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "layout_mode", "layout_preset", "local_boot_launcher" };
             case 2: return new String[] { "cluster_mid", "cluster_np_style", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed" };
             case 3: return new String[] { "order", "favorites", "hidden", "icons", "split_small", "gain" };

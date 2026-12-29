@@ -6,6 +6,11 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.21** | Update from the app | **Yes: mirror47 (1-Tap Wi-Fi OTA)** — Full Tour SGX544 freeze fix, Native Sport Performance Timers (0-30 / 0-60 / 1/8 / 1/4 / 60-0 / Peak G), Volume HUD styles, Now Playing progress bar, OTA/ETag reliability fixes & Linux/macOS installer parity |
+| **5.6.20** | Update from the app | **Yes: mirror46 (1-Tap Wi-Fi OTA)** — Auto-pause Hackura Wireless AA during Vehicle OTA + 1-tap Pause Wireless AA |
+| **5.6.19** | Update from the app | **Yes: mirror45 (1-Tap Wi-Fi OTA)** — Live phone self-update progress + 3–5s installer guard + 2h update notifications |
+| **5.6.18** | Update from the app | **Yes: mirror44 (1-Tap Wi-Fi OTA)** — Now Playing MID clean 3.5s Song ↔ Artist top-line alternation |
+| **5.6.17** | Update from the app | **Yes: mirror43 (1-Tap Wi-Fi OTA)** — Now Playing MID v2 enlarged 98×98 / 72×72 + giant speed layout |
 | **5.6.16** | Update from the app | **Yes: mirror42 (1-Tap Wi-Fi OTA)** — Now Playing MID (Suggested by Jono: Media Only / Media + Speed / Media + Road Info) + Car Browser artwork sync |
 | **5.6.15** | Update from the app | **Yes: mirror41 (1-Tap Wi-Fi OTA)** — Theme-Synced Precision Volume HUD, unified cockpit overlays & Samsung S26 Ultra updater hardening |
 | **5.6.14** | Update from the app | **Yes: mirror40 (1-Tap Wi-Fi OTA)** — 1-Tap YouTube touchpad stabilization, default Digital Speed MID & USB AA launch polish |
@@ -30,6 +35,20 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.21 / Vehicle mirror47] - 2026-12-29
+
+### Fixed
+- **Full Tour Freeze Fix (`CoachTourOverlayView.java`, `CarLauncherView.java`):** Replaced the full-screen `Path.FillType.EVEN_ODD` cutout (which could stall TI Jacinto 6 / PowerVR SGX544 on Android 5.1.1 while Wireless AA video was decoding) with 4 hardware-safe `canvas.drawRect()` scrim bands, stopped the tour overlay from stealing hardware Back / Side-Panel focus (`setFocusable(false)`), deferred layout/mount by one frame, and added tap-outside-card dismissal.
+- **OTA Busy-Lock & Temp File Cleanup (`CastService.java`):** Resets `otaBusy` immediately on disconnect or 30s verification watchdog timeout and deletes temporary `github-vehicle-ota.apk` after transfer.
+- **GitHub Releases API ETag Caching (`AppUpdater.java`):** Sends `If-None-Match` and honors `304 Not Modified` so frequent update checks never burn through the 60 req/hr unauthenticated GitHub rate limit on shared carrier CGNAT IPs.
+- **Staged Vehicle APK Auto-Cleanup (`VehicleOtaManager.java`, `BootBlockerReceiver.java`):** Automatically deletes already-installed staged `ota/update.apk` files on `MY_PACKAGE_REPLACED` and `BOOT_COMPLETED`.
+
+### Added
+- **Native Sport Performance Timers (`PerformanceTelemetryLogic.java`, `TelemetryBus.java`, `SportCockpitView.java`):** Real-only GPS + Acura OEM G-Force performance telemetry (`0–30 mph` / `0–50 km/h`, `0–60 mph` / `0–100 km/h`, `1/8 mile` + trap speed, `1/4 mile` + trap speed, `60–0` / `100–0` braking distance, and directional Peak G Hold `Lat / Accel / Brake`) with 1-tap `RESET PEAKS & TIMERS` and GPS-dropout safety (never fabricates telemetry).
+- **Selectable Volume HUD Styles (`Cockpit Menu → Appearance → Volume HUD`):** Choose **Precision Pill** (top), **Compact Slim** (top), or **Bottom Bar** — persisted per driver profile and theme-synced live.
+- **Theme-Synced Now Playing Progress Bar (`CarLauncherView.java`):** Live playback progress hairline bar on the Precision Launcher Now Playing card (hidden automatically on live streams without duration).
+- **Linux / macOS Installer Parity (`install-hackura-launcher.sh`):** Universal Zero-OEM fast path, macOS/Homebrew ADB detection, and interactive `[R] Retry / [S] Skip / [C] Cancel` phone recovery without reinstalling Stage 1.
 
 ## [Phone 5.6.16 / Vehicle mirror42] - 2026-12-29
 

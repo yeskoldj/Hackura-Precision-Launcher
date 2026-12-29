@@ -166,6 +166,7 @@ with tempfile.TemporaryDirectory() as work:
         str(veh_src / 'CockpitLogic.java'),
         str(veh_src / 'TelemetrySample.java'),
         str(veh_src / 'TelemetryProvider.java'),
+        str(veh_src / 'PerformanceTelemetryLogic.java'),
         str(veh_src / 'TelemetryBus.java'),
         str(veh_src / 'OemNavInfoTelemetryProvider.java'),
         str(f),

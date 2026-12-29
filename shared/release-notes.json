@@ -1,7 +1,19 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 46,
+  "latestVehiclePublished": 47,
   "highlights": [
+    {
+      "id": "perf_telemetry_suite",
+      "title": "Native Sport Performance Timers",
+      "summary": "Real GPS acceleration & braking timers (0-30, 0-60/0-100, 1/8 mi, 1/4 mi with trap speed, 60-0 braking distance) plus directional Peak G Hold (Lat / Accel / Brake) inside Sport View.",
+      "howTo": "Open Cockpit Menu -> Cluster & Sport -> Open Sport View. Uses 100% real GPS and Acura OEM G-Forces (zero simulated telemetry); tap Reset Peaks & Timers anytime.",
+      "settingsPath": "Cockpit Menu -> Cluster & Sport -> Open Sport View",
+      "icon": "gauge",
+      "scope": "vehicle",
+      "minVehicle": 47,
+      "minPhone": "5.6.21",
+      "controlChange": false
+    },
     {
       "id": "now_playing_mid",
       "title": "Now Playing MID",
@@ -148,6 +160,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 47,
+      "scope": "both",
+      "text": "Fixed Full Tour freeze on Android 5.1.1 / PowerVR SGX544 (4-rect scrim + non-focus-stealing overlay + deferred mount), added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar, hardened Wi-Fi OTA busy-lock & GitHub ETag 304 caching, and brought Linux/macOS installer parity."
+    },
     {
       "minVehicle": 46,
       "scope": "both",
