@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 44;
+    static final int LATEST_VEHICLE_PUBLISHED = 45;
 
     static final class Highlight {
         final String id;
@@ -59,7 +59,7 @@ final class CarNews {
     static final Highlight[] HIGHLIGHTS = {
         new Highlight(
             "now_playing_mid",
-            "Now Playing MID (Suggested by Jono)",
+            "Now Playing MID",
             "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
             "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
             "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
@@ -158,9 +158,10 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror45: Cleaned up Now Playing MID labels across Cockpit Menu, What's New, and Interactive Feature Tour.",
             "mirror44: Now Playing MID v2.1 — replaced choppy character-shifting on Honda's static OEM top text line with crisp OEM-style 3.5s Song Title <-> Artist page alternation (word-boundary trimming, static when no distinct artist), keeping the enlarged 98x98 Media Only cover and spacious 72x72 + full-width Digital Speed layout.",
             "mirror43: Now Playing MID v2 — added smooth step-marquee scrolling on Honda's native top OEM text line for long Song - Artist titles (pauses at start/end, static when <= 16 chars), removed duplicate track text from inside the 120x120 graphic, enlarged Media Only album cover to 98x98, stacked Media + Speed to 72x72 artwork + giant full-width 35px Digital Speed, and enlarged Media + Road Info artwork & OEM speed limit sign.",
-            "mirror42: Added selectable Now Playing MID mode (suggested by Jono) under Cockpit Menu -> Cluster & Sport with Media Only, Media + Speed, and Media + Road Info (verified OEM speed limit) styles; supports Android Auto and Car Browser apps (Spotify, YouTube, YT Music, Plex) including album artwork, playback progress, clean fallbacks, IDS/theme sync, automatic navigation priority, change-driven anti-flicker throttling, and per-driver persistence.",
+            "mirror42: Added selectable Now Playing MID mode under Cockpit Menu -> Cluster & Sport with Media Only, Media + Speed, and Media + Road Info (verified OEM speed limit) styles; supports Android Auto and Car Browser apps (Spotify, YouTube, YT Music, Plex) including album artwork, playback progress, clean fallbacks, IDS/theme sync, automatic navigation priority, change-driven anti-flicker throttling, and per-driver persistence.",
             "mirror41: Redesigned Volume HUD into a sharper obsidian glass pill with vector speaker/wave icon, recessed precision track, live theme-synced gradient fill bar & glow, and zero per-frame allocations; unified theme accents across launcher toasts, Day/Night popup, AA Direct cursor dot, floating AA pill, and Split Screen divider seam; fixed cold-tap touch recovery, Android 5.1.1 What's New highlight card collapse, 1-card Quick Switcher Close clipping, and monochrome Quick Actions icons.",
             "mirror40: Added Steady Cursor click stabilization (150ms aim freeze + 50px drag threshold) to Car Browser / YouTube touchpad taps so Play/Pause clicks register on the first tap; enabled OEM Digital Speed MID gauge by default; auto-triggers USB AA launch from standalone Precision Launcher & HelperActivity; added clear Set as Main live-USB feedback in Hackura Settings.",
             "mirror39: Urgent hotfix — fixed Quick Actions Layout Preset ClassCastException crash (with automatic SharedPreferences self-heal on boot), consumed solitary Side-Panel button (KEYCODE_GUIDE) while Hackura is visible so Acura's stock 30% OEM sidebar never opens over Hackura (preserving 3-button Diagnostics & Honda Home), fixed instant ~0.65s hold-to-open Quick Switcher with Hybrid default, prevented standalone launcher side-panel minimize, and hardened AA + Wi-Fi OTA against launcher UI faults.",

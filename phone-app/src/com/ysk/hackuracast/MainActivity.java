@@ -1870,7 +1870,12 @@ public final class MainActivity extends Activity {
         String text = "Phone app " + AppUpdater.installed(this) + "  \u00B7  Vehicle " + (car == 0 ? "version not reported yet" : "mirror" + car);
         updateLabel.setText(AppUpdater.status.isEmpty() ? text : text + "\n" + AppUpdater.status);
         updateBtn.setEnabled(!AppUpdater.busy);
-        updateBtn.setText(AppUpdater.available != null ? "Update to " + AppUpdater.available.version : "Check for updates");
+        updateBtn.setAlpha(AppUpdater.busy ? 0.65f : 1.0f);
+        if (AppUpdater.busy) {
+            updateBtn.setText(!AppUpdater.busyLabel.isEmpty() ? AppUpdater.busyLabel : "Working\u2026 please wait");
+        } else {
+            updateBtn.setText(AppUpdater.available != null ? "Update to " + AppUpdater.available.version : "Check for updates");
+        }
         if (githubVehicleOtaBtn != null) {
             AppUpdater.VehicleRelease vRel = AppUpdater.cachedVehicle(this);
             boolean showGh = vRel != null && car > 0 && vRel.mirrorVersion > car;

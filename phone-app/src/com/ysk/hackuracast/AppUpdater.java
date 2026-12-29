@@ -39,7 +39,8 @@ final class AppUpdater {
     private static final Pattern VEHICLE_APK = Pattern.compile("HackuraVehicle-mirror(\\d{1,3})\\.apk");
     /** A release is named after both apps, for example v5.2-mirror22. */
     private static final Pattern VEHICLE = Pattern.compile("mirror(\\d{1,3})");
-    private static final long DAY_MS = 86400000L;
+    private static final long BG_CHECK_MS = 2L * 3600L * 1000L; // 2-hour lightweight background check
+    private static final long ACTIVE_CHECK_COOLDOWN_MS = 15L * 60L * 1000L; // 15-min cooldown on app/car connect
     private static final int MAX_BYTES = 60 * 1024 * 1024;
 
     static final class Release {
@@ -59,11 +60,34 @@ final class AppUpdater {
 
     /** Text for the update row; the activity repaints it when it changes. */
     static volatile String status = "";
+    static volatile String busyLabel = "";
     static volatile Release available;
     static volatile VehicleRelease vehicleAvailable;
     static volatile boolean busy;
     static volatile Runnable listener;
     private static volatile java.lang.ref.WeakReference<Activity> activeInstallActivity;
+    private static final android.os.Handler MAIN_HANDLER = new android.os.Handler(android.os.Looper.getMainLooper());
+    private static Runnable installWatchdog;
+
+    private static synchronized void armInstallWatchdog(final Context c, long delayMs) {
+        cancelInstallWatchdog();
+        installWatchdog = new Runnable() {
+            @Override public void run() {
+                if (!busy) return;
+                busy = false;
+                busyLabel = "";
+                say(c, "Android installer did not appear. Tap Update to try again.");
+            }
+        };
+        MAIN_HANDLER.postDelayed(installWatchdog, delayMs);
+    }
+
+    private static synchronized void cancelInstallWatchdog() {
+        if (installWatchdog != null) {
+            MAIN_HANDLER.removeCallbacks(installWatchdog);
+            installWatchdog = null;
+        }
+    }
 
     static void say(Context c, String text) {
         status = text;
@@ -90,23 +114,27 @@ final class AppUpdater {
     static void checkOncePerDay(Context c) {
         scheduleDailyCheck(c);
         SharedPreferences p = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
-        if (Math.abs(System.currentTimeMillis() - p.getLong("checked", 0L)) > DAY_MS) check(c, false);
+        if (Math.abs(System.currentTimeMillis() - p.getLong("checked", 0L)) > ACTIVE_CHECK_COOLDOWN_MS) check(c, false);
     }
 
-    /** Schedules an idempotent 24-hour JobScheduler check so updates are detected without opening the app. */
+    /** Schedules an idempotent 2-hour JobScheduler check so updates are detected quickly with near-zero battery use. */
     static void scheduleDailyCheck(Context context) {
         try {
             Context c = context.getApplicationContext();
             android.app.job.JobScheduler js = (android.app.job.JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
             if (js == null) return;
-            if (js.getPendingJob(UpdateCheckJobService.JOB_ID) != null) return;
+            SharedPreferences p = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
+            boolean intervalChanged = p.getLong("job_interval_ms", 0L) != BG_CHECK_MS;
+            if (!intervalChanged && js.getPendingJob(UpdateCheckJobService.JOB_ID) != null) return;
             android.content.ComponentName cn = new android.content.ComponentName(c, UpdateCheckJobService.class);
             android.app.job.JobInfo info = new android.app.job.JobInfo.Builder(UpdateCheckJobService.JOB_ID, cn)
-                .setPeriodic(DAY_MS)
+                .setPeriodic(BG_CHECK_MS)
                 .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
                 .setPersisted(true)
                 .build();
-            js.schedule(info);
+            if (js.schedule(info) == android.app.job.JobScheduler.RESULT_SUCCESS) {
+                p.edit().putLong("job_interval_ms", BG_CHECK_MS).apply();
+            }
         } catch (Throwable ignored) { }
     }
 
@@ -163,10 +191,10 @@ final class AppUpdater {
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
             if (nm == null) return;
-            String chId = "hackura_updates";
+            String chId = "hackura_updates_v2";
             if (Build.VERSION.SDK_INT >= 26) {
                 android.app.NotificationChannel ch = new android.app.NotificationChannel(
-                    chId, "Hackura Updates", android.app.NotificationManager.IMPORTANCE_DEFAULT);
+                    chId, "Hackura Updates", android.app.NotificationManager.IMPORTANCE_HIGH);
                 ch.setDescription("Alerts when a new Hackura Launcher or Acura vehicle update is published.");
                 nm.createNotificationChannel(ch);
             }
@@ -302,18 +330,34 @@ final class AppUpdater {
         }
         activeInstallActivity = new java.lang.ref.WeakReference<Activity>(activity);
         busy = true;
+        busyLabel = "Downloading\u2026";
         final Context c = activity.getApplicationContext();
-        say(c, "Downloading " + r.version + "\u2026");
+        say(c, "Downloading v" + r.version + "\u2026 Please wait.");
         new Thread(new Runnable() { @Override public void run() {
             File apk = new File(c.getCacheDir(), "update.apk");
+            boolean committed = false;
             try {
-                read(r.url, MAX_BYTES, apk);
+                readWithProgress(r.url, MAX_BYTES, apk, new ProgressCallback() {
+                    private int lastPct = -1;
+                    @Override public void onProgress(int pct) {
+                        if (pct >= 0 && pct != lastPct && (pct - lastPct >= 5 || pct == 100)) {
+                            lastPct = pct;
+                            busyLabel = "Downloading\u2026 " + pct + "%";
+                            say(c, "Downloading v" + r.version + "\u2026 " + pct + "%");
+                        }
+                    }
+                });
+                busyLabel = "Preparing installer\u2026";
+                say(c, "Verifying v" + r.version + "\u2026 Please wait.");
                 PackageInfo next = c.getPackageManager().getPackageArchiveInfo(apk.getPath(), 0);
                 PackageInfo now = c.getPackageManager().getPackageInfo(c.getPackageName(), 0);
                 if (next == null || !c.getPackageName().equals(next.packageName) || next.getLongVersionCode() <= now.getLongVersionCode())
                     throw new IOException("not a newer Hackura Launcher");
-                say(c, "Installing " + r.version + "\u2026 The app closes when it finishes. Open it again.");
+                busyLabel = "Preparing installer \u2014 wait 3\u20135s\u2026";
+                say(c, "Preparing Android installer for v" + r.version + "\u2026 Please wait 3\u20135 seconds for the update prompt (do not tap again).");
                 commit(c, apk);
+                committed = true;
+                armInstallWatchdog(c, 25000L);
             } catch (SecurityException e) {
                 Log.w(TAG, "INSTALL_SECURITY_ERR " + e);
                 say(c, "Blocked by phone security (on Samsung, turn OFF Settings \u2192 Security & privacy \u2192 Auto Blocker temporarily, allow Install unknown apps, and retry).");
@@ -325,7 +369,10 @@ final class AppUpdater {
                 say(c, "Update failed (" + detail + "). Check internet / Samsung Auto Blocker, or install the APK from GitHub Releases.");
             } finally {
                 apk.delete();
-                busy = false;
+                if (!committed) {
+                    busy = false;
+                    busyLabel = "";
+                }
             }
         } }, "Hackura-update").start();
     }
@@ -362,7 +409,15 @@ final class AppUpdater {
         finally { session.close(); }
     }
 
+    private interface ProgressCallback {
+        void onProgress(int pct);
+    }
+
     private static byte[] read(String address, int limit, File to) throws IOException {
+        return readWithProgress(address, limit, to, null);
+    }
+
+    private static byte[] readWithProgress(String address, int limit, File to, ProgressCallback cb) throws IOException {
         HttpURLConnection http = (HttpURLConnection) new URL(address).openConnection();
         http.setConnectTimeout(15000);
         http.setReadTimeout(45000);
@@ -370,24 +425,32 @@ final class AppUpdater {
         http.setRequestProperty("Accept", to == null ? "application/vnd.github+json" : "application/octet-stream");
         try {
             if (http.getResponseCode() != 200) throw new IOException("HTTP " + http.getResponseCode());
+            long expected = http.getContentLengthLong();
             InputStream in = http.getInputStream();
             if (to == null) {
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
-                copy(in, out, limit);
+                copy(in, out, limit, expected, cb);
                 return out.toByteArray();
             }
             FileOutputStream out = new FileOutputStream(to);
-            try { copy(in, out, limit); } finally { out.close(); }
+            try { copy(in, out, limit, expected, cb); } finally { out.close(); }
             return null;
         } finally { http.disconnect(); }
     }
 
     private static void copy(InputStream in, OutputStream out, int limit) throws IOException {
+        copy(in, out, limit, -1L, null);
+    }
+
+    private static void copy(InputStream in, OutputStream out, int limit, long expected, ProgressCallback cb) throws IOException {
         byte[] b = new byte[65536];
         int n, total = 0;
         while ((n = in.read(b)) > 0) {
             if ((total += n) > limit) throw new IOException("too big");
             out.write(b, 0, n);
+            if (cb != null && expected > 0L) {
+                cb.onProgress((int) Math.min(100L, (total * 100L) / expected));
+            }
         }
     }
 
@@ -396,6 +459,8 @@ final class AppUpdater {
         @Override public void onReceive(Context c, Intent intent) {
             int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
+                busyLabel = "Confirm on Android prompt\u2026";
+                armInstallWatchdog(c, 20000L);
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
                 if (confirm != null) {
                     java.lang.ref.WeakReference<Activity> ref = activeInstallActivity;
@@ -411,11 +476,17 @@ final class AppUpdater {
                         try { c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
                     }
                 }
-                say(c, "Confirm the update on the Android prompt.");
+                say(c, "Confirm the update on the Android prompt. The app will close briefly while updating.");
             } else if (code == PackageInstaller.STATUS_SUCCESS) {
+                cancelInstallWatchdog();
+                busy = false;
+                busyLabel = "";
                 available = null;
                 say(c, "Updated.");
             } else {
+                cancelInstallWatchdog();
+                busy = false;
+                busyLabel = "";
                 String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
                 Log.w(TAG, "INSTALL_STATUS " + code + " " + msg);
                 if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {

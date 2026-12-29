@@ -185,10 +185,10 @@ assert 'MID_NOW_PLAYING' in bridge_txt and 'notifyMediaChanged()' in bridge_txt
 assert 'wantedGaugeMode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR' in bridge_txt, 'Now Playing must not run at 7.9 FPS Sport rate'
 assert prov_txt.index('if (navActive)') < prov_txt.index('MID_NOW_PLAYING'), 'Active navigation must take priority in 0x0c provider'
 assert 'NOW PLAYING MID' in clv_txt and 'Media Only' in clv_txt and 'Media + Speed' in clv_txt and 'Media + Road Info' in clv_txt
-assert 'Suggested by Jono' in clv_txt, 'Jono credit missing in Cockpit Menu'
+assert 'Jono' not in clv_txt, 'Cockpit Menu UI should stay clean without personal credits'
 assert 'NowPlayingMidRenderer.updateAaState' in aa_txt and 'NowPlayingMidRenderer.updateAaMetadata' in aa_txt
 assert 'NowPlayingMidRenderer.updateCarMedia' in ov_txt and 'NowPlayingMidRenderer.clearCarMedia' in ov_txt
 assert 'ms.artwork' in cb_txt and 'fetchArtworkAsync' in cb_txt, 'Car Browser artwork extraction missing'
-assert 'veh_now_playing_mid' in tour_txt and 'Jono' in tour_txt, 'Interactive Feature Tour Now Playing tip missing'
+assert 'veh_now_playing_mid' in tour_txt and 'Jono' not in tour_txt, 'Interactive Feature Tour Now Playing tip missing or noisy'
 
-print('PASS: Now Playing MID (3 display styles, AA + Car Browser Spotify/YouTube/Plex, progress, OEM speed limit safety, nav priority, anti-flicker, multi-driver & Jono credit)')
+print('PASS: Now Playing MID (3 display styles, AA + Car Browser Spotify/YouTube/Plex, progress, OEM speed limit safety, nav priority, anti-flicker & multi-driver)')

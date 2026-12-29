@@ -2603,7 +2603,7 @@ public final class CarLauncherView extends FrameLayout {
             choice(npRow, "Media + Speed", "cluster_np_pick:1", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_SPEED);
             choice(npRow, "Media + Road Info", "cluster_np_pick:2", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_ROAD);
             TextView npHint = new TextView(getContext());
-            npHint.setText("Artwork, song, artist & progress on the Acura 120\u00D7120 MID (AA, Spotify, YouTube, Plex). Active navigation always takes priority \u00B7 Suggested by Jono.");
+            npHint.setText("Artwork, song, artist & progress on the Acura 120\u00D7120 MID (AA, Spotify, YouTube, Plex). Active navigation always takes priority.");
             npHint.setTextColor(0xFF94A3B8);
             npHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * CockpitLogic.menuTextScale(textSizeMode()));
             LinearLayout.LayoutParams npHintLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

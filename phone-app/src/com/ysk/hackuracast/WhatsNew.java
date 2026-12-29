@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 44;
+    static final int LATEST_VEHICLE = 45;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -57,7 +57,7 @@ final class WhatsNew {
     static final Highlight[] HIGHLIGHTS = {
         new Highlight(
             "now_playing_mid",
-            "Now Playing MID (Suggested by Jono)",
+            "Now Playing MID",
             "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
             "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
             "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
@@ -172,12 +172,15 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.19", "45",
+            "|Phone Self-Update UX & Faster Update Alerts: live download percentage progress, clear \"Preparing Android installer \u2014 please wait 3\u20135 seconds (do not tap again)\" status with locked button state to prevent duplicate taps, plus high-priority update notifications checked every 2 hours in the background and automatically when connecting to the car.",
+            "45|Cleaned up in-app Now Playing MID labels across Cockpit Menu, What's New, and guided tips."},
         {"5.6.18", "44",
             "44|Now Playing MID Clean Song/Artist Alternation: replaces choppy character-stepping on Honda's static top MID line with crisp OEM-style 3.5-second Song Title \u2194 Artist alternation (clean word-boundary trimming, zero jitter)."},
         {"5.6.17", "43",
             "43|Now Playing MID v2 Layout & Scrolling Top Marquee: scrolls long Song - Artist names smoothly across Honda's native top MID line (never cut off), removes duplicate track text inside the 120x120 canvas, expands Media Only artwork to 98x98, and upgrades Media + Speed to large 72x72 artwork above a giant full-width Digital Speed readout."},
         {"5.6.16", "42",
-            "42|Now Playing MID (Suggested by Jono): selectable 120x120 Acura speedometer MID mode under Cockpit Menu \u2192 Cluster & Sport with Media Only, Media + Speed, and Media + Road Info (verified OEM speed limit) layouts, album artwork, song title, artist, playback progress, theme & IDS Drive Mode sync, automatic navigation priority, clean fallbacks, and per-driver persistence.",
+            "42|Now Playing MID: selectable 120x120 Acura speedometer MID mode under Cockpit Menu \u2192 Cluster & Sport with Media Only, Media + Speed, and Media + Road Info (verified OEM speed limit) layouts, album artwork, song title, artist, playback progress, theme & IDS Drive Mode sync, automatic navigation priority, clean fallbacks, and per-driver persistence.",
             "42|Car Browser Artwork Sync: extracts live artwork thumbnails from Spotify, YouTube, YT Music, and Plex web sessions for both Precision Launcher and the Acura 120x120 Now Playing MID."},
         {"5.6.15", "41",
             "41|Theme-Synced Precision Volume HUD & Unified Cockpit Flow: redesigned the Volume HUD into a sharper obsidian dark-glass pill with vector speaker waves, precision bar ticks, and live theme-synced gradient fill & border that automatically match your active theme and IDS Drive Mode; unified theme accents across toasts, Day/Night popup, AA cursor dot, floating AA pill, and Split Screen seam; plus emulator-verified fixes for cold-tap YouTube touches, Android 5.1.1 What's New card heights, 1-card Quick Switcher header, and crisp monochrome icons.",

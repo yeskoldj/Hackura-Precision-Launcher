@@ -83,7 +83,7 @@ final class CoachTourLogic {
             "Cockpit Menu -> Home & Layout -> Driver", 36),
         new Tip(
             "veh_now_playing_mid", CAT_UPDATES, "Updates & Cockpit", ANCHOR_MENU,
-            "Now Playing MID (by Jono)",
+            "Now Playing MID",
             "Show album art, song title, artist & progress on the Acura speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
             "Cockpit Menu -> Cluster & Sport -> Now Playing MID", 42),
         new Tip(

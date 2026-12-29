@@ -1,10 +1,10 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 44,
+  "latestVehiclePublished": 45,
   "highlights": [
     {
       "id": "now_playing_mid",
-      "title": "Now Playing MID (Suggested by Jono)",
+      "title": "Now Playing MID",
       "summary": "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
       "howTo": "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
       "settingsPath": "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
