@@ -1,0 +1,160 @@
+name: Notify Release Push (FCM OIDC)
+
+on:
+  release:
+    types: [published]
+  workflow_call:
+    inputs:
+      tag:
+        description: "Published release tag (e.g. v5.6.23-mirror49)"
+        required: true
+        type: string
+      title:
+        description: "Release title"
+        required: false
+        type: string
+      url:
+        description: "Release HTML URL"
+        required: false
+        type: string
+      dry_run:
+        description: "Validate FCM payload without delivering (FCM validate_only)"
+        required: false
+        type: boolean
+        default: false
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to announce (e.g. v5.6.22-mirror48)"
+        required: true
+        type: string
+      title:
+        description: "Notification title (optional)"
+        required: false
+        type: string
+      dry_run:
+        description: "Validate only without sending to devices"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  send-fcm-release-push:
+    name: Send FCM HTTP v1 release notification via OIDC
+    runs-on: ubuntu-latest
+    # Skip drafts/prereleases on automatic release events so only official releases notify users
+    if: >-
+      github.event_name != 'release' ||
+      (github.event.release.draft == false && github.event.release.prerelease == false)
+    steps:
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_TAG: ${{ github.event.release.tag_name }}
+          EVENT_TITLE: ${{ github.event.release.name }}
+          EVENT_URL: ${{ github.event.release.html_url }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_TITLE: ${{ inputs.title }}
+          INPUT_URL: ${{ inputs.url }}
+          INPUT_DRY: ${{ inputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          tag = (os.environ.get("EVENT_TAG") or os.environ.get("INPUT_TAG") or "").strip()
+          if not tag:
+              raise SystemExit("Missing release tag")
+          repo = os.environ["GITHUB_REPOSITORY"]
+          title = (os.environ.get("EVENT_TITLE") or os.environ.get("INPUT_TITLE") or f"Hackura Precision Launcher {tag}").strip()
+          url = (os.environ.get("EVENT_URL") or os.environ.get("INPUT_URL") or f"https://github.com/{repo}/releases/tag/{tag}").strip()
+          dry = "true" if str(os.environ.get("INPUT_DRY", "")).lower() == "true" else "false"
+          pm = re.search(r"v(\d+(?:\.\d+)+)", tag)
+          vm = re.search(r"mirror(\d+)", tag)
+          phone_ver = pm.group(1) if pm else ""
+          veh_ver = vm.group(1) if vm else ""
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"tag={tag}\n")
+              out.write(f"title={title}\n")
+              out.write(f"url={url}\n")
+              out.write(f"phone_ver={phone_ver}\n")
+              out.write(f"veh_ver={veh_ver}\n")
+              out.write(f"dry_run={dry}\n")
+          print(f"Resolved tag={tag} phone_ver={phone_ver} veh_ver={veh_ver} dry_run={dry}")
+          PY
+
+      - name: Authenticate to Google Cloud via Workload Identity Federation (OIDC, zero keys)
+        id: gcp_auth
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+          token_format: access_token
+          access_token_scopes: https://www.googleapis.com/auth/firebase.messaging
+
+      - name: Send FCM HTTP v1 topic message (hackura_releases)
+        env:
+          FCM_PROJECT_ID: ${{ vars.FCM_PROJECT_ID }}
+          ACCESS_TOKEN: ${{ steps.gcp_auth.outputs.access_token }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
+          REL_TITLE: ${{ steps.meta.outputs.title }}
+          REL_URL: ${{ steps.meta.outputs.url }}
+          PHONE_VER: ${{ steps.meta.outputs.phone_ver }}
+          VEH_VER: ${{ steps.meta.outputs.veh_ver }}
+          DRY_RUN: ${{ steps.meta.outputs.dry_run }}
+        run: |
+          python3 - <<'PY'
+          import json, os, urllib.error, urllib.request
+
+          project_id = os.environ["FCM_PROJECT_ID"]
+          token = os.environ["ACCESS_TOKEN"]
+          tag = os.environ["REL_TAG"]
+          title = os.environ["REL_TITLE"]
+          url = os.environ["REL_URL"]
+          phone_ver = os.environ["PHONE_VER"]
+          veh_ver = os.environ["VEH_VER"]
+          validate_only = os.environ["DRY_RUN"] == "true"
+
+          # Data-only high-priority payload so the Android phone app handles dedup against
+          # already-installed versions & OTA polling, and respects user notification preferences.
+          payload = {
+              "validate_only": validate_only,
+              "message": {
+                  "topic": "hackura_releases",
+                  "data": {
+                      "type": "hackura_release",
+                      "tag": tag,
+                      "title": title,
+                      "url": url,
+                      "phone_version": phone_ver,
+                      "vehicle_version": veh_ver,
+                  },
+                  "android": {
+                      "priority": "high",
+                      "ttl": "86400s",
+                  },
+              },
+          }
+
+          endpoint = f"https://fcm.googleapis.com/v1/projects/{project_id}/messages:send"
+          req = urllib.request.Request(
+              endpoint,
+              data=json.dumps(payload).encode("utf-8"),
+              headers={
+                  "Authorization": f"Bearer {token}",
+                  "Content-Type": "application/json; charset=UTF-8",
+              },
+              method="POST",
+          )
+          try:
+              with urllib.request.urlopen(req, timeout=25) as resp:
+                  body = resp.read().decode("utf-8")
+                  print(f"FCM HTTP {resp.status} (validate_only={validate_only}): {body}")
+          except urllib.error.HTTPError as e:
+              err = e.read().decode("utf-8", errors="replace")
+              print(f"FCM HTTP ERROR {e.code}: {err}")
+              raise SystemExit(1)
+          PY
