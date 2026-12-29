@@ -73,6 +73,7 @@ public final class CarLauncherView extends FrameLayout {
         void onCastGain(float gain);
         void onSplitChanged();
         void onMediaKey(int keyCode);
+        void onOpenQuickSwitcher();
         boolean isVehicleMoving();
     }
 
@@ -198,6 +199,7 @@ public final class CarLauncherView extends FrameLayout {
     private float speedBearing = Float.NaN;
     private TextView menuBtn;
     private TextView quickThemeBtn;
+    private TextView quickActionsBtn;
     private TextView sportShortcutBtn;
     private TextView updateReadyPill;
 
@@ -280,7 +282,7 @@ public final class CarLauncherView extends FrameLayout {
         return (sportOverlay != null && sportOverlay.getVisibility() == View.VISIBLE)
             || (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE)
             || (menuOverlay != null && menuOverlay.getVisibility() == View.VISIBLE && !menuClosing)
-            || newsOverlay != null || coachOverlay != null
+            || newsOverlay != null || coachOverlay != null || quickActionsOverlay != null
             || (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE);
     }
 
@@ -345,6 +347,47 @@ public final class CarLauncherView extends FrameLayout {
     /** 0 = Fixed (classic 4x2), 1 = Adaptive (dynamic 1..6 per page). */
     int layoutMode() {
         return CockpitLogic.normalizeLayoutMode(setting("layout_mode", CockpitLogic.LAYOUT_FIXED));
+    }
+
+    public boolean smartResumeEnabled() {
+        return setting("smart_resume", 1) == 1;
+    }
+
+    public void saveSmartResumeSnapshot(String json) {
+        prefs.edit().putString(key("smart_resume_snap"), json == null ? "" : json).apply();
+    }
+
+    public String loadSmartResumeSnapshot() {
+        return prefs.getString(key("smart_resume_snap"), "");
+    }
+
+    private List<String> orderedAppIds() {
+        List<AppItem> all = arranged(true);
+        List<String> out = new ArrayList<String>(all.size());
+        for (int i = 0; i < all.size(); i++) out.add(all.get(i).id);
+        return out;
+    }
+
+    int activeLayoutPreset() {
+        return CockpitLogic.detectPreset(layoutMode(), widgetMode(), ids("hidden"), orderedAppIds());
+    }
+
+    private void applyLayoutPreset(int preset) {
+        CockpitLogic.PresetSpec spec = CockpitLogic.presetSpec(preset);
+        java.util.Set<String> hidden = CockpitLogic.hiddenForPreset(spec.id, orderedAppIds());
+        StringBuilder sb = new StringBuilder();
+        for (String id : hidden) {
+            if (sb.length() > 0) sb.append(',');
+            sb.append(id);
+        }
+        prefs.edit()
+            .putInt(key("layout_mode"), spec.layoutMode)
+            .putInt(key("widget"), spec.widgetMode)
+            .putString(key("hidden"), sb.toString())
+            .putInt(key("layout_preset"), spec.id)
+            .apply();
+        currentStagePage = 0;
+        applyThemeAndApps();
     }
 
     int sidePanelButtonMode() {
@@ -530,6 +573,7 @@ public final class CarLauncherView extends FrameLayout {
             settingsOverlay.setVisibility(View.GONE);
             return;
         }
+        if (quickActionsOverlay != null) { closeQuickActions(); return; }
         if (coachOverlay != null) { coachOverlay.skipAllAndClose(); return; }
         if (newsOverlay != null) { closeWhatsNew(); return; }
         if (safetyOverlay != null && safetyOverlay.getVisibility() == View.VISIBLE) {
@@ -1503,6 +1547,24 @@ public final class CarLauncherView extends FrameLayout {
         stageHeaderLabel.setLetterSpacing(0.22f);
         stageHdr.addView(stageHeaderLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        quickActionsBtn = new TextView(getContext());
+        quickActionsBtn.setText("\u26A1 Quick Actions");
+        quickActionsBtn.setTextColor(Color.WHITE);
+        quickActionsBtn.setTypeface(null, Typeface.BOLD);
+        quickActionsBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
+        quickActionsBtn.setSingleLine(true);
+        quickActionsBtn.setEllipsize(TextUtils.TruncateAt.END);
+        quickActionsBtn.setGravity(Gravity.CENTER);
+        quickActionsBtn.setPadding(16, 8, 16, 8);
+        quickActionsBtn.setFocusable(true);
+        quickActionsBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { openQuickActions(); }
+        });
+        LinearLayout.LayoutParams qaBtnLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        qaBtnLp.setMargins(0, 0, 12, 0);
+        stageHdr.addView(quickActionsBtn, qaBtnLp);
+
         sportShortcutBtn = new TextView(getContext());
         sportShortcutBtn.setText(MenuCatIcon.label(2, "Sport View", Color.WHITE));
         sportShortcutBtn.setTextColor(Color.WHITE);
@@ -1608,6 +1670,7 @@ public final class CarLauncherView extends FrameLayout {
     private FrameLayout newsOverlay;
     private android.widget.ScrollView newsPanelScroll;
     private CoachTourOverlayView coachOverlay;
+    private QuickActionsOverlayView quickActionsOverlay;
 
     private int installedVersion() {
         try {
@@ -1828,6 +1891,93 @@ public final class CarLauncherView extends FrameLayout {
             });
         addView(coachOverlay, new FrameLayout.LayoutParams(-1, -1));
         coachOverlay.bringToFront();
+    }
+
+    private void closeQuickActions() {
+        if (quickActionsOverlay == null) return;
+        removeView(quickActionsOverlay);
+        quickActionsOverlay = null;
+    }
+
+    private void openQuickActions() {
+        if (quickActionsOverlay != null) { closeQuickActions(); return; }
+        final String hiddenCsv = prefs.getString(key("qa_hidden"), "");
+        quickActionsOverlay = new QuickActionsOverlayView(
+            getContext(), theme.accent, menuTextScale(), hiddenCsv,
+            new QuickActionsOverlayView.Host() {
+                @Override public String subtitleFor(String id) {
+                    if (QuickActionsLogic.ACT_CONNECT.equals(id)) {
+                        return phoneConnected ? "Connected \u00B7 Tap to refresh" : "Standby \u00B7 Tap to reconnect";
+                    }
+                    if (QuickActionsLogic.ACT_PRESET.equals(id)) {
+                        return CockpitLogic.presetSpec(activeLayoutPreset()).label + " \u00B7 Tap to cycle";
+                    }
+                    if (QuickActionsLogic.ACT_SWITCHER.equals(id)) {
+                        return "Alt+Tab active screens";
+                    }
+                    if (QuickActionsLogic.ACT_BRIGHTNESS.equals(id)) {
+                        return QuickActionsLogic.dimLabel(setting("dim", 2));
+                    }
+                    if (QuickActionsLogic.ACT_SMART_RESUME.equals(id)) {
+                        return smartResumeEnabled() ? "ON \u00B7 Auto-restore session" : "OFF \u00B7 Manual start";
+                    }
+                    if (QuickActionsLogic.ACT_DRIVER.equals(id)) {
+                        return driverSlotLabel(driver) + " \u00B7 Tap to switch";
+                    }
+                    if (QuickActionsLogic.ACT_UPDATES.equals(id)) {
+                        int latest = prefs.getInt("vehicle_latest", 0);
+                        int cur = installedVersion();
+                        return (latest > cur && cur > 0) ? ("Update mirror" + latest + " ready") : ("mirror" + cur + " \u00B7 Up to date");
+                    }
+                    return "";
+                }
+                @Override public boolean isHighlighted(String id) {
+                    if (QuickActionsLogic.ACT_CONNECT.equals(id)) return phoneConnected;
+                    if (QuickActionsLogic.ACT_SMART_RESUME.equals(id)) return smartResumeEnabled();
+                    if (QuickActionsLogic.ACT_UPDATES.equals(id)) {
+                        int latest = prefs.getInt("vehicle_latest", 0);
+                        return latest > installedVersion() && installedVersion() > 0;
+                    }
+                    return false;
+                }
+                @Override public void onExecute(String id) {
+                    if (QuickActionsLogic.ACT_CONNECT.equals(id)) {
+                        if (listener != null) connectionNote = listener.onRetryCast();
+                    } else if (QuickActionsLogic.ACT_PRESET.equals(id)) {
+                        applyLayoutPreset(CockpitLogic.nextBuiltInPreset(activeLayoutPreset()));
+                    } else if (QuickActionsLogic.ACT_SWITCHER.equals(id)) {
+                        closeQuickActions();
+                        if (listener != null) listener.onOpenQuickSwitcher();
+                        return;
+                    } else if (QuickActionsLogic.ACT_BRIGHTNESS.equals(id)) {
+                        int next = QuickActionsLogic.nextDimLevel(setting("dim", 2));
+                        prefs.edit().putInt(key("dim"), next).apply();
+                        applyThemeAndApps();
+                    } else if (QuickActionsLogic.ACT_SMART_RESUME.equals(id)) {
+                        prefs.edit().putInt(key("smart_resume"), smartResumeEnabled() ? 0 : 1).apply();
+                    } else if (QuickActionsLogic.ACT_DRIVER.equals(id)) {
+                        switchDriverProfile((driver + 1) % 3);
+                    } else if (QuickActionsLogic.ACT_UPDATES.equals(id)) {
+                        closeQuickActions();
+                        section = 5;
+                        openMenu();
+                        return;
+                    }
+                    if (quickActionsOverlay != null) {
+                        quickActionsOverlay.rebuildTiles(prefs.getString(key("qa_hidden"), ""));
+                    }
+                }
+                @Override public void onCustomize() {
+                    closeQuickActions();
+                    section = 4;
+                    openMenu();
+                }
+                @Override public void onClose() {
+                    closeQuickActions();
+                }
+            });
+        addView(quickActionsOverlay, new FrameLayout.LayoutParams(-1, -1));
+        quickActionsOverlay.bringToFront();
     }
 
     private RectF resolveTourAnchorRect(String anchorId, int pw, int ph) {
@@ -2341,6 +2491,16 @@ public final class CarLauncherView extends FrameLayout {
             choice(layRow, "Launcher", "boot:1", startInLauncher);
             choice(layRow, "Android Auto", "boot:0", !startInLauncher);
 
+            subHeader(panel, "LAYOUT PRESET");
+            int curPreset = activeLayoutPreset();
+            LinearLayout preRow = row(panel, 62);
+            cell(preRow, "Preset", 21, Color.WHITE, 1.0f, null, false);
+            choice(preRow, "Minimal", "preset:0", curPreset == CockpitLogic.PRESET_MINIMAL);
+            choice(preRow, "Standard", "preset:1", curPreset == CockpitLogic.PRESET_STANDARD);
+            choice(preRow, "Full", "preset:2", curPreset == CockpitLogic.PRESET_FULL);
+            cell(preRow, curPreset == CockpitLogic.PRESET_CUSTOM ? "\u25CF Custom" : "Custom",
+                19, curPreset == CockpitLogic.PRESET_CUSTOM ? 0xFFFDE68A : 0xFF64748B, 0.9f, null, false);
+
             subHeader(panel, "APP PANELS");
             appPanelsAnchor[0] = panel.getChildAt(panel.getChildCount() - 1);
             int curLayoutMode = layoutMode();
@@ -2492,6 +2652,30 @@ public final class CarLauncherView extends FrameLayout {
                     ? "Quick Switcher: short press opens the switcher; press again to advance; Back closes."
                     : "Hybrid: short press cycles screens; hold (~0.7s) opens Quick Switcher. Previews are parked-only."));
 
+            subHeader(panel, "SMART RESUME & QUICK ACTIONS");
+            LinearLayout srRow = row(panel, 60);
+            cell(srRow, "Smart Resume", 21, Color.WHITE, 1.35f, null, false);
+            choice(srRow, "Off", "smart_resume:0", !smartResumeEnabled());
+            choice(srRow, "On", "smart_resume:1", smartResumeEnabled());
+            cell(srRow, "Restore Defaults", 19, 0xFFCBD5E1, 1.2f, "qa_reset", false);
+            note(panel, "Smart Resume restores your last compatible app or Split Screen session after Standby reconnects.");
+            java.util.Set<String> qaHidden = QuickActionsLogic.decodeHidden(prefs.getString(key("qa_hidden"), ""));
+            for (int qi = 0; qi < QuickActionsLogic.ALL_ACTIONS.length; qi += 2) {
+                LinearLayout qaRow = row(panel, 56);
+                QuickActionsLogic.ActionSpec a1 = QuickActionsLogic.ALL_ACTIONS[qi];
+                boolean on1 = !qaHidden.contains(a1.id);
+                cell(qaRow, a1.title, 19, on1 ? Color.WHITE : 0xFF64748B, 1.55f, null, false);
+                choice(qaRow, on1 ? "ON" : "OFF", "qa_toggle:" + a1.id, on1);
+                if (qi + 1 < QuickActionsLogic.ALL_ACTIONS.length) {
+                    QuickActionsLogic.ActionSpec a2 = QuickActionsLogic.ALL_ACTIONS[qi + 1];
+                    boolean on2 = !qaHidden.contains(a2.id);
+                    cell(qaRow, a2.title, 19, on2 ? Color.WHITE : 0xFF64748B, 1.55f, null, false);
+                    choice(qaRow, on2 ? "ON" : "OFF", "qa_toggle:" + a2.id, on2);
+                } else {
+                    cell(qaRow, "", 19, Color.WHITE, 2.55f, null, false);
+                }
+            }
+
             subHeader(panel, "TOUCHPAD");
             optionsH(panel, 64, "Pointer Mode", "pointer_mode", setting("pointer_mode", 0), "Direct", "Trackpad");
             optionsH(panel, 64, "Pad Response", "response", setting("response", 1), "Precise", "Normal", "Fast");
@@ -2606,6 +2790,22 @@ public final class CarLauncherView extends FrameLayout {
         }
         if ("settings".equals(action)) { confirmResetSection = -1; openFullscreenHackuraSettings(); return; }
         if ("news".equals(action)) { confirmResetSection = -1; closeMenuImmediate(); openWhatsNew(); return; }
+        if ("preset".equals(action)) {
+            applyLayoutPreset(value);
+            refreshMenuContent();
+            return;
+        }
+        if ("qa_toggle".equals(action) && fields.length == 2) {
+            String nextCsv = QuickActionsLogic.toggleHidden(prefs.getString(key("qa_hidden"), ""), fields[1]);
+            prefs.edit().putString(key("qa_hidden"), nextCsv).apply();
+            refreshMenuContent();
+            return;
+        }
+        if ("qa_reset".equals(action)) {
+            prefs.edit().remove(key("qa_hidden")).putInt(key("smart_resume"), 1).apply();
+            refreshMenuContent();
+            return;
+        }
         if ("tour".equals(action)) {
             confirmResetSection = -1;
             closeMenuImmediate();
@@ -3154,6 +3354,7 @@ public final class CarLauncherView extends FrameLayout {
         if (speedMetaView != null) speedMetaView.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
         if (menuBtn != null) menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
         if (quickThemeBtn != null) quickThemeBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * ms);
+        if (quickActionsBtn != null) quickActionsBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(20f, 15f * ms));
         if (sportShortcutBtn != null) sportShortcutBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, Math.min(20f, 15f * ms));
         if (stageHeaderLabel != null) stageHeaderLabel.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f * s);
         if (pagePrevBtn != null) pagePrevBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ms);
@@ -3261,6 +3462,9 @@ public final class CarLauncherView extends FrameLayout {
 
         menuBtn.setBackground(makeRounded(0x1CFFFFFF, 16f, 0x24FFFFFF, 1));
         quickThemeBtn.setBackground(makeRounded(0x0EFFFFFF, 16f, 0x1CFFFFFF, 1));
+        if (quickActionsBtn != null) {
+            quickActionsBtn.setBackground(makeRounded(0x16FFFFFF, 14f, withAlpha(theme.accent, 0x88), 1));
+        }
         if (sportShortcutBtn != null) {
             sportShortcutBtn.setBackground(makeRounded(withAlpha(theme.accent, 0x28), 14f, withAlpha(theme.accent, 0x99), 1));
         }

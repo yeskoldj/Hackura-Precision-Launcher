@@ -565,6 +565,77 @@ final class CockpitLogic {
         return out;
     }
 
+    static final int PRESET_MINIMAL = 0;
+    static final int PRESET_STANDARD = 1;
+    static final int PRESET_FULL = 2;
+    static final int PRESET_CUSTOM = 3;
+
+    static final class PresetSpec {
+        final int id;
+        final String label;
+        final int layoutMode;
+        final int widgetMode;
+        final int maxVisibleApps; // -1 = all apps visible
+
+        PresetSpec(int id, String label, int layoutMode, int widgetMode, int maxVisibleApps) {
+            this.id = id;
+            this.label = label;
+            this.layoutMode = layoutMode;
+            this.widgetMode = widgetMode;
+            this.maxVisibleApps = maxVisibleApps;
+        }
+    }
+
+    static int normalizePreset(int preset) {
+        return (preset >= PRESET_MINIMAL && preset <= PRESET_CUSTOM) ? preset : PRESET_FULL;
+    }
+
+    static PresetSpec presetSpec(int preset) {
+        switch (normalizePreset(preset)) {
+            case PRESET_MINIMAL:
+                return new PresetSpec(PRESET_MINIMAL, "Minimal", LAYOUT_ADAPTIVE, 3, 4);
+            case PRESET_STANDARD:
+                return new PresetSpec(PRESET_STANDARD, "Standard", LAYOUT_ADAPTIVE, 0, 6);
+            case PRESET_FULL:
+                return new PresetSpec(PRESET_FULL, "Full", LAYOUT_FIXED, 0, -1);
+            default:
+                return new PresetSpec(PRESET_CUSTOM, "Custom", LAYOUT_ADAPTIVE, 0, -1);
+        }
+    }
+
+    static int nextBuiltInPreset(int currentPreset) {
+        int cur = normalizePreset(currentPreset);
+        if (cur == PRESET_MINIMAL) return PRESET_STANDARD;
+        if (cur == PRESET_STANDARD) return PRESET_FULL;
+        return PRESET_MINIMAL;
+    }
+
+    /** Returns the ordered set of app IDs to hide when applying a built-in preset (Minimal=top 4, Standard=top 6, Full=all). */
+    static java.util.Set<String> hiddenForPreset(int preset, java.util.List<String> orderedAppIds) {
+        java.util.Set<String> out = new java.util.LinkedHashSet<String>();
+        PresetSpec spec = presetSpec(preset);
+        if (spec.maxVisibleApps < 0 || orderedAppIds == null) return out;
+        for (int i = spec.maxVisibleApps; i < orderedAppIds.size(); i++) {
+            String id = orderedAppIds.get(i);
+            if (id != null && !id.isEmpty()) out.add(id);
+        }
+        return out;
+    }
+
+    /** Detects whether the current (layoutMode, widgetMode, hiddenIds) matches Minimal, Standard, Full, or Custom. */
+    static int detectPreset(int layoutMode, int widgetMode, java.util.Set<String> hiddenIds, java.util.List<String> orderedAppIds) {
+        int lm = normalizeLayoutMode(layoutMode);
+        java.util.Set<String> h = hiddenIds != null ? hiddenIds : new java.util.LinkedHashSet<String>();
+        for (int p = PRESET_MINIMAL; p <= PRESET_FULL; p++) {
+            PresetSpec spec = presetSpec(p);
+            if (spec.layoutMode == lm && spec.widgetMode == widgetMode
+                && hiddenForPreset(p, orderedAppIds).equals(h)) {
+                return p;
+            }
+        }
+        return PRESET_CUSTOM;
+    }
+
     static int clampPage(int page, int totalPages) {
         return Math.max(0, Math.min(Math.max(1, totalPages) - 1, page));
     }
@@ -577,10 +648,10 @@ final class CockpitLogic {
     static String[] categoryResetKeys(int category) {
         switch (category) {
             case 0: return new String[] { "local_theme_override", "ids_theme_sync", "auto_day_night", "dim", "text_size", "wall", "entrance" };
-            case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "layout_mode", "local_boot_launcher" };
+            case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "layout_mode", "layout_preset", "local_boot_launcher" };
             case 2: return new String[] { "cluster_mid", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed" };
             case 3: return new String[] { "order", "favorites", "hidden", "icons", "split_small", "gain" };
-            case 4: return new String[] { "pointer_mode", "response", "cursor", "side_btn_mode", "switcher_timeout", "switcher_thumbs", "switcher_order" };
+            case 4: return new String[] { "pointer_mode", "response", "cursor", "side_btn_mode", "switcher_timeout", "switcher_thumbs", "switcher_order", "smart_resume", "qa_hidden" };
             default: return new String[0];
         }
     }

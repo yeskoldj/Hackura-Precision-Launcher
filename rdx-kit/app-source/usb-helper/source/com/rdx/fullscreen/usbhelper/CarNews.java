@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 37;
+    static final int LATEST_VEHICLE_PUBLISHED = 38;
 
     static final class Highlight {
         final String id;
@@ -57,6 +57,20 @@ final class CarNews {
 
     /** Synchronized with shared/release-notes.json (verified by tests/test-whats-new.py). */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "quick_actions",
+            "Quick Actions & Layout Presets",
+            "1-tap drawer for Connectivity, Layout Presets (Minimal / Standard / Full / Custom), Quick Switcher, Brightness, Smart Resume, Driver, and Updates.",
+            "Tap Quick Actions in the cockpit header, or pick Minimal, Standard, or Full presets under Home & Layout.",
+            "Cockpit Header -> Quick Actions  |  Cockpit Menu -> Home & Layout",
+            "grid", "vehicle", 38, "5.6.10", false),
+        new Highlight(
+            "smart_resume",
+            "Smart Resume",
+            "Automatically restores your last compatible Car App, Split Screen, or Android Auto session after Standby reconnects without reloading active apps.",
+            "Enabled by default; toggle ON/OFF anytime in Controls or directly inside Quick Actions.",
+            "Cockpit Menu -> Controls -> Smart Resume",
+            "switcher", "vehicle", 38, "5.6.10", false),
         new Highlight(
             "feature_tour",
             "Interactive Feature Tour",
@@ -125,6 +139,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror38: Smart Resume (auto-restores last compatible App / Split Screen / AA session on Standby reconnect with 12h staleness guard), customizable Quick Actions drawer (Connectivity, Layout Presets, Switcher, Brightness 100/80/60%, Smart Resume, Driver, Updates), and per-driver Cockpit Layout Presets (Minimal / Standard / Full / Custom).",
             "mirror37: Interactive Feature Tour (category-aware spotlight coach marks with Skip Category & Skip All, replay by category in Cockpit Menu -> System, parked-only auto-show), plus upgraded built-in True-3D Cinematic RDX welcome clips.",
             "mirror36: Adaptive App Panel Layout (0-6+ apps + live preview), Quick Switcher Alt+Tab overlay (Direct / Quick Switcher / Hybrid ~0.7s hold), Multi-Driver 3-profile auto-switching, vehicle update pill, and redesigned What's New.",
             "mirror35: Universal Zero-OEM vehicle APK (runtime OemAssetLoader, zero bundled OEM binaries), 1-tap GitHub Wi-Fi OTA, auto-release PackageInstaller overlay, and verified Canadian RDX inc168 profile.",

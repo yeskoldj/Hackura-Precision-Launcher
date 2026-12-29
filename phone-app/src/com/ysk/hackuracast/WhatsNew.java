@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 37;
+    static final int LATEST_VEHICLE = 38;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -55,6 +55,20 @@ final class WhatsNew {
 
     /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "quick_actions",
+            "Quick Actions & Layout Presets",
+            "1-tap drawer for Connectivity, Layout Presets (Minimal / Standard / Full / Custom), Quick Switcher, Brightness, Smart Resume, Driver, and Updates.",
+            "Tap Quick Actions in the cockpit header, or pick Minimal, Standard, or Full presets under Home & Layout.",
+            "Cockpit Header -> Quick Actions  |  Cockpit Menu -> Home & Layout",
+            "grid", "vehicle", 38, "5.6.10", false),
+        new Highlight(
+            "smart_resume",
+            "Smart Resume",
+            "Automatically restores your last compatible Car App, Split Screen, or Android Auto session after Standby reconnects without reloading active apps.",
+            "Enabled by default; toggle ON/OFF anytime in Controls or directly inside Quick Actions.",
+            "Cockpit Menu -> Controls -> Smart Resume",
+            "switcher", "vehicle", 38, "5.6.10", false),
         new Highlight(
             "feature_tour",
             "Interactive Feature Tour",
@@ -139,6 +153,10 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.10", "38",
+            "38|Quick Actions Drawer: customizable 1-tap shortcuts in the cockpit header for Connectivity/Reconnect, Layout Presets, Quick Switcher, Brightness (100/80/60%), Smart Resume, Driver Profile, and Vehicle Updates.",
+            "38|Cockpit Layout Presets: 1-tap Minimal (4 large panels), Standard (6 adaptive panels), Full (4x2 all apps), and automatic Custom detection integrated with per-driver profiles.",
+            "38|Smart Resume: safely restores your last compatible Car App, Split Screen, or Android Auto session when Standby reconnects without reloading already-active apps."},
         {"5.6.9", "37",
             "37|Interactive Feature Tour (Coach Marks): guided spotlight tips for recent cockpit and phone features with both Skip Category and Skip All controls, plus per-category replay in Cockpit Menu \u2192 System and Phone Updates.",
             "21|True-3D Cinematic Welcome Packs: real 3D studio renders of Acura RDX (with Type S sport rims & Brembo calipers) and TLX Type S in Performance Red Pearl and Majestic Black Pearl, with Sport+ camera orbits, optical Jewel Eye/Chicane bloom, and motion blur."},
@@ -232,6 +250,8 @@ final class WhatsNew {
         {"", "Themes and wallpaper", "Choose the color of the launcher here and send your own photo as wallpaper."},
         {"16", "Cockpit Menu", "In the car: clock design, panel side, icon style, app order, touchpad and audio."},
         {"", "Screen Mirror", "Shows the whole phone screen in the car, for apps that only exist on the phone."},
+        {"38", "Quick Actions & Layout Presets", "Customizable 1-tap cockpit shortcuts drawer + Minimal / Standard / Full / Custom presets integrated with Multi-Driver profiles."},
+        {"38", "Smart Resume", "Restores your last compatible Car App, Split Screen, or Android Auto session automatically after Standby reconnects."},
         {"37", "Interactive Feature Tour", "Category-aware spotlight tips on both vehicle and phone with Skip Category, Skip All, and per-category replay."},
         {"36", "Quick Switcher (Alt+Tab)", "Switch between Android Auto, Precision Launcher, Split Screen, and up to 4 Warm Standby apps from one overlay (Cockpit Menu \u2192 Controls \u2192 Side Panel Button)."},
         {"36", "Adaptive App Layout", "Hide unused apps and dynamically resize remaining panels (1\u20136+ apps) with live preview in Cockpit Menu \u2192 Home & Layout \u2192 App Panels."},

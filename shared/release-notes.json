@@ -1,7 +1,31 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 37,
+  "latestVehiclePublished": 38,
   "highlights": [
+    {
+      "id": "quick_actions",
+      "title": "Quick Actions & Layout Presets",
+      "summary": "1-tap drawer for Connectivity, Layout Presets (Minimal / Standard / Full / Custom), Quick Switcher, Brightness, Smart Resume, Driver, and Updates.",
+      "howTo": "Tap Quick Actions in the cockpit header, or pick Minimal, Standard, or Full presets under Home & Layout.",
+      "settingsPath": "Cockpit Header -> Quick Actions  |  Cockpit Menu -> Home & Layout",
+      "icon": "grid",
+      "scope": "vehicle",
+      "minVehicle": 38,
+      "minPhone": "5.6.10",
+      "controlChange": false
+    },
+    {
+      "id": "smart_resume",
+      "title": "Smart Resume",
+      "summary": "Automatically restores your last compatible Car App, Split Screen, or Android Auto session after Standby reconnects without reloading active apps.",
+      "howTo": "Enabled by default; toggle ON/OFF anytime in Controls or directly inside Quick Actions.",
+      "settingsPath": "Cockpit Menu -> Controls -> Smart Resume",
+      "icon": "switcher",
+      "scope": "vehicle",
+      "minVehicle": 38,
+      "minPhone": "5.6.10",
+      "controlChange": false
+    },
     {
       "id": "feature_tour",
       "title": "Interactive Feature Tour",

@@ -75,4 +75,4 @@ jobs:
         run: |
           mkdir -p rdx-kit/prereqs/jdk17
           ln -sfn "$JAVA_HOME/bin" rdx-kit/prereqs/jdk17/bin
-          for t in tests/test-connection.py tests/test-cockpit.py tests/test-quick-switcher.py tests/test-frame-delay.py tests/test-whats-new.py tests/test-onboarding-tour.py tests/test-signing-persistence.py tests/test-windows-installer.py; do python3 "$t"; done
+          for t in tests/test-connection.py tests/test-cockpit.py tests/test-quick-switcher.py tests/test-frame-delay.py tests/test-whats-new.py tests/test-onboarding-tour.py tests/test-smart-resume-quick-actions.py tests/test-signing-persistence.py tests/test-windows-installer.py; do python3 "$t"; done

@@ -1608,6 +1608,7 @@ public final class AaOverlayService extends Service {
                     return;
                 }
                 switcherSessions.recordScreen("aa");
+                saveSmartResume(SmartResumeLogic.MODE_AA, "", "", "");
                 hideLauncherLayer();
             }
             @Override public void onSelectApp(CarLauncherView.AppItem app) {
@@ -1615,6 +1616,7 @@ public final class AaOverlayService extends Service {
                     splitMode = false; // always open a streaming app full screen on its own
                     switcherSessions.recordAppOpened(new QuickSwitcherLogic.WarmApp(
                         app.id, app.name, app.subtitle, app.url, app.icon, app.color));
+                    saveSmartResume(SmartResumeLogic.MODE_APP, app.id, app.name, app.url);
                     showLauncherToast("Opening " + app.name + "...");
                     mirrorReceiver.sendOpenApp(app.url);
                 } else {
@@ -1626,6 +1628,9 @@ public final class AaOverlayService extends Service {
             }
             @Override public void onMediaKey(int keyCode) {
                 if (!sendCarMediaKey(keyCode)) AaSessionService.sendMediaKey(keyCode);
+            }
+            @Override public void onOpenQuickSwitcher() {
+                openQuickSwitcher();
             }
             @Override public boolean isVehicleMoving() {
                 return carMoving();
@@ -1911,8 +1916,42 @@ public final class AaOverlayService extends Service {
         captureActiveAppThumbnail();
         splitMode = false;
         switcherSessions.recordScreen(item.key);
+        saveSmartResume(SmartResumeLogic.MODE_APP, item.key, item.title, item.url);
         if (isLauncherVisible()) showLauncherToast("Resuming " + item.title + "...");
         mirrorReceiver.sendOpenApp(item.url);
+    }
+
+    private void saveSmartResume(int mode, String appId, String appName, String appUrl) {
+        if (launcherView == null) return;
+        SmartResumeLogic.Snapshot snap = new SmartResumeLogic.Snapshot(
+            mode, appId, appName, appUrl, System.currentTimeMillis());
+        launcherView.saveSmartResumeSnapshot(SmartResumeLogic.serialize(snap));
+    }
+
+    private void maybeApplySmartResume() {
+        if (launcherView == null || mirrorReceiver == null) return;
+        if (launcherView.isMenuOpen() || isQuickSwitcherOpen()) return;
+        SmartResumeLogic.Snapshot snap = SmartResumeLogic.parse(launcherView.loadSmartResumeSnapshot());
+        boolean phoneOk = mirrorReceiver.isPhoneConnected();
+        SmartResumeLogic.Decision d = SmartResumeLogic.resolve(
+            launcherView.smartResumeEnabled(), snap, System.currentTimeMillis(),
+            phoneOk, !standaloneLauncher, splitMode,
+            switcherSessions.activeAppUrl(), isLauncherVisible());
+        if (d.action == SmartResumeLogic.MODE_NONE) return;
+        if (d.action == SmartResumeLogic.MODE_SPLIT && !d.appUrl.isEmpty() && phoneOk) {
+            splitMode = true;
+            showLauncherToast("Smart Resume: Split Screen" + (d.appName.isEmpty() ? "" : (" \u00B7 " + d.appName)));
+            mirrorReceiver.sendOpenApp(d.appUrl);
+            applySplit();
+        } else if (d.action == SmartResumeLogic.MODE_APP && !d.appUrl.isEmpty() && phoneOk) {
+            splitMode = false;
+            showLauncherToast("Smart Resume: " + (d.appName.isEmpty() ? "App" : d.appName));
+            mirrorReceiver.sendOpenApp(d.appUrl);
+        } else if (d.action == SmartResumeLogic.MODE_AA && !standaloneLauncher) {
+            hideLauncherLayer();
+        } else if (d.action == SmartResumeLogic.MODE_LAUNCHER) {
+            showLauncherLayer();
+        }
     }
 
     private boolean handleQuickSwitcherHover(MotionEvent event) {
@@ -2140,6 +2179,11 @@ public final class AaOverlayService extends Service {
                             }
                         }
                         if (launcherView != null) launcherView.setPhoneConnected(connected);
+                        if (connected) {
+                            handler.postDelayed(new Runnable() {
+                                @Override public void run() { maybeApplySmartResume(); }
+                            }, 750L);
+                        }
                     }
                 });
             }
@@ -2185,7 +2229,15 @@ public final class AaOverlayService extends Service {
                 });
             }
             @Override public void onSplitToggle() {
-                handler.post(new Runnable() { @Override public void run() { toggleSplit(); } });
+                handler.post(new Runnable() {
+                    @Override public void run() {
+                        toggleSplit();
+                        if (splitMode) {
+                            String url = switcherSessions.activeAppUrl();
+                            saveSmartResume(SmartResumeLogic.MODE_SPLIT, "", "", url);
+                        }
+                    }
+                });
             }
             @Override public void onMediaMeta(final String json) {
                 handler.post(new Runnable() {
