@@ -141,10 +141,10 @@ final class QuickSwitcherOverlayView extends FrameLayout {
         // Horizontal card carousel
         cardScroll = new HorizontalScrollView(ctx);
         cardScroll.setHorizontalScrollBarEnabled(false);
-        cardScroll.setFillViewport(false);
+        cardScroll.setFillViewport(true);
         cardRow = new LinearLayout(ctx);
         cardRow.setOrientation(LinearLayout.HORIZONTAL);
-        cardRow.setGravity(Gravity.CENTER_VERTICAL);
+        cardRow.setGravity(Gravity.CENTER);
 
         for (int i = 0; i < this.items.size(); i++) {
             final int idx = i;
@@ -167,7 +167,7 @@ final class QuickSwitcherOverlayView extends FrameLayout {
         sheet.addView(cardScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, CARD_H + 8));
 
         int visibleCards = Math.min(5, Math.max(1, this.items.size()));
-        int desiredSheetW = Math.min(1700, visibleCards * CARD_W + Math.max(0, visibleCards - 1) * CARD_GAP + 68);
+        int desiredSheetW = Math.min(1700, Math.max(780, visibleCards * CARD_W + Math.max(0, visibleCards - 1) * CARD_GAP + 68));
         FrameLayout.LayoutParams sLp = new FrameLayout.LayoutParams(desiredSheetW, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
         addView(sheet, sLp);
 

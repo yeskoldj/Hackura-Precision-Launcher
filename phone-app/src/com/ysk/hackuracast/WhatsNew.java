@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 40;
+    static final int LATEST_VEHICLE = 41;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -55,6 +55,13 @@ final class WhatsNew {
 
     /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "themed_volume_hud",
+            "Theme-Synced Volume HUD & Cockpit Polish",
+            "Razor-sharp obsidian glass Volume HUD with vector speaker waves, gradient fill bar, and floating cockpit overlays that automatically match your active theme and IDS Drive Mode.",
+            "Turn the Acura volume knob anytime; switch themes or IDS Drive Mode to see the Volume HUD, toasts, Day/Night popup, and Split Screen seam adapt live.",
+            "Cockpit Menu -> Appearance -> Theme",
+            "gauge", "vehicle", 41, "5.6.15", false),
         new Highlight(
             "quick_actions",
             "Quick Actions & Layout Presets",
@@ -128,6 +135,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(41, "vehicle", "Emulator-verified fixes: cold-tap guard for YouTube/Car Browser touches (0% dropped clicks in 1,000-click test), What's New highlight cards height fix on Android 5.1.1, unclipped Quick Switcher header on 1-card views, crisp monochrome icons, and improved Android 15/16 / Samsung S26 Ultra in-app updater with Auto Blocker guidance."),
         new MinorFix(40, "both", "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."),
         new MinorFix(39, "vehicle", "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."),
         new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
@@ -155,6 +163,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.15", "41",
+            "41|Theme-Synced Precision Volume HUD & Unified Cockpit Flow: redesigned the Volume HUD into a sharper obsidian dark-glass pill with vector speaker waves, precision bar ticks, and live theme-synced gradient fill & border that automatically match your active theme and IDS Drive Mode; unified theme accents across toasts, Day/Night popup, AA cursor dot, floating AA pill, and Split Screen seam; plus emulator-verified fixes for cold-tap YouTube touches, Android 5.1.1 What's New card heights, 1-card Quick Switcher header, and crisp monochrome icons.",
+            "|Android 15/16 & Samsung Galaxy S26 Ultra Self-Update Hardening: launches update confirmation directly from the foreground Activity, checks install ownership before requesting silent install, extends download timeout to 45s, and displays exact error details including Samsung Auto Blocker guidance."},
         {"5.6.14", "40",
             "40|1-Tap YouTube Touchpad Stabilization & Smarter Defaults: added Steady Cursor (150ms aim freeze + drag deadzone) to YouTube / Car Browser taps plus 20px WebView click-slop protection so Play/Pause clicks land on the first tap; enabled OEM Digital Speed MID gauge by default; tapping Android Auto in standalone launcher auto-starts connected USB phones/SmartBox; added clear live-USB feedback when tapping Set as Main."},
         {"5.6.13", "",

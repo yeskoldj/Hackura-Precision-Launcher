@@ -1548,7 +1548,7 @@ public final class CarLauncherView extends FrameLayout {
         stageHdr.addView(stageHeaderLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         quickActionsBtn = new TextView(getContext());
-        quickActionsBtn.setText("\u26A1 Quick Actions");
+        quickActionsBtn.setText(MenuCatIcon.label(6, "Quick Actions", Color.WHITE));
         quickActionsBtn.setTextColor(Color.WHITE);
         quickActionsBtn.setTypeface(null, Typeface.BOLD);
         quickActionsBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f);
@@ -1778,13 +1778,17 @@ public final class CarLauncherView extends FrameLayout {
                     for (int i = 0; i < cards.size(); i += 2) {
                         LinearLayout row = new LinearLayout(getContext());
                         row.setOrientation(LinearLayout.HORIZONTAL);
-                        row.addView(buildNewsFeatureCard(cards.get(i), ns),
-                            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                        View leftCard = buildNewsFeatureCard(cards.get(i), ns);
+                        leftCard.setMinimumHeight(178);
+                        row.addView(leftCard,
+                            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                         View spacer = new View(getContext());
                         row.addView(spacer, new LinearLayout.LayoutParams(16, 1));
                         if (i + 1 < cards.size()) {
-                            row.addView(buildNewsFeatureCard(cards.get(i + 1), ns),
-                                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                            View rightCard = buildNewsFeatureCard(cards.get(i + 1), ns);
+                            rightCard.setMinimumHeight(178);
+                            row.addView(rightCard,
+                                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
                         } else {
                             row.addView(new View(getContext()), new LinearLayout.LayoutParams(0, 1, 1f));
                         }
@@ -3325,8 +3329,11 @@ public final class CarLauncherView extends FrameLayout {
         }
     }
 
-    /** Accent of the theme in use (per driver); the touchpad cursor uses it while pressed. */
+    /** Accent of the theme in use (per driver); the touchpad cursor and overlays use it live. */
     int accentColor() { return theme.accent; }
+
+    /** Active theme spec (per driver / IDS drive mode) for theme-synced floating HUDs. */
+    ThemeSpec activeTheme() { return theme; }
 
     /** Applies the chosen Text size (Standard / Large / Extra Large) across the launcher panel & header. */
     private void applyTextScale() {
@@ -4884,6 +4891,17 @@ public final class CarLauncherView extends FrameLayout {
                 c.drawRoundRect(new RectF(2.5f, 4.5f, 19.5f, 19.5f), 3f, 3f, p);
                 p.setStyle(Paint.Style.FILL);
                 c.drawCircle(11f, 12f, 2.5f, p);
+            } else if (cat == 6) { // Quick Actions: crisp monochrome precision bolt
+                p.setStyle(Paint.Style.STROKE);
+                Path bolt = new Path();
+                bolt.moveTo(13.2f, 3.5f);
+                bolt.lineTo(6.2f, 12.2f);
+                bolt.lineTo(11.4f, 12.2f);
+                bolt.lineTo(8.8f, 20.0f);
+                bolt.lineTo(16.2f, 10.8f);
+                bolt.lineTo(11.0f, 10.8f);
+                bolt.close();
+                c.drawPath(bolt, p);
             } else { // System: 3 precision sliders
                 p.setStyle(Paint.Style.STROKE);
                 c.drawLine(3f, 7f, 19f, 7f, p);

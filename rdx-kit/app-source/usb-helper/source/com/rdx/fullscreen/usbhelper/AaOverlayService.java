@@ -98,6 +98,7 @@ public final class AaOverlayService extends Service {
     private Surface mirrorSurface;
     private TextView mirrorBadge;
     private View mirrorCursorView;
+    private View mirrorSplitSeam;
     private float mirrorCursorX = OVERLAY_W / 2f;
     private float mirrorCursorY = OVERLAY_H / 2f;
     private boolean mirrorCursorVisible;
@@ -401,8 +402,13 @@ public final class AaOverlayService extends Service {
         handler.removeCallbacks(hideNightPopup);
         hideNightPopup.run();
         TextView t = new TextView(this);
+        CarLauncherView.ThemeSpec ts = activeTheme();
         t.setText(AppSettings.NIGHT_LABEL + ": " + AppSettings.NIGHT_NAMES[next]);
-        t.setTextSize(40); t.setTextColor(Color.WHITE); t.setPadding(60, 40, 60, 40); t.setBackgroundColor(0xE6202124);
+        t.setTextSize(32f);
+        t.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+        t.setTextColor(Color.WHITE);
+        t.setPadding(44, 24, 44, 24);
+        t.setBackground(themedPill(0xF20A0F18, 28f, ts.accent, 0xCC, 2));
         t.setFocusable(false); t.setClickable(false);
         container.addView(t, new FrameLayout.LayoutParams(FrameLayout.LayoutParams.WRAP_CONTENT, FrameLayout.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
         nightPopup = t;
@@ -525,12 +531,36 @@ public final class AaOverlayService extends Service {
     static boolean isStandaloneOnly() { AaOverlayService s = instance; return s != null && s.standaloneLauncher; }
     private final AbsoluteTouch absoluteTouch = new AbsoluteTouch();
     private final AbsoluteTouch mirrorTouch = new AbsoluteTouch();
+    private long lastMirrorHoverMs = Long.MIN_VALUE;
     private View touchCursor;
+
+    /** Active launcher theme spec (per driver / IDS drive mode), defaulting to Racing Red. */
+    private CarLauncherView.ThemeSpec activeTheme() {
+        return launcherView != null ? launcherView.activeTheme() : CarLauncherView.themeForId("acura_precision");
+    }
 
     /** Pressed cursor: the accent of the active launcher theme, racing red when no launcher is loaded. */
     private int pressedCursorColor(int alpha) {
-        int accent = launcherView != null ? launcherView.accentColor() : 0xFFFF0033;
-        return (alpha << 24) | (accent & 0x00FFFFFF);
+        return withAlpha(activeTheme().accent, alpha);
+    }
+
+    private static int withAlpha(int color, int alpha) {
+        return ((alpha & 0xFF) << 24) | (color & 0x00FFFFFF);
+    }
+
+    private static int blendWithWhite(int color, float ratio) {
+        int r = Math.min(255, Math.round(Color.red(color) + (255 - Color.red(color)) * ratio));
+        int g = Math.min(255, Math.round(Color.green(color) + (255 - Color.green(color)) * ratio));
+        int b = Math.min(255, Math.round(Color.blue(color) + (255 - Color.blue(color)) * ratio));
+        return Color.rgb(r, g, b);
+    }
+
+    private static android.graphics.drawable.GradientDrawable themedPill(int fill, float radius, int accent, int strokeAlpha, int strokeW) {
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(fill);
+        d.setCornerRadius(radius);
+        if (strokeW > 0) d.setStroke(strokeW, withAlpha(accent, strokeAlpha));
+        return d;
     }
     private static final long CURSOR_HIDE_MS = 5000;
     private final Runnable hideCursor = new Runnable() { public void run() { if (touchCursor != null) touchCursor.setVisibility(View.INVISIBLE); } };
@@ -1332,10 +1362,11 @@ public final class AaOverlayService extends Service {
         if (restoreButton != null) return;
         TextView button = new TextView(this);
         button.setText("AA");
-        button.setTextSize(24);
+        button.setTextSize(22);
+        button.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
         button.setTextColor(Color.WHITE);
         button.setGravity(Gravity.CENTER);
-        button.setBackgroundColor(0xE61A73E8);
+        button.setBackground(themedPill(0xF00A0F18, 22f, activeTheme().accent, 0xCC, 2));
         button.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { restoreOverlay("button"); }
         });
@@ -1365,25 +1396,148 @@ public final class AaOverlayService extends Service {
         Log.i(TAG,"VOLUME_HUD_STYLE panel scale="+scale+" max="+volumeMax);
         final float density=getResources().getDisplayMetrics().density*scale;
         volumeHud=new View(this){
-            private final Paint panel=new Paint(Paint.ANTI_ALIAS_FLAG), track=new Paint(Paint.ANTI_ALIAS_FLAG),
-                fill=new Paint(Paint.ANTI_ALIAS_FLAG), text=new Paint(Paint.ANTI_ALIAS_FLAG), label=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint panel=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint border=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint sheen=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint track=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint trackEdge=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint tick=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint glow=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint fill=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint cap=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint iconFill=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint iconStroke=new Paint(Paint.ANTI_ALIAS_FLAG);
+            private final Paint text=new Paint(Paint.ANTI_ALIAS_FLAG | Paint.SUBPIXEL_TEXT_FLAG);
+            private final android.graphics.RectF pillRect=new android.graphics.RectF();
+            private final android.graphics.RectF trackRect=new android.graphics.RectF();
+            private final android.graphics.RectF fillRect=new android.graphics.RectF();
+            private final android.graphics.RectF glowRect=new android.graphics.RectF();
+            private final android.graphics.RectF waveInner=new android.graphics.RectF();
+            private final android.graphics.RectF waveOuter=new android.graphics.RectF();
+            private final android.graphics.Path speakerPath=new android.graphics.Path();
+            private int lastAccent=0, lastGlow=0;
+            private float lastFillLeft=-1f, lastFillRight=-1f;
             {
-                panel.setColor(0xE6181A1F); track.setColor(0x40FFFFFF); fill.setColor(0xFF8AB4F8);
-                text.setColor(Color.WHITE); text.setTextSize(30*density/1.5f); text.setTextAlign(Paint.Align.RIGHT);
-                label.setColor(0xB3FFFFFF); label.setTextSize(20*density/1.5f); label.setLetterSpacing(0.1f);
+                panel.setStyle(Paint.Style.FILL);
+                panel.setColor(0xF2090D16);
+                border.setStyle(Paint.Style.STROKE);
+                border.setStrokeWidth(2f*scale);
+                sheen.setStyle(Paint.Style.STROKE);
+                sheen.setStrokeWidth(1.25f*scale);
+                sheen.setColor(0x24FFFFFF);
+                track.setStyle(Paint.Style.FILL);
+                track.setColor(0x26FFFFFF);
+                trackEdge.setStyle(Paint.Style.STROKE);
+                trackEdge.setStrokeWidth(1f*scale);
+                trackEdge.setColor(0x1EFFFFFF);
+                tick.setStyle(Paint.Style.STROKE);
+                tick.setStrokeWidth(1.25f*scale);
+                tick.setColor(0x2EFFFFFF);
+                glow.setStyle(Paint.Style.FILL);
+                fill.setStyle(Paint.Style.FILL);
+                cap.setStyle(Paint.Style.FILL);
+                cap.setColor(0xF2FFFFFF);
+                iconFill.setStyle(Paint.Style.FILL);
+                iconStroke.setStyle(Paint.Style.STROKE);
+                iconStroke.setStrokeWidth(2.2f*scale);
+                iconStroke.setStrokeCap(Paint.Cap.ROUND);
+                iconStroke.setStrokeJoin(Paint.Join.ROUND);
+                text.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+                text.setTextSize(26f*density);
+                text.setTextAlign(Paint.Align.RIGHT);
             }
             @Override protected void onDraw(Canvas c){
-                float w=getWidth(),h=getHeight(),r=h/2f;
-                c.drawRoundRect(new android.graphics.RectF(0,0,w,h),r,r,panel);
-                float left=h*0.55f, right=w-h*1.25f, mid=h/2f, bar=h*0.14f;
-                c.drawText("VOL",h*0.45f,mid+label.getTextSize()/3f,label);
-                left+=label.measureText("VOL")+h*0.2f;
-                c.drawRoundRect(new android.graphics.RectF(left,mid-bar/2,right,mid+bar/2),bar/2,bar/2,track);
-                int level=Math.max(0,volumeFeedback.level());
-                int max=volumeMax>0?volumeMax:Math.max(40,level);
-                float frac=Math.min(1f,level/(float)max);
-                if(frac>0)c.drawRoundRect(new android.graphics.RectF(left,mid-bar/2,left+(right-left)*frac,mid+bar/2),bar/2,bar/2,fill);
-                c.drawText(String.valueOf(level),w-h*0.4f,mid+text.getTextSize()/3f,text);
+                float w=getWidth(), h=getHeight();
+                if(w<=0 || h<=0) return;
+                CarLauncherView.ThemeSpec ts=activeTheme();
+                int accent=ts.accent;
+                int primary=ts.glowPrimary;
+                int bright=blendWithWhite(accent, 0.40f);
+                float pad=border.getStrokeWidth()*0.5f+1f;
+                float r=(h-pad*2f)/2f;
+                float mid=h*0.5f;
+
+                // Razor-sharp obsidian glass pill + live theme accent border + top specular hairline
+                pillRect.set(pad, pad, w-pad, h-pad);
+                c.drawRoundRect(pillRect, r, r, panel);
+                border.setColor(withAlpha(accent, 0xCC));
+                c.drawRoundRect(pillRect, r, r, border);
+                c.drawLine(r*0.95f, pad+1.5f*scale, w-r*0.95f, pad+1.5f*scale, sheen);
+
+                int level=Math.max(0, volumeFeedback.level());
+                int max=volumeMax>0 ? volumeMax : Math.max(40, level);
+                float frac=Math.min(1f, level/(float)max);
+
+                // Crisp Canvas vector speaker icon + theme-tinted sound waves (or muted slash)
+                float sx=h*0.44f;
+                float spkH=h*0.16f;
+                speakerPath.reset();
+                speakerPath.moveTo(sx, mid-spkH*0.58f);
+                speakerPath.lineTo(sx+h*0.09f, mid-spkH*0.58f);
+                speakerPath.lineTo(sx+h*0.19f, mid-spkH*1.25f);
+                speakerPath.lineTo(sx+h*0.19f, mid+spkH*1.25f);
+                speakerPath.lineTo(sx+h*0.09f, mid+spkH*0.58f);
+                speakerPath.lineTo(sx, mid+spkH*0.58f);
+                speakerPath.close();
+                iconFill.setColor(level>0 ? Color.WHITE : 0xFF94A3B8);
+                c.drawPath(speakerPath, iconFill);
+                float wx=sx+h*0.20f;
+                if(level==0){
+                    iconStroke.setColor(0xFF94A3B8);
+                    float d=h*0.095f;
+                    c.drawLine(wx+h*0.05f, mid-d, wx+h*0.05f+d*1.9f, mid+d, iconStroke);
+                    c.drawLine(wx+h*0.05f+d*1.9f, mid-d, wx+h*0.05f, mid+d, iconStroke);
+                } else {
+                    iconStroke.setColor(bright);
+                    float r1=h*0.11f;
+                    waveInner.set(wx-r1*0.25f, mid-r1, wx+r1*1.75f, mid+r1);
+                    c.drawArc(waveInner, -46f, 92f, false, iconStroke);
+                    if(frac>0.42f){
+                        iconStroke.setColor(withAlpha(accent, 0xE6));
+                        float r2=h*0.195f;
+                        waveOuter.set(wx-r2*0.22f, mid-r2, wx+r2*1.78f, mid+r2);
+                        c.drawArc(waveOuter, -48f, 96f, false, iconStroke);
+                    }
+                }
+
+                // Precision volume bar with recessed track, subtle ticks, theme gradient & glow
+                float left=h*1.06f;
+                float right=w-h*1.12f;
+                float bar=h*0.17f;
+                float br=bar*0.5f;
+                trackRect.set(left, mid-br, right, mid+br);
+                c.drawRoundRect(trackRect, br, br, track);
+                c.drawRoundRect(trackRect, br, br, trackEdge);
+                float span=right-left;
+                for(int q=1; q<=3; q++){
+                    float tx=left+span*(q*0.25f);
+                    c.drawLine(tx, mid-br-3f*scale, tx, mid-br-0.5f*scale, tick);
+                    c.drawLine(tx, mid+br+0.5f*scale, tx, mid+br+3f*scale, tick);
+                }
+                if(frac>0f){
+                    float fillRight=Math.max(left+bar, left+span*frac);
+                    glowRect.set(left-2f*scale, mid-br-4f*scale, fillRight+2f*scale, mid+br+4f*scale);
+                    glow.setColor(withAlpha(accent, 0x36));
+                    c.drawRoundRect(glowRect, br+4f*scale, br+4f*scale, glow);
+
+                    if(accent!=lastAccent || primary!=lastGlow || Math.abs(left-lastFillLeft)>0.5f || Math.abs(fillRight-lastFillRight)>0.5f){
+                        fill.setShader(new android.graphics.LinearGradient(
+                            left, mid, fillRight, mid,
+                            new int[]{ primary, accent, bright },
+                            new float[]{ 0f, 0.72f, 1f },
+                            android.graphics.Shader.TileMode.CLAMP));
+                        lastAccent=accent; lastGlow=primary; lastFillLeft=left; lastFillRight=fillRight;
+                    }
+                    fillRect.set(left, mid-br, fillRight, mid+br);
+                    c.drawRoundRect(fillRect, br, br, fill);
+                    c.drawCircle(fillRight-br, mid, br*0.55f, cap);
+                }
+
+                // Bold tabular level readout
+                text.setColor(level>0 ? Color.WHITE : 0xFF94A3B8);
+                Paint.FontMetrics fm=text.getFontMetrics();
+                float baseline=mid-(fm.ascent+fm.descent)*0.5f;
+                c.drawText(String.valueOf(level), w-h*0.38f, baseline, text);
             }
         };
         volumeHud.setFocusable(false);
@@ -1392,8 +1546,8 @@ public final class AaOverlayService extends Service {
         volumeHud.setLongClickable(false);
         volumeHud.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         volumeHud.setVisibility(View.GONE);
-        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(Math.round(440*scale),Math.round(68*scale),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
-        layout.topMargin=16;
+        FrameLayout.LayoutParams layout=new FrameLayout.LayoutParams(Math.round(480*scale),Math.round(70*scale),Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        layout.topMargin=18;
         container.addView(volumeHud,layout);
         try {
             registerReceiver(volumeReceiver,new IntentFilter(VolumeFeedback.ACTION));
@@ -1459,8 +1613,9 @@ public final class AaOverlayService extends Service {
                 }
                 @Override protected void onDraw(Canvas c) {
                     float cx = getWidth()/2f, cy = getHeight()/2f, r = getWidth()/2f-7;
+                    dot.setColor(activeTheme().accent);
                     c.drawCircle(cx, cy, r, outline); c.drawCircle(cx, cy, r, ring);
-                    c.drawCircle(cx, cy, 5, outline); c.drawCircle(cx, cy, 3.5f, dot);
+                    c.drawCircle(cx, cy, 5.5f, outline); c.drawCircle(cx, cy, 4f, dot);
                 }
             };
             touchCursor.setFocusable(false);
@@ -1728,9 +1883,10 @@ public final class AaOverlayService extends Service {
 
         TextView toast = new TextView(this);
         toast.setTextColor(Color.WHITE);
-        toast.setTextSize(22f);
-        toast.setPadding(28, 14, 28, 14);
-        toast.setBackgroundColor(0xE60F172A);
+        toast.setTypeface(android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD));
+        toast.setTextSize(20f);
+        toast.setPadding(30, 14, 30, 14);
+        toast.setBackground(themedPill(0xF20A0F18, 24f, activeTheme().accent, 0xCC, 2));
         toast.setVisibility(View.GONE);
         FrameLayout.LayoutParams tlp = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -1791,6 +1947,7 @@ public final class AaOverlayService extends Service {
 
     private void showLauncherToast(String msg) {
         if (launcherToast == null) return;
+        launcherToast.setBackground(themedPill(0xF20A0F18, 24f, activeTheme().accent, 0xCC, 2));
         launcherToast.setText(msg);
         launcherToast.setVisibility(View.VISIBLE);
         handler.removeCallbacks(hideLauncherToast);
@@ -2470,6 +2627,13 @@ public final class AaOverlayService extends Service {
 
         layer.addView(tv, computeMirrorLayoutParams(width, height, fill));
 
+        View splitSeam = new View(this);
+        splitSeam.setFocusable(false);
+        splitSeam.setClickable(false);
+        splitSeam.setBackgroundColor(withAlpha(activeTheme().accent, 0xCC));
+        splitSeam.setVisibility(View.GONE);
+        layer.addView(splitSeam, new FrameLayout.LayoutParams(3, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
+
         View cursorView = new View(this) {
             private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
             private final Paint ringPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -2500,6 +2664,7 @@ public final class AaOverlayService extends Service {
         mirrorLayer = layer;
         mirrorTexture = tv;
         mirrorCursorView = cursorView;
+        mirrorSplitSeam = splitSeam;
         mirrorBadge = null;
         mirrorBackHold.reset();
         mirrorScrollWheel.reset();
@@ -2617,6 +2782,11 @@ public final class AaOverlayService extends Service {
             on ? splitW : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT);
         lp.leftMargin = on ? splitX : 0;
         mirrorLayer.setLayoutParams(lp);
+        if (mirrorSplitSeam != null) {
+            mirrorSplitSeam.setBackgroundColor(withAlpha(activeTheme().accent, 0xCC));
+            mirrorSplitSeam.setVisibility(on ? View.VISIBLE : View.GONE);
+            if (on) mirrorSplitSeam.bringToFront();
+        }
         applyMirrorLayout();
         mirrorCursorVisible = false;
         if (mirrorCursorView != null) mirrorCursorView.invalidate();
@@ -2766,7 +2936,8 @@ public final class AaOverlayService extends Service {
         if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
             float ox = Math.max(0f, Math.min(1f, rawX / TOUCHPAD_X_MAX)) * OVERLAY_W;
             float oy = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX)) * OVERLAY_H;
-            mirrorTouch.hover(ox, oy, event.getEventTime());
+            lastMirrorHoverMs = event.getEventTime();
+            mirrorTouch.hover(ox, oy, lastMirrorHoverMs);
             trackpad.setPosition(mirrorTouch.x(), mirrorTouch.y());
             updateMirrorCursorFromOverlay(mirrorTouch.x(), mirrorTouch.y());
         }
@@ -2823,12 +2994,17 @@ public final class AaOverlayService extends Service {
         }
         // Direct mode: use Steady Cursor (150ms aim freeze + 50px drag threshold) so mechanical
         // Acura touchpad presses register crisp 1-tap YouTube clicks instead of accidental drags.
+        // If the user taps cold without hovering (>400ms since last hover), snap immediately to the tap point.
         float ox = Math.max(0f, Math.min(1f, rawX / TOUCHPAD_X_MAX)) * OVERLAY_W;
         float oy = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX)) * OVERLAY_H;
-        if (!mirrorTouch.hasPosition() || a == MotionEvent.ACTION_MOVE) {
-            mirrorTouch.hover(ox, oy, event.getEventTime());
+        long evTime = event.getEventTime();
+        if (a == MotionEvent.ACTION_DOWN && (!mirrorTouch.hasPosition() || evTime - lastMirrorHoverMs > 400L)) {
+            mirrorTouch.reset();
+            mirrorTouch.hover(ox, oy, evTime);
+        } else if (!mirrorTouch.hasPosition() || a == MotionEvent.ACTION_MOVE) {
+            mirrorTouch.hover(ox, oy, evTime);
         }
-        int mapped = mirrorTouch.press(a, event.getEventTime());
+        int mapped = mirrorTouch.press(a, evTime);
         if (mirrorTouch.hasPosition()) {
             trackpad.setPosition(mirrorTouch.x(), mirrorTouch.y());
             updateMirrorCursorFromOverlay(mirrorTouch.x(), mirrorTouch.y());
@@ -2863,6 +3039,7 @@ public final class AaOverlayService extends Service {
         handler.removeCallbacks(hideMirrorCursor);
         mirrorBadge = null;
         mirrorCursorView = null;
+        mirrorSplitSeam = null;
         mirrorCursorVisible = false;
         mirrorCursorPressed = false;
         mirrorScrollWheel.reset();

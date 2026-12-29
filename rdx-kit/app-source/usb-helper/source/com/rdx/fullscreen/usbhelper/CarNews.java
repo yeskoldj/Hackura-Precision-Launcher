@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 40;
+    static final int LATEST_VEHICLE_PUBLISHED = 41;
 
     static final class Highlight {
         final String id;
@@ -57,6 +57,13 @@ final class CarNews {
 
     /** Synchronized with shared/release-notes.json (verified by tests/test-whats-new.py). */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "themed_volume_hud",
+            "Theme-Synced Volume HUD & Cockpit Polish",
+            "Razor-sharp obsidian glass Volume HUD with vector speaker waves, gradient fill bar, and floating cockpit overlays that automatically match your active theme and IDS Drive Mode.",
+            "Turn the Acura volume knob anytime; switch themes or IDS Drive Mode to see the Volume HUD, toasts, Day/Night popup, and Split Screen seam adapt live.",
+            "Cockpit Menu -> Appearance -> Theme",
+            "gauge", "vehicle", 41, "5.6.15", false),
         new Highlight(
             "quick_actions",
             "Quick Actions & Layout Presets",
@@ -130,6 +137,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(41, "vehicle", "Emulator-verified fixes: cold-tap guard for YouTube/Car Browser touches (0% dropped clicks in 1,000-click test), What's New highlight cards height fix on Android 5.1.1, unclipped Quick Switcher header on 1-card views, crisp monochrome icons, and improved Android 15/16 / Samsung S26 Ultra in-app updater with Auto Blocker guidance."),
         new MinorFix(40, "both", "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."),
         new MinorFix(39, "vehicle", "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."),
         new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
@@ -141,6 +149,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror41: Redesigned Volume HUD into a sharper obsidian glass pill with vector speaker/wave icon, recessed precision track, live theme-synced gradient fill bar & glow, and zero per-frame allocations; unified theme accents across launcher toasts, Day/Night popup, AA Direct cursor dot, floating AA pill, and Split Screen divider seam; fixed cold-tap touch recovery, Android 5.1.1 What's New highlight card collapse, 1-card Quick Switcher Close clipping, and monochrome Quick Actions icons.",
             "mirror40: Added Steady Cursor click stabilization (150ms aim freeze + 50px drag threshold) to Car Browser / YouTube touchpad taps so Play/Pause clicks register on the first tap; enabled OEM Digital Speed MID gauge by default; auto-triggers USB AA launch from standalone Precision Launcher & HelperActivity; added clear Set as Main live-USB feedback in Hackura Settings.",
             "mirror39: Urgent hotfix — fixed Quick Actions Layout Preset ClassCastException crash (with automatic SharedPreferences self-heal on boot), consumed solitary Side-Panel button (KEYCODE_GUIDE) while Hackura is visible so Acura's stock 30% OEM sidebar never opens over Hackura (preserving 3-button Diagnostics & Honda Home), fixed instant ~0.65s hold-to-open Quick Switcher with Hybrid default, prevented standalone launcher side-panel minimize, and hardened AA + Wi-Fi OTA against launcher UI faults.",
             "mirror38: Smart Resume (auto-restores last compatible App / Split Screen / AA session on Standby reconnect with 12h staleness guard), customizable Quick Actions drawer (Connectivity, Layout Presets, Switcher, Brightness 100/80/60%, Smart Resume, Driver, Updates), and per-driver Cockpit Layout Presets (Minimal / Standard / Full / Custom).",

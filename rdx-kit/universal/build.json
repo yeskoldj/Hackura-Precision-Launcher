@@ -1,13 +1,13 @@
 {
-  "label": "T400-mirror40",
-  "versionCode": 40,
-  "versionName": "0.9-T400-mirror40",
-  "sha256": "317548FA8BD14DAF79236EB696AF07883307DEC85AD7B5E1EE35A2C8136AF53F",
+  "label": "T400-mirror41",
+  "versionCode": 41,
+  "versionName": "0.9-T400-mirror41",
+  "sha256": "A86C7B0AD00A027EE7D3B9D4E59C9E087EFDB9EB8786883E6B6F29F2B11CC507",
   "certSha256": "8A5B3FFFB95572787344112C4A829DE890A65E1A4CAAD6B69381A0425B4F5FE6",
   "phoneOnCar": true,
   "universalZeroOem": true,
   "restoreWifi": true,
-  "built": "2026-12-29T18:13:13Z",
-  "packaged": "2026-12-29T18:13:13Z",
+  "built": "2026-12-29T18:51:28Z",
+  "packaged": "2026-12-29T18:51:28Z",
   "hostTests": "official universal zero-OEM build"
 }

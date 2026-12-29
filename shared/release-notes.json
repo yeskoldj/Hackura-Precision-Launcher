@@ -1,7 +1,19 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 40,
+  "latestVehiclePublished": 41,
   "highlights": [
+    {
+      "id": "themed_volume_hud",
+      "title": "Theme-Synced Volume HUD & Cockpit Polish",
+      "summary": "Razor-sharp obsidian glass Volume HUD with vector speaker waves, gradient fill bar, and floating cockpit overlays that automatically match your active theme and IDS Drive Mode.",
+      "howTo": "Turn the Acura volume knob anytime; switch themes or IDS Drive Mode to see the Volume HUD, toasts, Day/Night popup, and Split Screen seam adapt live.",
+      "settingsPath": "Cockpit Menu -> Appearance -> Theme",
+      "icon": "gauge",
+      "scope": "vehicle",
+      "minVehicle": 41,
+      "minPhone": "5.6.15",
+      "controlChange": false
+    },
     {
       "id": "quick_actions",
       "title": "Quick Actions & Layout Presets",
@@ -124,6 +136,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 41,
+      "scope": "vehicle",
+      "text": "Emulator-verified fixes: cold-tap guard for YouTube/Car Browser touches (0% dropped clicks in 1,000-click test), What's New highlight cards height fix on Android 5.1.1, unclipped Quick Switcher header on 1-card views, crisp monochrome icons, and improved Android 15/16 / Samsung S26 Ultra in-app updater with Auto Blocker guidance."
+    },
     {
       "minVehicle": 40,
       "scope": "both",

@@ -63,6 +63,7 @@ final class AppUpdater {
     static volatile VehicleRelease vehicleAvailable;
     static volatile boolean busy;
     static volatile Runnable listener;
+    private static volatile java.lang.ref.WeakReference<Activity> activeInstallActivity;
 
     static void say(Context c, String text) {
         status = text;
@@ -299,6 +300,7 @@ final class AppUpdater {
             activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + activity.getPackageName())));
             return;
         }
+        activeInstallActivity = new java.lang.ref.WeakReference<Activity>(activity);
         busy = true;
         final Context c = activity.getApplicationContext();
         say(c, "Downloading " + r.version + "\u2026");
@@ -312,9 +314,15 @@ final class AppUpdater {
                     throw new IOException("not a newer Hackura Launcher");
                 say(c, "Installing " + r.version + "\u2026 The app closes when it finishes. Open it again.");
                 commit(c, apk);
+            } catch (SecurityException e) {
+                Log.w(TAG, "INSTALL_SECURITY_ERR " + e);
+                say(c, "Blocked by phone security (on Samsung, turn OFF Settings \u2192 Security & privacy \u2192 Auto Blocker temporarily, allow Install unknown apps, and retry).");
             } catch (Exception e) {
                 Log.w(TAG, "INSTALL_ERR " + e);
-                say(c, "The update could not be installed. Your current version still works.");
+                String detail = e.getMessage() != null && !e.getMessage().trim().isEmpty()
+                    ? e.getMessage().trim() : e.getClass().getSimpleName();
+                if (detail.length() > 70) detail = detail.substring(0, 70);
+                say(c, "Update failed (" + detail + "). Check internet / Samsung Auto Blocker, or install the APK from GitHub Releases.");
             } finally {
                 apk.delete();
                 busy = false;
@@ -322,12 +330,26 @@ final class AppUpdater {
         } }, "Hackura-update").start();
     }
 
+    private static boolean isSelfInstaller(Context c) {
+        try {
+            if (Build.VERSION.SDK_INT >= 30) {
+                android.content.pm.InstallSourceInfo info = c.getPackageManager().getInstallSourceInfo(c.getPackageName());
+                if (info != null && c.getPackageName().equals(info.getInstallingPackageName())) return true;
+            }
+        } catch (Throwable ignored) { }
+        return false;
+    }
+
     private static void commit(Context c, File apk) throws IOException {
         PackageInstaller installer = c.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(c.getPackageName());
         params.setSize(apk.length());
-        if (Build.VERSION.SDK_INT >= 31) params.setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED);
+        if (Build.VERSION.SDK_INT >= 31) {
+            params.setRequireUserAction(isSelfInstaller(c)
+                ? PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED
+                : PackageInstaller.SessionParams.USER_ACTION_REQUIRED);
+        }
         int id = installer.createSession(params);
         PackageInstaller.Session session = installer.openSession(id);
         try {
@@ -342,8 +364,8 @@ final class AppUpdater {
 
     private static byte[] read(String address, int limit, File to) throws IOException {
         HttpURLConnection http = (HttpURLConnection) new URL(address).openConnection();
-        http.setConnectTimeout(10000);
-        http.setReadTimeout(20000);
+        http.setConnectTimeout(15000);
+        http.setReadTimeout(45000);
         http.setRequestProperty("User-Agent", "HackuraLauncher");
         http.setRequestProperty("Accept", to == null ? "application/vnd.github+json" : "application/octet-stream");
         try {
@@ -375,15 +397,32 @@ final class AppUpdater {
             int code = intent.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
             if (code == PackageInstaller.STATUS_PENDING_USER_ACTION) {
                 Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
-                if (confirm != null) c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                say(c, "Confirm the update on the Android message.");
+                if (confirm != null) {
+                    java.lang.ref.WeakReference<Activity> ref = activeInstallActivity;
+                    Activity act = ref != null ? ref.get() : null;
+                    try {
+                        if (act != null && !act.isFinishing() && !act.isDestroyed()) {
+                            act.startActivity(confirm);
+                        } else {
+                            c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                        }
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "CONFIRM_LAUNCH_ERR " + e);
+                        try { c.startActivity(confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)); } catch (RuntimeException ignored) { }
+                    }
+                }
+                say(c, "Confirm the update on the Android prompt.");
             } else if (code == PackageInstaller.STATUS_SUCCESS) {
                 available = null;
                 say(c, "Updated.");
             } else {
-                Log.w(TAG, "INSTALL_STATUS " + code + " " + intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE));
-                say(c, code == PackageInstaller.STATUS_FAILURE_ABORTED ? "Update cancelled."
-                    : "Android refused the update (" + code + "). Your current version still works.");
+                String msg = intent.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
+                Log.w(TAG, "INSTALL_STATUS " + code + " " + msg);
+                if (code == PackageInstaller.STATUS_FAILURE_ABORTED) {
+                    say(c, "Update cancelled. On Samsung phones, check Settings \u2192 Security & privacy \u2192 Auto Blocker (OFF) and allow Install unknown apps, then tap Update again.");
+                } else {
+                    say(c, "Android refused the update (" + code + "). Your current version still works.");
+                }
             }
         }
     }

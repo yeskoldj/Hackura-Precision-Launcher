@@ -138,7 +138,7 @@ final class QuickActionsOverlayView extends FrameLayout {
 
         String sub = host.subtitleFor(spec.id);
         if (sub == null || sub.isEmpty()) sub = spec.defaultSub;
-        TextView s = makeLabel(ctx, sub, 15.5f * textScale, lit ? 0xFFFDE68A : 0xFF94A3B8, false);
+        TextView s = makeLabel(ctx, sub, 15.5f * textScale, lit ? blendWithWhite(accentColor, 0.62f) : 0xFF94A3B8, false);
         s.setSingleLine(true);
         s.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
@@ -155,7 +155,7 @@ final class QuickActionsOverlayView extends FrameLayout {
         if (QuickActionsLogic.ACT_SWITCHER.equals(id)) return "\u21C4";
         if (QuickActionsLogic.ACT_BRIGHTNESS.equals(id)) return "\u2600";
         if (QuickActionsLogic.ACT_SMART_RESUME.equals(id)) return "\u21BB";
-        if (QuickActionsLogic.ACT_DRIVER.equals(id)) return "\u263A";
+        if (QuickActionsLogic.ACT_DRIVER.equals(id)) return "\u25C8";
         if (QuickActionsLogic.ACT_UPDATES.equals(id)) return "\u2193";
         return "\u2605";
     }
@@ -188,5 +188,12 @@ final class QuickActionsOverlayView extends FrameLayout {
 
     private static int withAlpha(int color, int alpha) {
         return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private static int blendWithWhite(int color, float ratio) {
+        int r = Math.min(255, Math.round(Color.red(color) + (255 - Color.red(color)) * ratio));
+        int g = Math.min(255, Math.round(Color.green(color) + (255 - Color.green(color)) * ratio));
+        int b = Math.min(255, Math.round(Color.blue(color) + (255 - Color.blue(color)) * ratio));
+        return Color.rgb(r, g, b);
     }
 }
