@@ -1,4 +1,5 @@
-ko_fi: yeskoldj
+# GitHub Sponsor button configuration — equal visibility for both developers
+# (GitHub's native `ko_fi` field accepts only one username, so both profiles use `custom`.)
 custom:
-  - https://buymeacoffee.com/Yeskoldj
+  - https://ko-fi.com/yeskoldj
   - https://ko-fi.com/bustinjon

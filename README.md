@@ -7,12 +7,13 @@ for **Acura RDX (2019–2021)** & **Acura TLX (2021–2023)**
 
 Built on top of **[Hackura T400 by bustinjon](https://github.com/bustinjon/RDX-ReverseEngineering-public)**
 
-[![Latest Release](https://img.shields.io/badge/Release-v5.6.7--mirror35-E11D48?style=flat-square)](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest)
+[![Latest Release](https://img.shields.io/github/v/release/yeskoldj/Hackura-Precision-Launcher?style=flat-square&color=E11D48&label=Release)](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest)
 [![CI](https://img.shields.io/badge/CI-Passing-16A34A?style=flat-square)](https://github.com/yeskoldj/Hackura-Precision-Launcher/actions/workflows/ci.yml)
 [![Vehicles](https://img.shields.io/badge/Vehicles-Acura%20RDX%2019--21%20%C2%B7%20TLX%2021--23-0EA5E9?style=flat-square)](#supported-vehicles--requirements)
 [![Android](https://img.shields.io/badge/Phone-Android%2010%2B%20%C2%B7%20No%20Root-16A34A?style=flat-square)](#supported-vehicles--requirements)
 [![License: MIT](https://img.shields.io/badge/License-MIT-F59E0B?style=flat-square)](LICENSE)
-[![Support](https://img.shields.io/badge/Support-Ko--fi%20%2F%20Coffee-FF5E5B?style=flat-square)](#support-the-project)
+[![Support Ysk on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Ysk-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/yeskoldj)
+[![Support Jono on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Jono-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/bustinjon)
 
 [**See Everything It Does**](#visual-tour--everything-you-unlock) · [**Easy 3-Step Install (Non-Technical)**](#easy-3-step-install-windows--no-tech-skills-needed) · [**How to Open Menus**](#how-to-open-every-menu-in-your-car) · [**Connection Setup**](#connection-setup-choose-your-style) · [**Technical / Linux / CLI**](#for-technical-users-linux--cli--developers) · [**Troubleshooting**](#quick-troubleshooting)
 
@@ -227,11 +228,23 @@ python3 tests/test-connection.py && python3 tests/test-cockpit.py && python3 tes
 
 ---
 
-## Support, Credits & License
+## Support the Project
 
-- **Core Hackura & Acura Reverse Engineering:** **[bustinjon](https://github.com/bustinjon/RDX-ReverseEngineering-public)** · [**Ko-fi**](https://ko-fi.com/bustinjon) — full credit for Hackura's Android Auto engine, compatibility profiles, and vehicle builder. See [`NOTICE.md`](NOTICE.md).
-- **Precision Launcher, `Hackura Launcher` Android App, Sport Cockpit & Installers:** **Yeremi Rosa (`@yeskoldj`)** · [**Ko-fi**](https://ko-fi.com/yeskoldj) · [**Buy Me a Coffee**](https://buymeacoffee.com/Yeskoldj)
-- **Illustrated Head Unit Wiki Guide:** **[@jefflikesbagels](https://github.com/jefflikesbagels)**
+Hackura Precision Launcher is free and open-source — donations are completely **optional**. If the project has been useful to you, optional contributions primarily help cover research hardware (OBD-II and diagnostic adapters, test cables, wireless dongles), test devices, and ongoing development expenses.
+
+| Developer | Focus | Support |
+|---|---|---|
+| **Ysk** (`@yeskoldj`) | Precision Launcher, `Hackura Launcher` Android app, Sport Cockpit, Wi-Fi OTA & installers | [![Support Ysk on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Ysk-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/yeskoldj) |
+| **Jono** (`@bustinjon`) | Core Hackura Android Auto engine, Acura reverse engineering, compatibility profiles & builder | [![Support Jono on Ko-fi](https://img.shields.io/badge/Ko--fi-Support%20Jono-FF5E5B?style=flat-square&logo=ko-fi&logoColor=white)](https://ko-fi.com/bustinjon) |
+
+---
+
+## Credits & License
+
+- **Core Hackura & Acura Reverse Engineering:** **[Jono (`@bustinjon`)](https://github.com/bustinjon/RDX-ReverseEngineering-public)** — full credit for Hackura's Android Auto engine, compatibility profiles, and vehicle builder. See [`NOTICE.md`](NOTICE.md).
+- **Precision Launcher, `Hackura Launcher` Android App, Sport Cockpit & Installers:** **Yeremi Rosa / Ysk (`@yeskoldj`)**.
+- **Illustrated Head Unit Wiki Guide:** **[@jefflikesbagels](https://github.com/jefflikesbagels)**.
+- **Community Feature Ideas & Testing:** Thank you to Jono and the Acura RDX / TLX community for testing, firmware reports, and feature suggestions.
 - **License:** Original components (`phone-app/`, Precision Launcher UI extensions, and CLI wrappers) are licensed under the **MIT License** ([`LICENSE`](LICENSE)). No proprietary Honda/Acura binaries or keys are distributed in this repository.
 
 > **SAFETY & OPERATOR RESPONSIBILITY DISCLAIMER:**  
