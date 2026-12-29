@@ -13,17 +13,22 @@ import java.util.List;
 
 public final class PermissionClickService extends AccessibilityService {
     private static final String TAG = "RDX.A11Y";
-    private static final String USB_PERM_CLASS = "com.android.systemui.usb.UsbPermissionActivity";
-    private static final String DIALOG_CLASS = "android.app.Dialog";
     private static final String SYSTEMUI_PKG = "com.android.systemui";
-    private static final int MAX_RETRIES = 15;
+    private static final String USB_YIELD_KEY = "com.android.systemui.usb";
+    private static final int MAX_RETRIES = 18;
     /** T140: detector scans after connecting: every DETECTOR_SCAN_MS for 3 minutes, stopping once dismissed. */
     static final int DETECTOR_SCANS = 90;
     static final long DETECTOR_SCAN_MS = 2000;
-    private static final long RETRY_DELAY_MS = 150;
+    private static final long RETRY_DELAY_MS = 180;
+    private static final long CHECKBOX_SETTLE_MS = 200;
+
+    /** True while a SystemUI USB permission/confirm dialog naming Hackura is actively on screen. */
+    static volatile boolean usbDialogActive;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int retryCount;
+    private int checkboxAttempts;
+    private boolean usbYieldWatching;
     // Honda's detector re-shows its warning after every boot (persistent history bit). Its Dismiss
     // button only closes the dialog (no callback), so tapping it equals the user tapping it.
     // Active only while persistent mode (T30 switch) is on.
@@ -69,10 +74,40 @@ public final class PermissionClickService extends AccessibilityService {
         }
     };
 
+    private final Runnable usbYieldWatch = new Runnable() {
+        @Override public void run() {
+            if (!usbYieldWatching) return;
+            boolean usbPresent = isAnyUsbDialogVisible();
+            if (!usbPresent) {
+                usbYieldWatching = false;
+                usbDialogActive = false;
+                checkboxAttempts = 0;
+                clicked = false;
+                AaOverlayService.onOemSettingsAbsent(false, false);
+                Log.i(TAG, "USB_DIALOG_CLEARED_RESTORING_HACKURA");
+            } else {
+                handler.postDelayed(this, 500L);
+            }
+        }
+    };
+
     private final Runnable retryRunnable = new Runnable() {
         @Override
         public void run() {
             attemptClick();
+        }
+    };
+
+    private final Runnable startupUsbScan = new Runnable() {
+        @Override
+        public void run() {
+            if (clicked || usbYieldWatching) return;
+            if (isAnyUsbDialogVisible()) {
+                Log.i(TAG, "STARTUP_USB_DIALOG_DETECTED — handling pre-existing dialog");
+                retryCount = 0;
+                checkboxAttempts = 0;
+                attemptClick();
+            }
         }
     };
 
@@ -134,16 +169,16 @@ public final class PermissionClickService extends AccessibilityService {
             AaOverlayService.onOemSettingsClosed(pkg, cls);
         }
 
-        // Match either the actual activity class OR the Dialog class from SystemUI
-        // AlertActivity.dispatchPopulateAccessibilityEvent sets class to android.app.Dialog
-        boolean isPermDialog = USB_PERM_CLASS.equals(cls)
-                || (DIALOG_CLASS.equals(cls) && SYSTEMUI_PKG.equals(pkg));
+        // Match UsbPermissionActivity, UsbConfirmActivity ("Open Hackura when this USB device is connected?"),
+        // UsbResolverActivity, OR android.app.Dialog from SystemUI (AlertActivity.dispatchPopulateAccessibilityEvent).
+        boolean isPermDialog = CockpitLogic.isSystemUiUsbDialogClass(pkg, cls);
 
         if (isPermDialog) {
             long t = android.os.SystemClock.elapsedRealtime();
-            Log.i(TAG, "Potential USB permission dialog: class=" + cls + " pkg=" + pkg + " at " + t + "ms");
+            Log.i(TAG, "Potential USB permission/confirm dialog: class=" + cls + " pkg=" + pkg + " at " + t + "ms");
             handler.removeCallbacks(retryRunnable);
             retryCount = 0;
+            checkboxAttempts = 0;
             clicked = false;
             attemptClick();
         }
@@ -246,38 +281,118 @@ public final class PermissionClickService extends AccessibilityService {
         return TelemetrySample.IDS_UNKNOWN;
     }
 
+    private boolean isAnyUsbDialogVisible() {
+        AccessibilityNodeInfo active = getRootInActiveWindow();
+        if (active != null) {
+            try {
+                if (isUsbPermissionWindow(active) && namesOurApp(active)) return true;
+            } finally {
+                active.recycle();
+            }
+        }
+        List<AccessibilityWindowInfo> windows = null;
+        try {
+            windows = getWindows();
+            for (int i = 0; i < windows.size(); i++) {
+                AccessibilityNodeInfo wRoot = windows.get(i).getRoot();
+                if (wRoot == null) continue;
+                try {
+                    if (isUsbPermissionWindow(wRoot) && namesOurApp(wRoot)) return true;
+                } finally {
+                    wRoot.recycle();
+                }
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (windows != null) for (AccessibilityWindowInfo w : windows) w.recycle();
+        }
+        return false;
+    }
+
+    private void armUsbDialogYield() {
+        usbDialogActive = true;
+        AaOverlayService.onOemSettingsYield(USB_YIELD_KEY);
+        if (!usbYieldWatching) {
+            usbYieldWatching = true;
+            handler.removeCallbacks(usbYieldWatch);
+            handler.postDelayed(usbYieldWatch, 500L);
+        }
+    }
+
     private boolean isUsbPermissionWindow(AccessibilityNodeInfo root) {
-        // Verify this is a USB permission dialog, not some other SystemUI dialog.
+        // Verify this is a USB permission/confirm dialog, not some other SystemUI dialog.
         // Look for "USB" text anywhere in the tree as content validation.
         CharSequence pkg = root.getPackageName();
         if (pkg == null || !SYSTEMUI_PKG.equals(pkg.toString())) return false;
         List<AccessibilityNodeInfo> usbNodes = root.findAccessibilityNodeInfosByText("USB");
         if (usbNodes == null || usbNodes.isEmpty()) return false;
         for (AccessibilityNodeInfo n : usbNodes) n.recycle();
-        Log.i(TAG, "Confirmed USB permission dialog (SystemUI + USB text)");
         return true;
     }
 
     private boolean tryClickInRoot(AccessibilityNodeInfo root) {
-        // Only auto-accept USB permission dialogs that explicitly name our app (never Honda's dialogs or ADB debugging prompts).
+        // Only handle USB dialogs that explicitly name our app (never Honda's dialogs or ADB debugging prompts).
         if (!namesOurApp(root)) {
             Log.i(TAG, "USB_PERM_SKIPPED: dialog does not name Hackura");
             return false;
         }
-        // T73 (switch): tick SystemUI's "Use by default for this USB device" first. Android then saves
-        // this phone (usb_device_manager.xml) and grants it without any popup on later plug-ins,
-        // even after a power-off with auto-accept off. Undo: Honda Settings > Apps > Hackura > Clear defaults.
-        if (AppSettings.feature(this, AppSettings.REMEMBER_PHONE)) {
-            tickUseByDefault(root, 0);
+        // Immediately yield Hackura's overlay so Welcome/Launcher never steals touchpad focus or obscures
+        // the native SystemUI dialog (auto-restores cleanly once the dialog closes).
+        armUsbDialogYield();
+
+        // Respect explicit user authorization: only auto-accept when a main phone/device has been configured
+        // (never blanket-accept unknown devices in setup mode), while still yielding for manual confirmation.
+        boolean autoAllowed = PersistentMode.isEnabled(this) && !UsbHelperService.setupMode(this);
+        boolean rememberPhone = AppSettings.feature(this, AppSettings.REMEMBER_PHONE);
+        int cbState = inspectCheckbox(root, 0); // -1 = none, 0 = unchecked, 1 = checked
+        int action = CockpitLogic.nextUsbDialogAction(
+            true, true, autoAllowed, rememberPhone, cbState >= 0, cbState == 1, checkboxAttempts);
+
+        if (action == CockpitLogic.USB_ACT_YIELD_MANUAL) {
+            Log.i(TAG, "USB_DIALOG_YIELDED_MANUAL autoAllowed=" + autoAllowed
+                + " cbState=" + cbState + " cbAttempts=" + checkboxAttempts);
+            handler.removeCallbacks(retryRunnable);
+            return true; // stop auto-retry so user can check + tap OK peacefully without focus fighting
         }
+
+        if (action == CockpitLogic.USB_ACT_TICK_CHECKBOX) {
+            checkboxAttempts++;
+            boolean ticked = tickUseByDefault(root, 0);
+            Log.i(TAG, "USB_DIALOG_PHASE1_TICK attempt=" + checkboxAttempts + " clicked=" + ticked
+                + " (waiting " + CHECKBOX_SETTLE_MS + "ms to verify isChecked before OK)");
+            handler.removeCallbacks(retryRunnable);
+            handler.postDelayed(retryRunnable, CHECKBOX_SETTLE_MS);
+            return true; // phase 1 done; phase 2 will verify isChecked()==true before pressing OK
+        }
+
         if (clickButton(root, "OK") || clickButton(root, "Allow")) {
             long t = android.os.SystemClock.elapsedRealtime();
-            Log.i(TAG, "SUCCESS — clicked permission button on attempt " + retryCount + " at " + t + "ms");
+            Log.i(TAG, "SUCCESS — clicked USB confirm/permission OK on attempt " + retryCount
+                + " cbChecked=" + (cbState == 1) + " at " + t + "ms");
             clicked = true;
             handler.removeCallbacks(retryRunnable);
             return true;
         }
         return false;
+    }
+
+    /** Returns -1 if no CheckBox present, 0 if unchecked, 1 if checked. */
+    private int inspectCheckbox(AccessibilityNodeInfo node, int depth) {
+        if (node == null || depth > 12) return -1;
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try {
+                if ("android.widget.CheckBox".equals(String.valueOf(child.getClassName()))) {
+                    return child.isChecked() ? 1 : 0;
+                }
+                int sub = inspectCheckbox(child, depth + 1);
+                if (sub >= 0) return sub;
+            } finally {
+                child.recycle();
+            }
+        }
+        return -1;
     }
 
     /** The dialog text contains our app label (SystemUI writes the requesting app's label into the message). */
@@ -289,7 +404,7 @@ public final class PermissionClickService extends AccessibilityService {
         return found;
     }
 
-    /** Ticks the dialog's CheckBox (the only one in the SystemUI USB dialogs) if it is not ticked yet. */
+    /** Ticks the dialog's CheckBox (or its clickable parent container) if it is not ticked yet. */
     private boolean tickUseByDefault(AccessibilityNodeInfo node, int depth) {
         if (node == null || depth > 12) return false;
         for (int i = 0; i < node.getChildCount(); i++) {
@@ -299,8 +414,18 @@ public final class PermissionClickService extends AccessibilityService {
                 if ("android.widget.CheckBox".equals(String.valueOf(child.getClassName()))) {
                     if (child.isChecked()) { Log.i(TAG, "REMEMBER_PHONE checkbox already ticked"); return true; }
                     boolean ticked = child.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                    if (!ticked) {
+                        AccessibilityNodeInfo parent = child.getParent();
+                        if (parent != null) {
+                            try {
+                                if (parent.isClickable()) ticked = parent.performAction(AccessibilityNodeInfo.ACTION_CLICK);
+                            } finally {
+                                parent.recycle();
+                            }
+                        }
+                    }
                     Log.i(TAG, "REMEMBER_PHONE ticked 'use by default' result=" + ticked + " text=" + child.getText());
-                    return true;
+                    return ticked;
                 }
                 if (tickUseByDefault(child, depth + 1)) return true;
             } finally {
@@ -452,6 +577,9 @@ public final class PermissionClickService extends AccessibilityService {
         if (code == android.view.KeyEvent.KEYCODE_HOME && action == android.view.KeyEvent.ACTION_UP && !event.isCanceled()) {
             idsYieldWatching = false;
             handler.removeCallbacks(idsYieldWatch);
+            usbYieldWatching = false;
+            usbDialogActive = false;
+            handler.removeCallbacks(usbYieldWatch);
             AaOverlayService.onObservedHome();
         }
 
@@ -510,6 +638,10 @@ public final class PermissionClickService extends AccessibilityService {
         idsYieldWatching = false;
         handler.removeCallbacks(idsScanTask);
         handler.removeCallbacks(idsYieldWatch);
+        usbYieldWatching = false;
+        usbDialogActive = false;
+        handler.removeCallbacks(usbYieldWatch);
+        handler.removeCallbacks(startupUsbScan);
         super.onDestroy();
     }
 
@@ -525,9 +657,13 @@ public final class PermissionClickService extends AccessibilityService {
                 | AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
         setServiceInfo(info);
         keysObserved = true;
-        // Persistent mode: after boot the detector warning may already be showing when we connect.
+        // Persistent mode: after boot or OTA replace, a USB confirm/permission dialog or Honda detector warning
+        // may ALREADY be visible before AccessibilityManagerService finished binding us. Scan immediately.
         detectorRetries = 0;
         if (AppSettings.feature(this, AppSettings.AUTO_DISMISS)) handler.postDelayed(detectorRetry, 1000);
-        Log.i(TAG, "PermissionClickService connected — watching for USB permission dialogs");
+        handler.removeCallbacks(startupUsbScan);
+        handler.postDelayed(startupUsbScan, 250L);
+        handler.postDelayed(startupUsbScan, 1200L);
+        Log.i(TAG, "PermissionClickService connected — watching for USB confirm/permission dialogs");
     }
 }

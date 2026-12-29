@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 49,
+  "latestVehiclePublished": 52,
   "highlights": [
     {
       "id": "independent_welcome",
@@ -172,6 +172,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 52,
+      "scope": "both",
+      "text": "Fixed recurring startup USB permission dialog (UsbConfirmActivity) with startup scan, two-phase verified Use-by-Default checkbox commit, temporary overlay yield & Welcome deferral for manual confirmation, and automatic accessibility re-bind after OTA updates; redesigned the Android companion app with 4-tab navigation (Drive / Cockpit / Apps / Settings), progressive Welcome Car studio (Model -> OEM paint swatches -> Animation), and contextual Update hierarchy."
+    },
     {
       "minVehicle": 49,
       "scope": "vehicle",

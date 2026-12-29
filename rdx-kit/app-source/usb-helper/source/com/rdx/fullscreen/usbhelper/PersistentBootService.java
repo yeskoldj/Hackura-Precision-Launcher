@@ -56,28 +56,49 @@ public final class PersistentBootService extends Service {
         if (on && !helperStarted) {
             helperStarted = true;
             CarStart.watch(this);
-            startService(new Intent(this, UsbHelperService.class));
-            Log.i(TAG, "PERSIST_HELPER_STARTED");
+            startHelperWhenA11yReady(0);
             if (!welcomeTriggered && CarLauncherView.hasWelcomeEnabledCached(this)
                     && AaOverlayService.getInstance() == null) {
                 welcomeTriggered = true;
-                // Brief 4.5s grace period so Honda boot finishes cleanly before independent welcome launches
-                handler.postDelayed(new Runnable() {
-                    @Override public void run() {
-                        if (AaOverlayService.getInstance() == null && CarLauncherView.hasWelcomeEnabledCached(PersistentBootService.this)) {
-                            try {
-                                startService(new Intent(PersistentBootService.this, AaOverlayService.class)
-                                    .setAction(AaOverlayService.ACTION_IGNITION_WELCOME));
-                                Log.i(TAG, "PERSIST_IGNITION_WELCOME_LAUNCHED");
-                            } catch (RuntimeException e) {
-                                Log.w(TAG, "PERSIST_IGNITION_WELCOME_FAIL " + e.getClass().getSimpleName());
-                            }
-                        }
-                    }
-                }, 4500L);
+                // Brief 4.5s grace period so Honda boot finishes cleanly; defers if a USB permission dialog is active
+                scheduleWelcomeWhenClear(4500L, 0);
             }
         }
         if (last) { requested = false; Log.i(TAG, "PERSIST_BOOT_DONE a11y=" + on); stopSelf(); }
+    }
+
+    /** Waits up to 1.2s for AccessibilityManagerService to bind PermissionClickService before UsbHelperService polls. */
+    private void startHelperWhenA11yReady(final int waitedSteps) {
+        if (PermissionClickService.keysObserved || waitedSteps >= 6) {
+            startService(new Intent(this, UsbHelperService.class));
+            Log.i(TAG, "PERSIST_HELPER_STARTED a11yBound=" + PermissionClickService.keysObserved + " waitedSteps=" + waitedSteps);
+            return;
+        }
+        handler.postDelayed(new Runnable() {
+            @Override public void run() { startHelperWhenA11yReady(waitedSteps + 1); }
+        }, 200L);
+    }
+
+    /** Never launches the fullscreen Welcome overlay while SystemUI's USB confirm/permission dialog is active. */
+    private void scheduleWelcomeWhenClear(long delayMs, final int deferCount) {
+        handler.postDelayed(new Runnable() {
+            @Override public void run() {
+                if (PermissionClickService.usbDialogActive && deferCount < 15) {
+                    Log.i(TAG, "PERSIST_WELCOME_DEFERRED_FOR_USB_DIALOG step=" + deferCount);
+                    scheduleWelcomeWhenClear(1000L, deferCount + 1);
+                    return;
+                }
+                if (AaOverlayService.getInstance() == null && CarLauncherView.hasWelcomeEnabledCached(PersistentBootService.this)) {
+                    try {
+                        startService(new Intent(PersistentBootService.this, AaOverlayService.class)
+                            .setAction(AaOverlayService.ACTION_IGNITION_WELCOME));
+                        Log.i(TAG, "PERSIST_IGNITION_WELCOME_LAUNCHED");
+                    } catch (RuntimeException e) {
+                        Log.w(TAG, "PERSIST_IGNITION_WELCOME_FAIL " + e.getClass().getSimpleName());
+                    }
+                }
+            }
+        }, delayMs);
     }
 
     @Override public void onDestroy() { requested = false; if (handler != null) handler.removeCallbacksAndMessages(null); super.onDestroy(); }

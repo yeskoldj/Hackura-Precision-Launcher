@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.25** | Update from the app | **Yes: mirror52 (1-Tap Wi-Fi OTA)** — Startup USB permission popup root-cause fix (`UsbConfirmActivity`, verified checkbox commit, overlay yield & OTA re-bind) + Precision 4-Tab Phone App Redesign & Progressive Welcome Car Studio |
 | **5.6.24** | Update from the app | **Yes: mirror49 (1-Tap Wi-Fi OTA)** — OEM IDS Individual Settings yield/auto-restore, Dynamic Mode animation lag mitigation & Wireless AA Layout & Profiles GPU/SGX544 freeze fix |
 | **5.6.23** | Update from the app | Nothing to do if you have **mirror48** (Optional Instant Release Push via Firebase FCM HTTP v1 + GitHub OIDC, user-controlled toggle & deduplicated fallback) |
 | **5.6.22** | Update from the app | **Yes: mirror48 (1-Tap Wi-Fi OTA)** — Independent Ignition-Based Cinematic Welcome + Vehicle-Neutral first-time Hackura Precision intro |
@@ -38,6 +39,27 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.25 / Vehicle mirror52] - 2026-12-29
+
+Coordinated stability & UX release fixing the recurring startup USB permission dialog (reported by Jeff & confirmed by Jono) and delivering a comprehensive Precision 4-Tab Phone App UX/UI Redesign. *(Note: vehicle `versionCode` advances `49 → 52` to preserve clean Wi-Fi OTA upgrades for testers on reserved private builds `50`/`51`; all experimental Android Auto Cielo research remains strictly isolated off `main`.)*
+
+### Fixed (Vehicle `mirror52`)
+- **Persistent Startup USB Permission Popup (`CockpitLogic`, `PermissionClickService`, `BootBlockerReceiver`, `PersistentBootService`, `UsbHelperService`):**
+  - Added explicit matching for **`com.android.systemui.usb.UsbConfirmActivity`** (*"Open Hackura when this USB device is connected?"* / *"Use by default for this USB device"*) and `UsbResolverActivity` alongside `UsbPermissionActivity` and SystemUI `Dialog` (never matching `PackageInstaller`).
+  - Added startup USB dialog scanning inside `PermissionClickService.onServiceConnected()` (`250ms` & `1200ms`) so dialogs opened during boot *before* A11y bound are reliably caught.
+  - Replaced single-shot checkbox+OK clicking with a **two-phase verified checkbox commit** (`tick CheckBox` → wait `200ms` → verify `isChecked() == true` up to 3 attempts → ONLY THEN click `OK`/`Allow`) so Android 5.1.1 reliably persists defaults in `usb_device_manager.xml` across ignition cycles.
+  - Immediately yields Hackura's `TYPE_SYSTEM_ERROR` overlay (`AaOverlayService.onOemSettingsYield("com.android.systemui.usb")`) and defers `ACTION_IGNITION_WELCOME` while any SystemUI USB dialog is open — eliminating touchpad focus fighting during manual confirmation and auto-restoring Hackura once closed.
+  - Never blanket-accepts in setup mode without an explicitly configured main device; prevents `UsbHelperService` from spawning duplicate `requestPermission()` prompts while `UsbConfirmActivity` is already visible; waits up to `1.2s` for A11y binding before polling; and restarts `PersistentBootService` on `ACTION_MY_PACKAGE_REPLACED` after OTA updates.
+- Added regression suite (`tests/test-usb-permission-startup.py`).
+
+### Redesigned (Phone App `v5.6.25`)
+- **Precision 4-Tab Information Architecture (`MainActivity`, `PhoneUiPolicy`, `WelcomeCarPreviewView`):**
+  - Replaced the 4-screen monolithic scroll and oversized Settings modal with thumb-zone 4-tab navigation (**Drive · Cockpit · Apps · Settings**) and a persistent compact header with clickable live Diagnostics status bar.
+  - **Progressive Welcome Car Studio (`Cockpit` tab):** Live Canvas studio preview (`WelcomeCarPreviewView`) + 3-step progressive flow (**1. Model:** Neutral / Acura RDX / Acura TLX Type S → **2. OEM Paint Swatches:** shows ONLY the 5 colors for the chosen model → **3. Welcome Animation:** Off / Precision 3s / Sport 5s) with instant auto-save & sync.
+  - **Contextual Update Hierarchy (`PhoneUiPolicy.evaluateUpdates`):** Always prioritizes **Phone App (Step 1)** before **Vehicle Wi-Fi OTA (Step 2)** when both updates exist; highlights the single relevant action when only one exists; collapses to a single calm compact row when both are up to date; stops interrupting `mirror35+` users with a 3-screen startup changelog wall.
+  - **Visual & Accessibility Polish:** Single-line non-wrapping theme chips, 4 non-clipping Car Apps tabs (`Active / All / Video / Audio/Web`), restrained Quick Send hierarchy, consistent `PrecisionUi.ToggleRow` for instant push alerts, and progressive disclosure for Audio Sync, Vehicle Network, Entrance Motion, and Advanced/Developer tools.
+- Added regression suite (`tests/test-phone-ux-redesign.py`, 20/20 total host suites passing) and verified before/after screenshots on Android 13 emulator (`1080×2280`).
 
 ## [Phone 5.6.24 / Vehicle mirror49] - 2026-12-29
 

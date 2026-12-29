@@ -127,7 +127,9 @@ def main() -> int:
     assert "NEUTRAL_ID" in welcome_cars and "if (id == null || id.trim().isEmpty()) return null;" in welcome_cars, "WelcomeCars must default to vehicle-neutral when no car is selected"
 
     main_act = (ROOT / "phone-app/src/com/ysk/hackuracast/MainActivity.java").read_text(encoding="utf-8")
-    assert "Hackura Precision (Vehicle-Neutral)" in main_act, "Phone welcome picker missing Vehicle-Neutral option"
+    ui_pol = (ROOT / "phone-app/src/com/ysk/hackuracast/PhoneUiPolicy.java").read_text(encoding="utf-8")
+    assert "PhoneUiPolicy.MODEL_NEUTRAL" in main_act and "Vehicle-Neutral" in ui_pol, \
+        "Phone progressive welcome picker missing Vehicle-Neutral option"
 
     print("[OK] Independent Cinematic Welcome & vehicle-neutral first-time invariants verified.")
     return 0

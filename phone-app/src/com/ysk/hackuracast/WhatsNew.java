@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 49;
+    static final int LATEST_VEHICLE = 52;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -156,6 +156,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(52, "both", "Fixed recurring startup USB permission dialog (UsbConfirmActivity) with startup scan, two-phase verified Use-by-Default checkbox commit, temporary overlay yield & Welcome deferral for manual confirmation, and automatic accessibility re-bind after OTA updates; redesigned the Android companion app with 4-tab navigation (Drive / Cockpit / Apps / Settings), progressive Welcome Car studio (Model -> OEM paint swatches -> Animation), and contextual Update hierarchy."),
         new MinorFix(49, "vehicle", "Fixed OEM IDS Individual Settings (holding the physical IDS button) appearing behind Hackura — now temporarily yields without interrupting Android Auto, media, Standby, or Split Screen and auto-restores on close; reduced Dynamic Mode animation stutter via 450ms Binder debounce and quiet-clock pauses; eliminated occluded AA GPU overdraw and SGX544 PathCache/Typeface stalls in Layout & Profiles under Wireless AA."),
         new MinorFix(48, "both", "Decoupled the welcome animation from Android Auto and launcher visibility: upgrades aa.overlay.VIDEO in-place without interrupting playback, adds Honda OEM LCD ignition detection, prevents false replays on AA/Wi-Fi reconnects, yields immediately to reverse camera & OEM safety screens, and defaults first-time installs to a vehicle-neutral Hackura Precision intro."),
         new MinorFix(47, "both", "Fixed Full Tour freeze on Android 5.1.1 / PowerVR SGX544 (4-rect scrim + non-focus-stealing overlay + deferred mount), added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar, hardened Wi-Fi OTA busy-lock & GitHub ETag 304 caching, and brought Linux/macOS installer parity."),
@@ -190,6 +191,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.25", "52",
+            "52|Startup USB Permission Reliability Fix: fixes the recurring 'Open Hackura when this USB device is connected?' dialog (UsbConfirmActivity) with a boot-time scan, two-phase verified Use-by-Default checkbox commit (so Android 5.1.1 persists defaults across ignitions), temporary overlay yield & Welcome deferral if manual confirmation is needed, no duplicate requestPermission overlap, and automatic accessibility re-bind after Wi-Fi OTA updates.",
+            "|Precision 4-Tab Phone App Redesign: clean thumb-zone navigation (Drive / Cockpit / Apps / Settings), Progressive Welcome Car Studio (pick Acura RDX or TLX Type S first, then ONLY that model\u2019s OEM paint swatches with live studio preview), Contextual Update Hierarchy (always prioritizes Phone App before Vehicle OTA when both exist and collapses calmly when current), non-clipping category tabs, and progressive disclosure for Audio Sync, Network, and Advanced tools."},
         {"5.6.24", "49",
             "49|OEM IDS Individual Settings & Dynamic Mode Smoothness: holding the physical Acura IDS button now temporarily yields Hackura so Acura's native Individual Settings screen (engine, steering, suspension) opens cleanly on top without interrupting Android Auto, audio, Standby, or Split Screen, and automatically restores your session when closed; debounces accessibility IPC and pauses 1Hz clock redraws during Dynamic Mode animations to reduce stutter.",
             "49|Wireless AA Layout & Profiles Freeze Fix: eliminates hidden 1920x720 Android Auto TextureView GPU overdraw behind fullscreen Launcher/Menu/Tips, removes remaining SGX544 PathCache rounded-rect spotlight allocations, defers What's New guided-tip mount, and hoists preview font allocations out of onDraw."},

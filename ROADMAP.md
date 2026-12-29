@@ -12,6 +12,10 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Shipped & Completed
 
+### `v5.6.25-mirror52`
+- **Startup USB Permission Reliability Fix (`mirror52`):** Fixes the recurring `UsbConfirmActivity` startup popup with boot-time scan, two-phase verified Use-by-Default checkbox commit (`usb_device_manager.xml` persistence), overlay yield & Welcome deferral for focus-free manual confirmation, duplicate `requestPermission` suppression, and post-OTA accessibility re-bind (`versionCode 52` preserves clean OTA continuity over reserved private builds `50`/`51`).
+- **Precision 4-Tab Phone App Redesign (`v5.6.25`):** Thumb-zone bottom navigation (`Drive / Cockpit / Apps / Settings`), Progressive Welcome Car Studio (Model → model-specific OEM paint swatches → Animation + live studio preview), Contextual Update Hierarchy (Phone Step 1 → Vehicle Step 2, calm compact state when current), non-clipping category tabs, consistent toggles, and progressive disclosure for advanced/network controls.
+
 ### `v5.6.24-mirror49`
 - **OEM IDS Individual Settings & Dynamic Mode Smoothness:** Holding the physical Acura IDS button temporarily yields Hackura (`com.honda.ids.PersonalIDSActivity`) without stopping Android Auto, media, Standby, or Split Screen, and auto-restores on close (canceling on physical Home); debounces `VehicleIDSDialog` accessibility IPC (`450ms`) and pauses 1Hz clock redraws (`3.2s`) during Dynamic Mode animations.
 - **Wireless AA Layout & Profiles Freeze Fix:** Eliminates hidden `1920×720` Android Auto `TextureView` GPU overdraw behind fullscreen Launcher/Menu/Tour, replaces `CoachTourOverlayView` `drawRoundRect` `PathCache` allocations with axis-aligned `drawRect` borders + `LAYER_TYPE_NONE`, defers `What's New → Show me` mount, and hoists preview `Typeface.create()` out of `onDraw()`.

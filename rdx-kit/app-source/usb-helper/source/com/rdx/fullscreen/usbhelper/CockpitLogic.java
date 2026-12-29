@@ -344,6 +344,47 @@ final class CockpitLogic {
         return "com.android.systemui".equals(pkg) || "android".equals(pkg);
     }
 
+    static final int USB_ACT_IGNORE = 0, USB_ACT_YIELD_MANUAL = 1, USB_ACT_TICK_CHECKBOX = 2, USB_ACT_CLICK_OK = 3;
+    static final int USB_MAX_CHECKBOX_TRIES = 3;
+
+    /**
+     * Matches Android 5.1.1 SystemUI USB authorization/confirm dialogs:
+     * - UsbPermissionActivity ("Allow the app Hackura to access the USB device?")
+     * - UsbConfirmActivity ("Open Hackura when this USB device is connected?" + "Use by default")
+     * - UsbResolverActivity (chooser if another app matches)
+     * - android.app.Dialog emitted by com.android.systemui AlertActivity
+     * Never matches PackageInstaller or non-SystemUI packages.
+     */
+    static boolean isSystemUiUsbDialogClass(String pkg, String cls) {
+        String p = pkg == null ? "" : pkg.trim();
+        String c = cls == null ? "" : cls.trim();
+        if (!"com.android.systemui".equals(p)) return false;
+        return "com.android.systemui.usb.UsbPermissionActivity".equals(c)
+            || "com.android.systemui.usb.UsbConfirmActivity".equals(c)
+            || "com.android.systemui.usb.UsbResolverActivity".equals(c)
+            || "android.app.Dialog".equals(c);
+    }
+
+    /**
+     * Two-phase USB dialog authorization policy:
+     * 1) Never clicks a dialog that doesn't explicitly contain "USB" + Hackura's label.
+     * 2) If Remember Phone is ON and the checkbox is unchecked, ticks the checkbox FIRST and waits
+     *    for SystemUI to commit isChecked()==true before clicking OK (so usb_device_manager.xml persists).
+     * 3) If auto-accept is not allowed (e.g. setup mode without a configured main device) or checkbox
+     *    cannot be verified checked after USB_MAX_CHECKBOX_TRIES, yields cleanly for manual user confirmation.
+     */
+    static int nextUsbDialogAction(boolean namesHackura, boolean hasUsbText, boolean autoAcceptAllowed,
+                                   boolean rememberPhone, boolean hasCheckbox, boolean checkboxChecked,
+                                   int checkboxAttempts) {
+        if (!namesHackura || !hasUsbText) return USB_ACT_IGNORE;
+        if (!autoAcceptAllowed) return USB_ACT_YIELD_MANUAL;
+        if (rememberPhone && hasCheckbox && !checkboxChecked) {
+            if (checkboxAttempts < USB_MAX_CHECKBOX_TRIES) return USB_ACT_TICK_CHECKBOX;
+            return USB_ACT_YIELD_MANUAL;
+        }
+        return USB_ACT_CLICK_OK;
+    }
+
     /**
      * Pure state machine governing temporary overlay yield for native Acura OEM IDS Individual Settings
      * (without terminating Android Auto, media playback, or Standby) and automatic session restore on close.

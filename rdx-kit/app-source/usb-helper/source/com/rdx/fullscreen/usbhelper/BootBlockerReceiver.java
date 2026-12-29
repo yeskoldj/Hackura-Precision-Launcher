@@ -42,7 +42,9 @@ public class BootBlockerReceiver extends BroadcastReceiver {
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action)) {
             boolean restored = AppSettings.restoreWirelessAfterOta(context);
             int cleaned = VehicleOtaManager.cleanupInstalledStagedApks(context);
-            Log.i("RDX.PERSIST", "PACKAGE_REPLACED restoredWireless=" + restored + " cleanedOta=" + cleaned);
+            boolean persistent = PersistentMode.isEnabled(context);
+            Log.i("RDX.PERSIST", "PACKAGE_REPLACED restoredWireless=" + restored + " cleanedOta=" + cleaned + " persistent=" + persistent);
+            if (persistent) PersistentBootService.startOnce(context, "package-replaced");
             return;
         }
         if (!Intent.ACTION_BOOT_COMPLETED.equals(action)) {

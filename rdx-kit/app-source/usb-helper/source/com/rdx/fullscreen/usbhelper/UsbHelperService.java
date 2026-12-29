@@ -565,6 +565,10 @@ public final class UsbHelperService extends Service {
                     }
                     return;
                 }
+                if (PermissionClickService.usbDialogActive) {
+                    log("SystemUI USB confirm/permission dialog already active — waiting instead of spawning duplicate requestPermission");
+                    return;
+                }
                 attempts++;
                 log("Connection stable " + stable + "ms. Requesting permission (attempt "
                     + attempts + "/" + MAX_RETRIES + ") for " + path
