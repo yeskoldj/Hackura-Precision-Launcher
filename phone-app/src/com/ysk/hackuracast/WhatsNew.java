@@ -189,6 +189,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.23", "",
+            "|Instant Release Push Notifications (Optional FCM): get notified immediately when official Hackura releases publish via Google Firebase Cloud Messaging (free Spark plan, OIDC zero-key GitHub Actions). Toggle ON/OFF anytime under Settings \u2192 Updates & Notifications; existing 2-hour OTA polling remains active as a fallback with strict deduplication so you never get duplicate alerts. Phone-only update (vehicle stays on mirror48)."},
         {"5.6.22", "48",
             "48|Independent Ignition-Based Cinematic Welcome: plays once per genuine vehicle ignition cycle across wired AA, built-in Wireless AA, dongles, Bluetooth-only, or no phone connected; Android Auto initializes silently in the background without interrupting playback and transitions smoothly to your configured startup screen (Precision Launcher or Android Auto); preserves manual skip and reverse camera / OEM safety priority.",
             "48|Vehicle-Neutral First-Time Welcome: first-time installations play a premium vehicle-neutral Hackura Precision cinematic intro until you choose your Acura model & OEM color in Phone Settings \u2192 Welcome Car, which then automatically replaces and caches your personalized 3D animation locally for future startups."},

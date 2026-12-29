@@ -1,4 +1,4 @@
-# Hackura Precision Edition (0.9-T400-mirror48 + Hackura Launcher v5.6.22) - Windows PowerShell CLI Installer
+# Hackura Precision Edition (0.9-T400-mirror48 + Hackura Launcher v5.6.23) - Windows PowerShell CLI Installer
 # Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 # Core Hackura by bustinjon: https://github.com/bustinjon/RDX-ReverseEngineering-public
 # Precision Launcher, Hackura Launcher & Windows CLI by: Yeremi Rosa (@yeskoldj)
@@ -851,7 +851,7 @@ function Install-Phone {
     }
 
     Write-Host ''
-    Write-Host '=== [Phone] Installing Hackura Launcher v5.6.22 onto your Android phone ==='
+    Write-Host '=== [Phone] Installing Hackura Launcher v5.6.23 onto your Android phone ==='
     $srv = Ensure-AdbServer -Adb $adb
     if (-not $srv.Ok) {
         Write-Status -Tag 'WARN' -Message ("ADB daemon did not start cleanly: " + $srv.Detail)
@@ -870,7 +870,7 @@ function Install-Phone {
 
         $phone = $resolved.Phone
         Write-Status -Tag 'OK' -Message ("Phone detected: {0} (Android {1}, serial {2})" -f $phone.Model, $phone.AndroidVersion, $phone.MaskedSerial)
-        Write-Status -Tag 'STEP' -Message 'Installing Hackura Launcher v5.6.22...'
+        Write-Status -Tag 'STEP' -Message 'Installing Hackura Launcher v5.6.23...'
 
         $inst = Invoke-AdbTool -Adb $adb -Arguments @('-s', $phone.Serial, 'install', '-r', $PhoneApk) -TimeoutSec 120
         $instOk = ($inst.ExitCode -eq 0) -and ($inst.Combined -notmatch '(?m)^Failure\s*\[')
@@ -878,7 +878,7 @@ function Install-Phone {
         if ($instOk) {
             $pkgRes = Invoke-AdbTool -Adb $adb -Arguments @('-s', $phone.Serial, 'shell', 'pm', 'path', $PhonePkg) -TimeoutSec 15
             if ($pkgRes.ExitCode -eq 0 -and ($pkgRes.StdOut -match '(?m)^package:')) {
-                Write-Status -Tag 'OK' -Message ("Hackura Launcher v5.6.22 ({0}) installed and verified on {1}." -f $PhonePkg, $phone.Model)
+                Write-Status -Tag 'OK' -Message ("Hackura Launcher v5.6.23 ({0}) installed and verified on {1}." -f $PhonePkg, $phone.Model)
                 return 'installed'
             }
             Write-Status -Tag 'WARN' -Message "Install command completed, but $PhonePkg could not be verified on the phone."
@@ -920,7 +920,7 @@ function Invoke-FullAuto {
     Write-Host ' Hackura Precision Edition - Full Guided Install (RDX/TLX + Phone)'
     Write-Host '================================================================='
     Write-Host 'Stage 1/2: Install Hackura 0.9-T400-mirror48 on Acura RDX / TLX (ADB mode)'
-    Write-Host 'Stage 2/2: Install Hackura Launcher v5.6.22 on your Android phone'
+    Write-Host 'Stage 2/2: Install Hackura Launcher v5.6.23 on your Android phone'
     Write-Host ''
 
     Write-Status -Tag 'STEP' -Message '[Stage 1/2] Acura RDX / TLX Head Unit (0.9-T400-mirror48)'
@@ -935,7 +935,7 @@ function Invoke-FullAuto {
 
     # Stage 1 is now complete and will NEVER be reinstalled during Stage 2 retries/recovery.
     Write-Host ''
-    Write-Status -Tag 'STEP' -Message '[Stage 2/2] Android Phone (Hackura Launcher v5.6.22)'
+    Write-Status -Tag 'STEP' -Message '[Stage 2/2] Android Phone (Hackura Launcher v5.6.23)'
     Write-Host '1. Unplug your PC from the car.'
     Write-Host '2. Plug your Android phone into this PC with a USB data cable (USB debugging enabled).'
     Read-Host 'Press Enter when your Android phone is connected (or press Enter to see Retry/Skip options)' | Out-Null
@@ -945,7 +945,7 @@ function Invoke-FullAuto {
     Write-Host ''
     if ($phoneResult -eq 'installed') {
         Write-Host '================================================================='
-        Write-Status -Tag 'OK' -Message 'ALL DONE! Acura RDX/TLX (0.9-T400-mirror48) & Phone (v5.6.22) are ready.'
+        Write-Status -Tag 'OK' -Message 'ALL DONE! Acura RDX/TLX (0.9-T400-mirror48) & Phone (v5.6.23) are ready.'
         Write-Host '================================================================='
     } elseif ($phoneResult -eq 'skipped') {
         Write-Host '================================================================='
@@ -1008,7 +1008,7 @@ function Show-VehicleToolsMenu {
 
 function Show-Usage {
     Write-Host @'
-Hackura Precision Edition (0.9-T400-mirror48 + Hackura Launcher v5.6.22) - Windows Installer
+Hackura Precision Edition (0.9-T400-mirror48 + Hackura Launcher v5.6.23) - Windows Installer
 Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 Upstream: https://github.com/bustinjon/RDX-ReverseEngineering-public
 
@@ -1016,7 +1016,7 @@ Recommended (Windows - no ExecutionPolicy setup needed):
   Double-click install-hackura-launcher.cmd
   install-hackura-launcher.cmd auto           Full guided install: Acura RDX/TLX -> Android Phone
   install-hackura-launcher.cmd vehicle        Guarded RDX/TLX install: Check -> Compat -> Stage/Build -> Install
-  install-hackura-launcher.cmd phone          Install Hackura Launcher v5.6.22 onto connected Android phone
+  install-hackura-launcher.cmd phone          Install Hackura Launcher v5.6.23 onto connected Android phone
   install-hackura-launcher.cmd vehicle-menu   Open RDX/TLX console tools menu (Check/Compat/Uninstall/Logs)
 
 Direct PowerShell usage:
@@ -1031,9 +1031,9 @@ try {
         while ($true) {
             Write-Host ''
             Write-Host '=== Hackura Precision Edition (Acura RDX / TLX + Phone) - Windows CLI ==='
-            Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror48 -> Phone v5.6.22)'
+            Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror48 -> Phone v5.6.23)'
             Write-Host '2) Install Vehicle Only    (Check -> Compat -> Stage/Build -> Install on Acura RDX / TLX)'
-            Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.6.22 on Android phone via ADB)'
+            Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.6.23 on Android phone via ADB)'
             Write-Host '4) Rebuild Phone APK       (Compile & sign HackuraLauncher.apk from source)'
             Write-Host '5) Vehicle Tools Menu      (Check, Compat, Uninstall, Car Logs, Devices)'
             Write-Host '0) Exit'

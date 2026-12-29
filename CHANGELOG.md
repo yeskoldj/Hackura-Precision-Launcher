@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.23** | Update from the app | Nothing to do if you have **mirror48** (Optional Instant Release Push via Firebase FCM HTTP v1 + GitHub OIDC, user-controlled toggle & deduplicated fallback) |
 | **5.6.22** | Update from the app | **Yes: mirror48 (1-Tap Wi-Fi OTA)** — Independent Ignition-Based Cinematic Welcome + Vehicle-Neutral first-time Hackura Precision intro |
 | **5.6.21** | Update from the app | **Yes: mirror47 (1-Tap Wi-Fi OTA)** — Full Tour SGX544 freeze fix, Native Sport Performance Timers (0-30 / 0-60 / 1/8 / 1/4 / 60-0 / Peak G), Volume HUD styles, Now Playing progress bar, OTA/ETag reliability fixes & Linux/macOS installer parity |
 | **5.6.20** | Update from the app | **Yes: mirror46 (1-Tap Wi-Fi OTA)** — Auto-pause Hackura Wireless AA during Vehicle OTA + 1-tap Pause Wireless AA |
@@ -36,6 +37,20 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.23 / Vehicle mirror48] - 2026-12-29
+
+Phone-only release adding optional **Instant Release Push Notifications** powered by **Firebase Cloud Messaging HTTP v1** and **GitHub Actions Workload Identity Federation (OIDC)** — zero permanent service account keys, free Firebase Spark plan (`billingEnabled: false`), zero credentials in the public repository, and zero changes to the vehicle APK.
+
+### Added
+- **Instant Release Push (`phone-app` ONLY — `FcmPushManager`, `HackuraFcmService`, `FcmInitProvider`, `FcmReleasePolicy`):**
+  - Subscribes to `hackura_releases` topic when enabled; user-controlled ON/OFF toggle under **Hackura Settings → Updates & Notifications**.
+  - Shares `notified_key` deduplication and `hackura_updates_v2` notification channel with `AppUpdater`'s 2-hour `UpdateCheckJobService` polling fallback so duplicate notifications never fire and already-current devices are never alerted.
+  - Android client config (`phone-app/fcm-client.properties`) is gitignored and restricted in GCP strictly to `com.ysk.hackuracast` + production SHA-1; community source builds without it degrade cleanly to 2-hour OTA polling.
+- **GitHub Actions OIDC Release Notifier (`.github/workflows/release-notify.yml`):**
+  - Authenticates via Workload Identity Federation (`google-github-actions/auth@v2`, `create_credentials_file: false`, zero permanent keys) restricted exclusively to `yeskoldj/Hackura-Precision-Launcher` and trusted release workflows (`release-notify.yml` / `release.yml`).
+  - Supports `release: [published]`, `workflow_call` (runs reliably even when releases are published by GitHub Actions itself), and `workflow_dispatch`.
+- Added regression suite (`tests/test-fcm-push.py`).
 
 ## [Phone 5.6.22 / Vehicle mirror48] - 2026-12-29
 

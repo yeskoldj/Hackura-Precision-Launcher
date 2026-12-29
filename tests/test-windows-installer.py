@@ -280,7 +280,7 @@ def test_full_connection_recovery_matrix():
         assert 'Acura head unit is still connected' in r.stdout
         assert 'USB debugging is not authorized yet' in r.stdout
         assert 'Detected an offline ADB device' in r.stdout
-        assert '[OK] Hackura Launcher v5.6.22' in r.stdout
+        assert '[OK] Hackura Launcher v5.6.23' in r.stdout
         st = json.loads(state.read_text(encoding='utf-8'))
         assert st.get('reconnect_calls', 0) >= 1, 'Expected automatic adb reconnect offline'
         assert all(t['serial'] != 'CARRDX01' for t in st.get('install_targets', [])), 'Must NEVER install phone app onto car!'
@@ -365,7 +365,7 @@ def test_stage1_idempotency_retry_skip_cancel():
 
 def test_paths_with_spaces_phone_only():
     with tempfile.TemporaryDirectory() as td:
-        spaced = Path(td) / 'Hackura Precision (Test Folder) v5.6.22'
+        spaced = Path(td) / 'Hackura Precision (Test Folder) v5.6.23'
         (spaced / 'phone-app').mkdir(parents=True)
         (spaced / 'rdx-kit/installer/logs').mkdir(parents=True)
         shutil.copy2(PS1_FILE, spaced / 'install-hackura-launcher.ps1')
@@ -385,10 +385,10 @@ def test_paths_with_spaces_phone_only():
             [PWSH, '-NoLogo', '-NoProfile', '-File', str(spaced / 'install-hackura-launcher.ps1'), 'phone', '-AdbPath', str(mock_adb)],
             capture_output=True, text=True, check=True
         )
-        assert '[OK] Hackura Launcher v5.6.22' in r.stdout, r.stdout + r.stderr
+        assert '[OK] Hackura Launcher v5.6.23' in r.stdout, r.stdout + r.stderr
         st = json.loads(state.read_text(encoding='utf-8'))
         assert st['install_targets'][0]['exists'], 'APK path with spaces was mangled!'
-        assert 'Hackura Precision (Test Folder) v5.6.22' in st['install_targets'][0]['apk']
+        assert 'Hackura Precision (Test Folder) v5.6.23' in st['install_targets'][0]['apk']
     print('[7/9] Phone-only CLI flow in directory containing spaces & parentheses: PASS')
 
 

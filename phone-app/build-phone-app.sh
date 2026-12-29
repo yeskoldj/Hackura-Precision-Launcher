@@ -8,13 +8,18 @@ if [[ -d "$KIT_PREREQS/android-sdk" ]]; then SDK="$KIT_PREREQS/android-sdk"; els
 BT="$SDK/build-tools/32.0.0"
 ANDROID_JAR="$SDK/platforms/android-33/android.jar"
 
+bash "$APP_DIR/fetch-fcm-libs.sh"
+FCM_LIB_DIR="$APP_DIR/prereqs/fcm-libs"
+FCM_JARS=("$FCM_LIB_DIR"/*.jar)
+FCM_CP="$(IFS=:; echo "${FCM_JARS[*]}")"
+
 BUILD="$APP_DIR/build"
 rm -rf "$BUILD"
-mkdir -p "$BUILD/classes" "$BUILD/dex"
+mkdir -p "$BUILD/classes" "$BUILD/dex" "$BUILD/assets"
 
 echo "=== 1/5 Compiling Java sources (JDK 17 -> Android API 29-33) ==="
 "$JDK/bin/javac" -encoding UTF-8 --release 8 -nowarn -Xlint:-options \
-  -classpath "$ANDROID_JAR" \
+  -classpath "$ANDROID_JAR:$FCM_CP" \
   -d "$BUILD/classes" \
   "$APP_DIR/src/com/ysk/hackuracast/MainActivity.java" \
   "$APP_DIR/src/com/ysk/hackuracast/PhoneLoginActivity.java" \
@@ -35,23 +40,35 @@ echo "=== 1/5 Compiling Java sources (JDK 17 -> Android API 29-33) ==="
   "$APP_DIR/src/com/ysk/hackuracast/UpdateCheckJobService.java" \
   "$APP_DIR/src/com/ysk/hackuracast/PhoneCoachLogic.java" \
   "$APP_DIR/src/com/ysk/hackuracast/PhoneCoachOverlay.java" \
-  "$APP_DIR/src/com/ysk/hackuracast/PrecisionUi.java"
+  "$APP_DIR/src/com/ysk/hackuracast/PrecisionUi.java" \
+  "$APP_DIR/src/com/ysk/hackuracast/FcmReleasePolicy.java" \
+  "$APP_DIR/src/com/ysk/hackuracast/FcmPushManager.java" \
+  "$APP_DIR/src/com/ysk/hackuracast/FcmInitProvider.java" \
+  "$APP_DIR/src/com/ysk/hackuracast/HackuraFcmService.java"
 
 echo "=== 2/5 DEXing with D8 ==="
 "$JDK/bin/jar" cf "$BUILD/classes.jar" -C "$BUILD/classes" .
 "$JDK/bin/java" -cp "$BT/lib/d8.jar" com.android.tools.r8.D8 \
-  --min-api 29 --lib "$ANDROID_JAR" --output "$BUILD/dex" "$BUILD/classes.jar"
+  --min-api 29 --lib "$ANDROID_JAR" --output "$BUILD/dex" "$BUILD/classes.jar" "${FCM_JARS[@]}"
 
 echo "=== 3/5 Packaging APK with aapt ==="
+cp -a "$APP_DIR/assets/." "$BUILD/assets/"
+if [[ -f "$APP_DIR/fcm-client.properties" ]]; then
+  cp "$APP_DIR/fcm-client.properties" "$BUILD/assets/fcm-client.properties"
+  echo "  embedded build-time FCM client config (gitignored, Android-restricted)"
+else
+  echo "  no local fcm-client.properties found (polling fallback mode)"
+fi
+
 "$BT/aapt" package -f \
   -M "$APP_DIR/AndroidManifest.xml" \
   -S "$APP_DIR/res" \
-  -A "$APP_DIR/assets" \
+  -A "$BUILD/assets" \
   -I "$ANDROID_JAR" \
   -F "$BUILD/base.apk"
 
 cp "$BUILD/base.apk" "$BUILD/unsigned.apk"
-(cd "$BUILD/dex" && zip -q "$BUILD/unsigned.apk" classes.dex)
+(cd "$BUILD/dex" && zip -q "$BUILD/unsigned.apk" classes*.dex)
 
 echo "=== 4/5 Aligning & signing HackuraLauncher.apk ==="
 "$BT/zipalign" -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"

@@ -1058,6 +1058,7 @@ public final class MainActivity extends Activity {
         AppUpdater.listener = this::paintUpdate;
         paintUpdate();
         AppUpdater.checkOncePerDay(this);
+        FcmPushManager.initAndSync(this);
         IntentFilter f = new IntentFilter(CastService.ACTION_STATE);
         if (Build.VERSION.SDK_INT >= 33) registerReceiver(stateReceiver, f, Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(stateReceiver, f);
@@ -1465,7 +1466,48 @@ public final class MainActivity extends Activity {
         panel.addView(find, marginBottom(10));
         panel.addView(makeRowBtn("Safety & Liability Notice", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, v -> showSafetyDisclaimerIfNeeded(true)), marginBottom(14));
 
-        // --- Section 3: Developer / Tester Tools ---
+        // --- Section 3: Instant Release Push Notifications (Optional FCM + 2h Polling Fallback) ---
+        View sepPush = new View(this);
+        sepPush.setBackgroundColor(BORDER_SUBTLE);
+        panel.addView(sepPush, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+        panel.addView(new View(this), new LinearLayout.LayoutParams(1, dp(12)));
+        panel.addView(makeSectionLabel("UPDATES & NOTIFICATIONS"), marginBottom(8));
+        final boolean[] pushEnabled = new boolean[] { FcmPushManager.isPushEnabled(this) };
+        LinearLayout pushRow = new LinearLayout(this);
+        pushRow.setOrientation(LinearLayout.HORIZONTAL);
+        pushRow.setGravity(Gravity.CENTER_VERTICAL);
+        pushRow.setPadding(dp(12), dp(10), dp(12), dp(10));
+        pushRow.setClickable(true);
+        LinearLayout pushTextCol = new LinearLayout(this);
+        pushTextCol.setOrientation(LinearLayout.VERTICAL);
+        pushTextCol.addView(makeText("Instant release push alerts", 13.5f, PrecisionUi.TEXT_PRIMARY, true));
+        pushTextCol.addView(makeText(
+            FcmPushManager.isConfigured(this)
+                ? "Notify immediately when an official release ships (2h background check stays as fallback)."
+                : "Using 2h background OTA checks (push not configured in this local build).",
+            11.5f, TEXT_MUTED, false));
+        pushRow.addView(pushTextCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView pushPill = makeText("", 12, Color.WHITE, true);
+        pushPill.setPadding(dp(12), dp(6), dp(12), dp(6));
+        LinearLayout.LayoutParams ppLp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
+        ppLp.leftMargin = dp(10);
+        pushRow.addView(pushPill, ppLp);
+        final Runnable paintPushToggle = new Runnable() {
+            @Override public void run() {
+                boolean on = pushEnabled[0];
+                pushRow.setBackground(PrecisionUi.rippleRounded(
+                    on ? 0xFF132036 : BG_INPUT, dp(12),
+                    on ? 0xAA38BDF8 : BORDER_SUBTLE, dp(1), 0x26FFFFFF));
+                pushPill.setText(on ? "ON" : "OFF");
+                pushPill.setTextColor(on ? Color.WHITE : TEXT_MUTED);
+                pushPill.setBackground(makeRounded(on ? PrecisionUi.ACCENT_BLUE : 0xFF1F2937, dp(10), 0, 0));
+            }
+        };
+        pushRow.setOnClickListener(v -> { pushEnabled[0] = !pushEnabled[0]; paintPushToggle.run(); });
+        paintPushToggle.run();
+        panel.addView(pushRow, marginBottom(14));
+
+        // --- Section 4: Developer / Tester Tools ---
         View sepDev = new View(this);
         sepDev.setBackgroundColor(BORDER_SUBTLE);
         panel.addView(sepDev, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
@@ -1504,6 +1546,7 @@ public final class MainActivity extends Activity {
                 catalogState.entranceAnim = pickedAnim[0];
                 catalogState.welcomeAnim = pickedWelcome[0];
                 catalogState.welcomeCar = pickedCar[0];
+                FcmPushManager.setPushEnabled(this, pushEnabled[0]);
                 saveAndSyncCatalog();
                 if (dlgHolder[0] != null && dlgHolder[0].isShowing()) dlgHolder[0].dismiss();
                 Toast.makeText(this, "Settings saved & synced", Toast.LENGTH_SHORT).show();

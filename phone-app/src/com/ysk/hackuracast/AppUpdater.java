@@ -222,17 +222,31 @@ final class AppUpdater {
         }
     }
 
+    static void invalidateEtagCache(Context c) {
+        if (c == null) return;
+        c.getApplicationContext().getSharedPreferences("hackura_update", Context.MODE_PRIVATE)
+            .edit().remove("releases_etag").remove("checked").apply();
+    }
+
     /** Posts a single non-spam Android notification when a newer phone or vehicle update is found. */
     private static void notifyIfUpdateAvailable(Context c, Release phoneUpd, VehicleRelease vehRel, int carVer) {
         boolean hasPhone = phoneUpd != null;
         boolean hasVeh = vehRel != null && carVer > 0 && vehRel.mirrorVersion > carVer;
-        if (!hasPhone && !hasVeh) return;
-        String key = (hasPhone ? phoneUpd.version : "-") + "/m" + (hasVeh ? vehRel.mirrorVersion : 0);
-        SharedPreferences p = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
-        if (key.equals(p.getString("notified_key", ""))) return;
+        postUpdateNotification(c, hasPhone ? phoneUpd.version : "", hasVeh ? vehRel.mirrorVersion : 0, hasPhone, hasVeh);
+    }
+
+    /**
+     * Shared notification publisher used by BOTH 2-hour OTA polling and instant FCM push so
+     * channel hackura_updates_v2, notification ID 4043, and notified_key deduplication stay unified.
+     */
+    static boolean postUpdateNotification(Context c, String phoneVer, int vehVer, boolean hasPhone, boolean hasVeh) {
+        if (c == null || (!hasPhone && !hasVeh)) return false;
+        String key = FcmReleasePolicy.dedupKey(phoneVer, vehVer, hasPhone, hasVeh);
+        SharedPreferences p = c.getApplicationContext().getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
+        if (key.equals(p.getString("notified_key", ""))) return false;
         try {
             android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
-            if (nm == null) return;
+            if (nm == null) return false;
             String chId = "hackura_updates_v2";
             if (Build.VERSION.SDK_INT >= 26) {
                 android.app.NotificationChannel ch = new android.app.NotificationChannel(
@@ -243,13 +257,13 @@ final class AppUpdater {
             String title;
             String text;
             if (hasPhone && hasVeh) {
-                title = "Hackura Update Ready: v" + phoneUpd.version + " & mirror" + vehRel.mirrorVersion;
-                text = "Tap to update your phone app and send vehicle mirror" + vehRel.mirrorVersion + " over Wi-Fi.";
+                title = "Hackura Update Ready: v" + phoneVer + " & mirror" + vehVer;
+                text = "Tap to update your phone app and send vehicle mirror" + vehVer + " over Wi-Fi.";
             } else if (hasPhone) {
-                title = "Hackura Phone Update Ready: v" + phoneUpd.version;
+                title = "Hackura Phone Update Ready: v" + phoneVer;
                 text = "Phone app update available. Tap to review What's New and install.";
             } else {
-                title = "Acura Vehicle Update Ready: mirror" + vehRel.mirrorVersion;
+                title = "Acura Vehicle Update Ready: mirror" + vehVer;
                 text = "Connect Hands-Free Standby and tap Download & Update Vehicle (no laptop needed).";
             }
             Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -266,7 +280,10 @@ final class AppUpdater {
                 .setContentIntent(pi);
             nm.notify(4043, b.build());
             p.edit().putString("notified_key", key).apply();
-        } catch (Throwable ignored) { }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     /** Formats the update-check status line, comparing the vehicle release against the car's installed mirror version. */

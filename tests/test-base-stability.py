@@ -128,10 +128,14 @@ with tempfile.TemporaryDirectory() as td:
     if dex_size < 100000:
         raise AssertionError(f'Unexpectedly small classes.dex: {dex_size}')
 
+    fcm_lib_dir = root / 'phone-app/prereqs/fcm-libs'
+    if not fcm_lib_dir.is_dir() or not list(fcm_lib_dir.glob('*.jar')):
+        subprocess.run(['bash', str(root / 'phone-app/fetch-fcm-libs.sh')], check=True, env=env)
+    phone_cp = os.pathsep.join([str(android_jar)] + [str(j) for j in sorted(fcm_lib_dir.glob('*.jar'))])
     phone_srcs = sorted((root / 'phone-app/src').rglob('*.java'))
     subprocess.run([
         str(jdk / 'javac'), '-encoding', 'UTF-8', '-source', '8', '-target', '8',
-        '-nowarn', '-Xlint:-options', '-cp', str(android_jar),
+        '-nowarn', '-Xlint:-options', '-cp', phone_cp,
         '-d', str(phone_dir), *[str(s) for s in phone_srcs],
     ], check=True, env=env)
     print(f'PASS: Vehicle ({len(veh_srcs)} files -> {dex_size} B classes.dex) & Phone App ({len(phone_srcs)} files)')

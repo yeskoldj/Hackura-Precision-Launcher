@@ -1,4 +1,4 @@
-# Private signing keys & passwords (NEVER commit!)
+# Private signing keys, passwords & local Firebase client config (NEVER commit!)
 *.p12
 *.jks
 *.keystore
@@ -8,6 +8,9 @@
 *.idsig
 rdx-kit/owner-key
 phone-app/hackuracast-signing.*
+phone-app/fcm-client.properties
+phone-app/prereqs/
+google-services.json
 
 # Proprietary vehicle-extracted binaries & car-specific data (NEVER commit!)
 rdx-cluster-inspect/
