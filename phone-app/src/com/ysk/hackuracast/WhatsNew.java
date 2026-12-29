@@ -154,6 +154,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.13", "",
+            "|Precision OLED Phone Redesign: completely replaced legacy gray Android AlertDialogs, CheckBoxes, RadioButtons, and flat shadows with obsidian dark-glass modals, animated toggle switches, ripple pill buttons, OEM paint-swatch Welcome Car picker, and focus-reactive inputs — phone-only update (vehicle stays on mirror39)."},
         {"5.6.12", "39",
             "39|Quick Actions & Side-Panel Hotfix: fixed Quick Actions Layout Preset crash with automatic self-healing recovery on launch, stopped Acura's OEM 30% sidebar from opening over Hackura while pressing the Side-Panel button (preserving 3-button Diagnostics & Honda Home), made instant hold-to-open Quick Switcher (~0.65s Hybrid mode) default, and hardened Android Auto + Wi-Fi OTA against launcher UI errors."},
         {"5.6.11", "",

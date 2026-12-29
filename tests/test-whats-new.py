@@ -19,8 +19,8 @@ public class CheckNews {
     static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
     public static void main(String[] a) {
         String now = a[0];
-        String update = WhatsNew.since("5.6.11", now, 39);
-        has(update, "Version " + now); not(update, "Version 5.6.11  "); not(update, "needs vehicle");
+        String update = WhatsNew.since("5.6.12", now, 39);
+        has(update, "Version " + now); not(update, "Version 5.6.12  "); not(update, "needs vehicle");
         has(WhatsNew.since("5.6.11", now, 38), "(needs vehicle mirror39)");
         has(WhatsNew.since("5.6.9", now, 37), "(needs vehicle mirror38)");
         has(WhatsNew.since("5.6.8", now, 36), "(needs vehicle mirror37)");
@@ -37,7 +37,7 @@ public class CheckNews {
         has(WhatsNew.since("5.2", now, 22), "(needs vehicle mirror25)");
         expect(WhatsNew.since(now, now, 39).isEmpty());
         String first = WhatsNew.everything(now, 0);
-        for (String v : new String[] {now, "5.6.11", "5.6.10", "5.6.9", "5.6.8", "5.6.7", "5.6.6", "5.6.5", "5.6.4", "5.6.3", "5.6.2", "5.6.1", "5.6", "5.5", "5.4", "5.3", "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
+        for (String v : new String[] {now, "5.6.12", "5.6.11", "5.6.10", "5.6.9", "5.6.8", "5.6.7", "5.6.6", "5.6.5", "5.6.4", "5.6.3", "5.6.2", "5.6.1", "5.6", "5.5", "5.4", "5.3", "5.2", "4.7", "4.6", "4.5", "4.0"}) has(first, "Version " + v);
         has(first, "Audio sync"); has(first, "phone app only"); has(first, "phone app and vehicle mirror39"); has(first, "phone app and vehicle mirror38"); has(first, "phone app and vehicle mirror37"); has(first, "phone app and vehicle mirror36"); has(first, "phone app and vehicle mirror35"); has(first, "phone app and vehicle mirror33"); has(first, "phone app and vehicle mirror32"); has(first, "phone app and vehicle mirror31"); has(first, "phone app and vehicle mirror30"); has(first, "phone app and vehicle mirror29"); has(first, "phone app and vehicle mirror28"); has(first, "phone app and vehicle mirror27"); has(first, "phone app and vehicle mirror26"); has(first, "phone app and vehicle mirror25"); has(first, "phone app and vehicle mirror22");
         has(first, "Quick Actions & Layout Presets"); has(first, "Smart Resume"); has(first, "Interactive Feature Tour"); has(first, "Quick Switcher"); has(first, "Adaptive App Layout"); has(first, "Multi-Driver Profiles"); has(first, "Split screen"); has(first, "Trackpad pointer mode"); has(first, "Cluster & HUD Now Playing"); has(first, "Adjustable Launcher Text size"); has(first, "OEM Speedometer MID Gauges"); has(first, "Phone Wi-Fi Vehicle Updates"); has(first, "1-Tap GitHub Vehicle OTA");
         has(WhatsNew.features(37), "(needs vehicle mirror38)");

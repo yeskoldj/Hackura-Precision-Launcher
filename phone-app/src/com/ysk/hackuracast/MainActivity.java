@@ -2,7 +2,7 @@ package com.ysk.hackuracast;
 
 import android.Manifest;
 import android.app.Activity;
-import android.app.AlertDialog;
+import android.app.Dialog;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothManager;
@@ -15,13 +15,13 @@ import android.os.Looper;
 import android.widget.Toast;
 import android.content.BroadcastReceiver;
 import android.content.Context;
-import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.IntentSender;
 import android.content.SharedPreferences;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -36,8 +36,6 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.Window;
 import android.widget.Button;
-import android.widget.CheckBox;
-import android.widget.CompoundButton;
 import android.widget.EditText;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
@@ -53,11 +51,11 @@ public final class MainActivity extends Activity {
     private static final int REQ_PICK_VEHICLE_OTA = 108; // 107 is WallpaperPicker.REQUEST
     private static final String PREFS = "hackura_cast_prefs";
 
-    private static final int BG_PAGE = 0xFF0A0E17;
-    private static final int BG_CARD = 0xFF131A27;
-    private static final int BG_INPUT = 0xFF0D1320;
-    private static final int BORDER_SUBTLE = 0x26FFFFFF;
-    private static final int TEXT_MUTED = 0xFF94A3B8;
+    private static final int BG_PAGE = PrecisionUi.BG_PAGE;
+    private static final int BG_CARD = PrecisionUi.BG_CARD;
+    private static final int BG_INPUT = PrecisionUi.BG_INPUT;
+    private static final int BORDER_SUBTLE = PrecisionUi.BORDER_SUBTLE;
+    private static final int TEXT_MUTED = PrecisionUi.TEXT_SECONDARY;
 
     private AppCatalog.State catalogState;
     private String activeCategory = "ENABLED"; // ENABLED, ALL, Video & Streaming, Music & Radio, Web & Utility
@@ -66,11 +64,11 @@ public final class MainActivity extends Activity {
     private EditText searchInput;
     private Button[] resBtns = new Button[3];
     private int selectedResIdx = 0;
-    private CheckBox fillCheck;
-    private CheckBox audioCheck;
-    private CheckBox autoConnectCheck;
-    private CheckBox startLauncherCheck;
-    private CheckBox bgAudioCheck;
+    private PrecisionUi.ToggleRow fillCheck;
+    private PrecisionUi.ToggleRow audioCheck;
+    private PrecisionUi.ToggleRow autoConnectCheck;
+    private PrecisionUi.ToggleRow startLauncherCheck;
+    private PrecisionUi.ToggleRow bgAudioCheck;
     private TextView statusDot;
     private TextView statusView;
     private TextView photoLabel;
@@ -138,13 +136,15 @@ public final class MainActivity extends Activity {
         header.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout titleCol = new LinearLayout(this);
         titleCol.setOrientation(LinearLayout.VERTICAL);
-        titleCol.addView(makeText("Hackura Launcher", 26, Color.WHITE, true));
-        titleCol.addView(makeText("Precision Car Launcher & Hands-Free Streaming", 13, TEXT_MUTED, false));
+        TextView kicker = makeText("ACURA PRECISION COMPANION", 10.5f, PrecisionUi.ACCENT_CRIMSON, true);
+        kicker.setLetterSpacing(0.14f);
+        titleCol.addView(kicker);
+        titleCol.addView(makeText("Hackura Launcher", 26, PrecisionUi.TEXT_PRIMARY, true));
         header.addView(titleCol, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView verBadge = makeText("v" + versionName(), 12, 0xFFE11D48, true);
-        verBadge.setBackground(makeRounded(0xFF2A0F18, dp(12), 0x66FB7185, 1));
-        verBadge.setPadding(dp(12), dp(5), dp(12), dp(5));
+        TextView verBadge = makeText("v" + versionName(), 12, 0xFFFF8A9B, true);
+        verBadge.setBackground(makeRounded(0xFF220C14, dp(12), 0x77E11D48, dp(1)));
+        verBadge.setPadding(dp(12), dp(6), dp(12), dp(6));
         header.addView(verBadge);
         root.addView(header, marginBottom(14));
 
@@ -152,77 +152,70 @@ public final class MainActivity extends Activity {
         LinearLayout statusCard = new LinearLayout(this);
         statusCard.setOrientation(LinearLayout.HORIZONTAL);
         statusCard.setGravity(Gravity.CENTER_VERTICAL);
-        statusCard.setBackground(makeRounded(BG_CARD, dp(14), BORDER_SUBTLE, 1));
-        statusCard.setPadding(dp(14), dp(12), dp(14), dp(12));
-        statusDot = makeText("\u25CF", 13, 0xFF64748B, true);
+        statusCard.setBackground(makeRounded(BG_CARD, dp(16), BORDER_SUBTLE, dp(1)));
+        statusCard.setPadding(dp(14), dp(13), dp(14), dp(13));
+        statusDot = makeText("\u25CF", 12, 0xFF64748B, true);
         statusDot.setPadding(0, 0, dp(10), 0);
-        statusView = makeText(CastService.lastStatus, 14, 0xFFE2E8F0, true);
+        statusView = makeText(CastService.lastStatus, 13.5f, 0xFFE2E8F0, true);
         statusCard.addView(statusDot);
         statusCard.addView(statusView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         root.addView(statusCard, marginBottom(16));
 
         // --- Hero Hands-Free Connection Card ---
         LinearLayout heroCard = makeCard();
-        heroCard.addView(makeSectionLabel("CAR CONNECTION (HANDS-FREE MODE 1)"), marginBottom(10));
+        heroCard.addView(makeSectionLabel("VEHICLE CONNECTION"), marginBottom(12));
 
-        standbyBtn = makePrimaryBtn("\u25B6   Connect Hands-Free Standby (Precision Launcher)", 0xFF16A34A, 0x6686EFAC, new View.OnClickListener() {
+        standbyBtn = makePrimaryBtn("\u25B6   Connect Hands-Free Standby", 0xFF15803D, 0x7786EFAC, new View.OnClickListener() {
             @Override public void onClick(View v) { onStartStandby(); }
         });
         heroCard.addView(standbyBtn, marginBottom(10));
 
-        browserBtn = makePrimaryBtn("Open Car Browser on vehicle", 0xFF1E3A5F, 0x5560A5FA, new View.OnClickListener() {
+        browserBtn = makePrimaryBtn("Open Car Browser on Vehicle", PrecisionUi.BG_SURFACE, 0x5538BDF8, new View.OnClickListener() {
             @Override public void onClick(View v) { onStartBrowser(); }
         });
         heroCard.addView(browserBtn, marginBottom(10));
 
-        stopBtn = makePrimaryBtn("\u25A0   Disconnect from vehicle", 0xFFDC2626, 0x66FCA5A5, new View.OnClickListener() {
+        stopBtn = makePrimaryBtn("\u25A0   Disconnect from Vehicle", 0xFFB91C1C, 0x77FCA5A5, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
                 startService(new Intent(MainActivity.this, CastService.class).setAction(CastService.ACTION_STOP));
                 updateUi(false, CastService.MODE_NONE, "Stopping...");
             }
         });
-        heroCard.addView(stopBtn, marginBottom(10));
+        heroCard.addView(stopBtn, marginBottom(12));
 
-        autoConnectCheck = new CheckBox(this);
-        autoConnectCheck.setText("Auto-connect Standby when car Bluetooth connects");
-        autoConnectCheck.setTextColor(0xFFE2E8F0);
-        autoConnectCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        autoConnectCheck.setChecked(prefs.getBoolean("auto_connect", true));
-        autoConnectCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton b, boolean checked) { savePrefs(); }
-        });
-        heroCard.addView(autoConnectCheck, marginBottom(4));
+        autoConnectCheck = new PrecisionUi.ToggleRow(this,
+            "Auto-connect on Car Bluetooth",
+            "Start Standby automatically when your Acura connects",
+            prefs.getBoolean("auto_connect", true),
+            checked -> savePrefs());
+        heroCard.addView(autoConnectCheck, marginBottom(8));
 
-        bgAudioCheck = new CheckBox(this);
-        bgAudioCheck.setText("Keep audio playing when I leave a car app");
-        bgAudioCheck.setTextColor(0xFFE2E8F0);
-        bgAudioCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        bgAudioCheck.setChecked(prefs.getBoolean("bg_audio", true));
-        bgAudioCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton b, boolean checked) { savePrefs(); }
-        });
-        heroCard.addView(bgAudioCheck, marginBottom(4));
-        heroCard.addView(makeSyncRow(prefs), marginBottom(8));
+        bgAudioCheck = new PrecisionUi.ToggleRow(this,
+            "Keep audio playing in background",
+            "Continue streaming sound when switching away from a car app",
+            prefs.getBoolean("bg_audio", true),
+            checked -> savePrefs());
+        heroCard.addView(bgAudioCheck, marginBottom(8));
 
-        startLauncherCheck = new CheckBox(this);
-        startLauncherCheck.setText("Start with Precision Launcher");
-        startLauncherCheck.setTextColor(0xFFE2E8F0);
-        startLauncherCheck.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        startLauncherCheck.setChecked(catalogState.startInLauncher);
-        startLauncherCheck.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-            @Override public void onCheckedChanged(CompoundButton b, boolean checked) {
+        startLauncherCheck = new PrecisionUi.ToggleRow(this,
+            "Start in Precision Launcher",
+            "Open the cockpit launcher first instead of straight to AA",
+            catalogState.startInLauncher,
+            checked -> {
                 catalogState.startInLauncher = checked;
                 saveAndSyncCatalog();
-            }
-        });
-        heroCard.addView(startLauncherCheck, marginBottom(10));
+            });
+        heroCard.addView(startLauncherCheck, marginBottom(12));
+        heroCard.addView(makeSyncRow(prefs), marginBottom(12));
 
         LinearLayout btRow = new LinearLayout(this);
         btRow.setOrientation(LinearLayout.HORIZONTAL);
         btRow.setGravity(Gravity.CENTER_VERTICAL);
+        btRow.setBackground(makeRounded(BG_INPUT, dp(12), BORDER_SUBTLE, dp(1)));
+        btRow.setPadding(dp(12), dp(8), dp(8), dp(8));
         carBtStatusView = makeText("", 12, TEXT_MUTED, false);
-        Button linkBtBtn = makeRowBtn("Link Car BT", 0xFF1E293B, 0x5538BDF8, new View.OnClickListener() {
+        Button linkBtBtn = makeRowBtn("Link Car BT", PrecisionUi.BG_SURFACE, 0x5538BDF8, new View.OnClickListener() {
             @Override public void onClick(View v) { linkCarBluetooth(); }
         });
         btRow.addView(carBtStatusView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
@@ -230,8 +223,8 @@ public final class MainActivity extends Activity {
         heroCard.addView(btRow, marginBottom(10));
         LinearLayout cfgRow = new LinearLayout(this);
         cfgRow.setOrientation(LinearLayout.HORIZONTAL);
-        Button settingsBtn = makeRowBtn("\u2699  Settings (Name & IP)", 0xFF1E293B, BORDER_SUBTLE, v -> connectionSettings());
-        Button doctorBtn = makeRowBtn("Connection Doctor", 0xFF132238, 0x5538BDF8, v -> openConnectionDoctor());
+        Button settingsBtn = makeRowBtn("\u2699  Settings & Welcome Car", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, v -> connectionSettings());
+        Button doctorBtn = makeRowBtn("Connection Doctor", 0xFF0E1E32, 0x6638BDF8, v -> openConnectionDoctor());
         doctorBtnRef = doctorBtn;
         LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f);
         sLp.setMargins(0, 0, dp(8), 0);
@@ -245,15 +238,15 @@ public final class MainActivity extends Activity {
         // --- Launcher Theme Picker Card (placed right under Connection so themes are immediately visible!) ---
         LinearLayout themeCard = makeCard();
         themeCardRef = themeCard;
-        themeCard.addView(makeSectionLabel("LAUNCHER PERSONALIZATION"), marginBottom(10));
+        themeCard.addView(makeSectionLabel("COCKPIT PERSONALIZATION"), marginBottom(10));
         themeRow = new LinearLayout(this);
         themeRow.setOrientation(LinearLayout.VERTICAL);
         themeCard.addView(themeRow, new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         rebuildThemeChips();
-        photoLabel=makeText(CastService.photoStatus,14,TEXT_MUTED,false);
+        photoLabel=makeText(CastService.photoStatus,13,TEXT_MUTED,false);
         wallpaper=new WallpaperPicker(this,photoLabel);
-        themeCard.addView(makeRowBtn("Choose wallpaper",0xFF1E293B,BORDER_SUBTLE,v->wallpaper.choose()),marginBottom(8));
+        themeCard.addView(makeRowBtn("Choose Custom Wallpaper", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, v -> wallpaper.choose()), marginBottom(8));
         themeCard.addView(photoLabel);
         root.addView(themeCard, marginBottom(16));
 
@@ -261,30 +254,22 @@ public final class MainActivity extends Activity {
         LinearLayout remoteCard = makeCard();
         remoteCard.addView(makeSectionLabel("VOICE & QUICK SEARCH TO CAR"), marginBottom(10));
 
-        searchInput = new EditText(this);
-        searchInput.setHint("Type or dictate a YouTube search, URL, or page text...");
-        searchInput.setHintTextColor(0xFF64748B);
-        searchInput.setTextColor(Color.WHITE);
-        searchInput.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        searchInput.setBackground(makeRounded(BG_INPUT, dp(12), 0x4060A5FA, 2));
-        searchInput.setPadding(dp(14), dp(14), dp(14), dp(14));
-        searchInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        searchInput.setMinLines(2);
-        searchInput.setMaxLines(4);
-        searchInput.setGravity(Gravity.TOP | Gravity.START);
+        searchInput = PrecisionUi.styledInput(this, "",
+            "Type or dictate a YouTube search, URL, or page text...",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE, true);
         remoteCard.addView(searchInput, marginBottom(12));
 
         LinearLayout actRow = new LinearLayout(this);
         actRow.setOrientation(LinearLayout.HORIZONTAL);
-        actRow.addView(makeRowBtn("Voice", 0xFF7C3AED, 0x55C4B5FD, new View.OnClickListener() {
+        actRow.addView(makeRowBtn("Voice", 0xFF4C1D95, 0x66C4B5FD, new View.OnClickListener() {
             @Override public void onClick(View v) { startPhoneVoice(REQ_VOICE_SEARCH); }
-        }), rowBtnParams(0, 6));
-        actRow.addView(makeRowBtn("Open / Search", 0xFF2563EB, 0x5593C5FD, new View.OnClickListener() {
+        }), rowBtnParams(0, 5));
+        actRow.addView(makeRowBtn("Open / Search", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, new View.OnClickListener() {
             @Override public void onClick(View v) { sendUrlToCar(searchInput.getText().toString()); }
         }), rowBtnParams(3, 3));
-        actRow.addView(makeRowBtn("Type in Page", 0xFF0F766E, 0x555EEAD4, new View.OnClickListener() {
+        actRow.addView(makeRowBtn("Type in Page", 0xFF115E59, 0x665EEAD4, new View.OnClickListener() {
             @Override public void onClick(View v) { typeTextInCarPage(searchInput.getText().toString()); }
-        }), rowBtnParams(6, 0));
+        }), rowBtnParams(5, 0));
         remoteCard.addView(actRow);
         root.addView(remoteCard, marginBottom(16));
 
@@ -294,16 +279,16 @@ public final class MainActivity extends Activity {
         appsHdr.setOrientation(LinearLayout.HORIZONTAL);
         appsHdr.setGravity(Gravity.CENTER_VERTICAL);
         appsHdr.addView(makeSectionLabel("CAR LAUNCHER APPS & ORDER"), new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        Button addAppBtn = makeRowBtn("+ Custom App", 0xFF0EA5E9, 0x667DD3FC, new View.OnClickListener() {
+        Button addAppBtn = makeRowBtn("+ Custom App", 0xFF0E293B, 0x6638BDF8, new View.OnClickListener() {
             @Override public void onClick(View v) { showAddCustomAppDialog(); }
         });
         appsHdr.addView(addAppBtn);
         appsCard.addView(appsHdr, marginBottom(10));
 
-        phoneLoginBtn = makeRowBtn("\uD83D\uDD11  App Accounts · Sign in on Phone", 0xFF1E3A5F, 0x5560A5FA, new View.OnClickListener() {
+        phoneLoginBtn = makeRowBtn("App Accounts \u00B7 Sign in on Phone", PrecisionUi.BG_SURFACE, 0x5538BDF8, new View.OnClickListener() {
             @Override public void onClick(View v) { showPhoneLoginPicker(); }
         });
-        appsCard.addView(phoneLoginBtn, marginBottom(10));
+        appsCard.addView(phoneLoginBtn, marginBottom(12));
         refreshPhoneLoginBtn();
 
         HorizontalScrollView catScroll = new HorizontalScrollView(this);
@@ -322,11 +307,11 @@ public final class MainActivity extends Activity {
 
         // --- Collapsible Advanced & Native App Fallback (Mode 2) ---
         LinearLayout advCard = makeCard();
-        advancedToggleBtn = makeRowBtn("Advanced & Native App Fallback (Mode 2)  \u25BC", 0xFF1A2233, BORDER_SUBTLE, new View.OnClickListener() {
+        advancedToggleBtn = makeRowBtn("Advanced & Screen Mirror Fallback (Mode 2)  \u25BC", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, new View.OnClickListener() {
             @Override public void onClick(View v) {
                 advancedExpanded = !advancedExpanded;
                 advancedContent.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
-                advancedToggleBtn.setText("Advanced & Native App Fallback (Mode 2)  " + (advancedExpanded ? "\u25B2" : "\u25BC"));
+                advancedToggleBtn.setText("Advanced & Screen Mirror Fallback (Mode 2)  " + (advancedExpanded ? "\u25B2" : "\u25BC"));
             }
         });
         advCard.addView(advancedToggleBtn);
@@ -337,11 +322,11 @@ public final class MainActivity extends Activity {
         advancedContent.setVisibility(View.GONE);
 
         advancedContent.addView(makeText(
-            "Use Mode 2 only for native-only phone apps that do not have a web version. "
+            "Use Mode 2 only for native-only phone apps without a web version. "
             + "Mode 2 mirrors your phone screen in landscape.",
-            12, TEXT_MUTED, false), marginBottom(10));
+            12, TEXT_MUTED, false), marginBottom(12));
 
-        Button mirrorBtn = makePrimaryBtn("Start Landscape Screen Mirror (Mode 2 Fallback)", 0xFF1E3A5F, 0x5560A5FA, new View.OnClickListener() {
+        Button mirrorBtn = makePrimaryBtn("Start Landscape Screen Mirror (Mode 2)", PrecisionUi.BG_SURFACE, 0x5538BDF8, new View.OnClickListener() {
             @Override public void onClick(View v) { onStartMirror(); }
         });
         advancedContent.addView(mirrorBtn, marginBottom(10));
@@ -349,47 +334,42 @@ public final class MainActivity extends Activity {
         LinearLayout a11yRow = new LinearLayout(this);
         a11yRow.setOrientation(LinearLayout.HORIZONTAL);
         a11yRow.setGravity(Gravity.CENTER_VERTICAL);
+        a11yRow.setBackground(makeRounded(BG_INPUT, dp(12), BORDER_SUBTLE, dp(1)));
+        a11yRow.setPadding(dp(12), dp(8), dp(8), dp(8));
         a11yStatusView = makeText("", 12, TEXT_MUTED, false);
-        Button a11yBtn = makeRowBtn("Accessibility", 0xFF1E293B, BORDER_SUBTLE, new View.OnClickListener() {
+        Button a11yBtn = makeRowBtn("Accessibility", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, new View.OnClickListener() {
             @Override public void onClick(View v) { startActivity(new Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)); }
         });
         a11yRow.addView(a11yStatusView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         a11yRow.addView(a11yBtn);
         advancedContent.addView(a11yRow, marginBottom(14));
 
-        advancedContent.addView(makeText("Stream Resolution", 12, TEXT_MUTED, false), marginBottom(6));
+        advancedContent.addView(makeText("Stream Resolution", 12, TEXT_MUTED, true), marginBottom(6));
         LinearLayout resRow = new LinearLayout(this);
         resRow.setOrientation(LinearLayout.HORIZONTAL);
         String[] resNames = new String[] { "1600\u00D7720", "1920\u00D7720", "1280\u00D7720" };
         for (int i = 0; i < 3; i++) {
             final int idx = i;
-            Button rb = new Button(this);
-            rb.setText(resNames[i]);
-            rb.setAllCaps(false);
-            rb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            rb.setTypeface(null, Typeface.BOLD);
-            rb.setPadding(dp(8), dp(10), dp(8), dp(10));
-            rb.setMinHeight(0);
-            rb.setMinimumHeight(0);
-            rb.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { selectedResIdx = idx; refreshResButtons(); savePrefs(); }
-            });
+            Button rb = PrecisionUi.pillButton(this, resNames[i], BG_INPUT, BORDER_SUBTLE, TEXT_MUTED, 13, 11, 8, 10,
+                v -> { selectedResIdx = idx; refreshResButtons(); savePrefs(); });
             resBtns[i] = rb;
             resRow.addView(rb, rowBtnParams(i == 0 ? 0 : 4, i == 2 ? 0 : 4));
         }
         refreshResButtons();
-        advancedContent.addView(resRow, marginBottom(10));
+        advancedContent.addView(resRow, marginBottom(12));
 
-        fillCheck = new CheckBox(this);
-        fillCheck.setText("Fill full vehicle screen width");
-        fillCheck.setTextColor(0xFFE2E8F0);
-        fillCheck.setChecked(prefs.getBoolean("fill", true));
-        advancedContent.addView(fillCheck, marginBottom(4));
+        fillCheck = new PrecisionUi.ToggleRow(this,
+            "Fill full vehicle screen width",
+            "Scale stream across the 1920\u00D7720 display",
+            prefs.getBoolean("fill", true),
+            checked -> savePrefs());
+        advancedContent.addView(fillCheck, marginBottom(8));
 
-        audioCheck = new CheckBox(this);
-        audioCheck.setText("Mode 2 Direct PCM Audio (leave OFF over AA/BT)");
-        audioCheck.setTextColor(0xFFCBD5E1);
-        audioCheck.setChecked(prefs.getBoolean("audio", false));
+        audioCheck = new PrecisionUi.ToggleRow(this,
+            "Mode 2 Direct PCM Audio",
+            "Leave OFF when using Android Auto or Bluetooth audio",
+            prefs.getBoolean("audio", false),
+            checked -> savePrefs());
         advancedContent.addView(audioCheck);
 
         advCard.addView(advancedContent);
@@ -464,23 +444,20 @@ public final class MainActivity extends Activity {
     }
 
     private void showTourCategoryPicker() {
-        String[] labels = new String[] {
-            "Full Tour (All Recent Features)",
-            "Smart Connectivity (Standby & Doctor)",
-            "Smart Updates (Daily Checks & Wi-Fi OTA)",
-            "Personalization (Themes, Wallpaper & Driver)"
-        };
-        String[] cats = new String[] {
+        java.util.List<PrecisionUi.PickerItem> items = new java.util.ArrayList<>();
+        items.add(new PrecisionUi.PickerItem("Full Tour", "Walk through all recent companion & cockpit features", "ALL", PrecisionUi.ACCENT_AMBER, PrecisionUi.ACCENT_AMBER, true));
+        items.add(new PrecisionUi.PickerItem("Smart Connectivity", "Standby auto-connect & Connection Doctor", "2 TIPS", PrecisionUi.ACCENT_CYAN, PrecisionUi.ACCENT_CYAN, false));
+        items.add(new PrecisionUi.PickerItem("Smart Updates", "Daily background checks & 1-tap Wi-Fi OTA", "1 TIP", PrecisionUi.ACCENT_EMERALD, PrecisionUi.ACCENT_EMERALD, false));
+        items.add(new PrecisionUi.PickerItem("Personalization", "Themes, custom wallpaper & driver profiles", "1 TIP", 0xFFC084FC, 0xFFC084FC, false));
+        final String[] cats = new String[] {
             null,
             PhoneCoachLogic.CAT_CONNECTIVITY,
             PhoneCoachLogic.CAT_UPDATES,
             PhoneCoachLogic.CAT_PERSONALIZATION
         };
-        new AlertDialog.Builder(this)
-            .setTitle("Interactive Feature Tour")
-            .setItems(labels, (d, which) -> openPhoneCoachTour(cats[which], true))
-            .setNegativeButton("Close", null)
-            .show();
+        PrecisionUi.showPicker(this, "Interactive Feature Tour",
+            "Choose a category to highlight step by step.", items,
+            which -> openPhoneCoachTour(cats[which], true));
     }
 
     private void showWhatsNewAfterUpdate() {
@@ -501,11 +478,6 @@ public final class MainActivity extends Activity {
         int car = carVersion();
         LinearLayout body = new LinearLayout(this);
         body.setOrientation(LinearLayout.VERTICAL);
-        body.setBackgroundColor(BG_CARD);
-        body.setPadding(dp(16), dp(14), dp(16), dp(10));
-
-        TextView intro = makeText("Key features and how to activate them.", 13, TEXT_MUTED, false);
-        body.addView(intro, marginBottom(12));
 
         java.util.List<WhatsNew.Highlight> highlights = WhatsNew.visibleHighlights(car);
         for (WhatsNew.Highlight h : highlights) {
@@ -513,20 +485,20 @@ public final class MainActivity extends Activity {
             card.setOrientation(LinearLayout.VERTICAL);
             card.setPadding(dp(14), dp(12), dp(14), dp(12));
             boolean needVeh = h.needsVehicleUpgrade(car);
-            int stroke = needVeh ? 0x99F59E0B : (h.controlChange ? 0xAAFF0033 : BORDER_SUBTLE);
-            int bg = h.controlChange ? 0xFF1A1016 : 0xFF121826;
-            card.setBackground(makeRounded(bg, dp(12), stroke, dp(1)));
+            int stroke = needVeh ? 0x99F59E0B : (h.controlChange ? 0x99E11D48 : BORDER_SUBTLE);
+            int bg = h.controlChange ? 0xFF190E16 : BG_INPUT;
+            card.setBackground(makeRounded(bg, dp(14), stroke, dp(1)));
 
             LinearLayout head = new LinearLayout(this);
             head.setOrientation(LinearLayout.HORIZONTAL);
             head.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView name = makeText(h.title, 15, Color.WHITE, true);
+            TextView name = makeText(h.title, 14.5f, PrecisionUi.TEXT_PRIMARY, true);
             head.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView badge = makeText(h.availabilityBadge(car), 10, needVeh ? 0xFFFDE68A : (h.controlChange ? 0xFFFF8A9B : 0xFFCBD5E1), true);
             badge.setPadding(dp(8), dp(3), dp(8), dp(3));
-            badge.setBackground(makeRounded(needVeh ? 0x33F59E0B : (h.controlChange ? 0x33FF0033 : 0x1AFFFFFF), dp(6), 0, 0));
+            badge.setBackground(makeRounded(needVeh ? 0x2DF59E0B : (h.controlChange ? 0x2DE11D48 : 0x16FFFFFF), dp(6), 0, 0));
             head.addView(badge);
             card.addView(head, marginBottom(6));
 
@@ -536,7 +508,7 @@ public final class MainActivity extends Activity {
             if (h.settingsPath != null && !h.settingsPath.isEmpty()) {
                 TextView path = makeText(h.settingsPath.replace("->", "\u2192"), 11, 0xFF93C5FD, true);
                 path.setPadding(dp(8), dp(4), dp(8), dp(4));
-                path.setBackground(makeRounded(0x18FFFFFF, dp(6), 0, 0));
+                path.setBackground(makeRounded(0x16FFFFFF, dp(7), 0, 0));
                 card.addView(path, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
             }
             body.addView(card, marginBottom(10));
@@ -547,23 +519,21 @@ public final class MainActivity extends Activity {
             LinearLayout fixCard = new LinearLayout(this);
             fixCard.setOrientation(LinearLayout.VERTICAL);
             fixCard.setPadding(dp(12), dp(10), dp(12), dp(10));
-            fixCard.setBackground(makeRounded(0xFF0E1420, dp(10), BORDER_SUBTLE, dp(1)));
-            fixCard.addView(makeText("MINOR IMPROVEMENTS & FIXES", 11, 0xFF94A3B8, true), marginBottom(6));
+            fixCard.setBackground(makeRounded(BG_INPUT, dp(12), BORDER_SUBTLE, dp(1)));
+            fixCard.addView(makeText("MINOR IMPROVEMENTS & FIXES", 10.5f, TEXT_MUTED, true), marginBottom(6));
             StringBuilder sb = new StringBuilder();
             for (int i = 0; i < fixes.size(); i++) {
                 if (i > 0) sb.append('\n');
                 sb.append("\u2022  ").append(fixes.get(i).text);
             }
             fixCard.addView(makeText(sb.toString(), 12, 0xFFCBD5E1, false));
-            body.addView(fixCard, marginBottom(6));
+            body.addView(fixCard, marginBottom(4));
         }
 
-        ScrollView sv = new ScrollView(this);
-        sv.addView(body);
-        new AlertDialog.Builder(this).setTitle(title).setView(sv)
-            .setPositiveButton("Got it", null)
-            .setNegativeButton("Show me (Tour)", (d, w) -> openPhoneCoachTour(null, false))
-            .setNeutralButton("Technical Changelog", (d, w) -> showEverything())
+        PrecisionUi.createModal(this, title, "Key features and how to activate them.", body)
+            .neutral("Changelog", true, v -> showEverything())
+            .secondary("Show me (Tour)", v -> openPhoneCoachTour(null, false))
+            .primary("Got it", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, null)
             .show();
     }
 
@@ -588,52 +558,51 @@ public final class MainActivity extends Activity {
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setBackgroundColor(BG_CARD);
-        box.setPadding(dp(20), dp(16), dp(20), dp(12));
 
         TextView msg = makeText(
             "Hackura Launcher and its Precision Launcher companion are intended for parked use and passenger entertainment only. "
             + "Never watch video or interact with distracting screens while driving, and always obey all local traffic laws.\n\n"
             + "By continuing, you confirm that you are the vehicle owner or authorized operator and accept 100% sole responsibility "
-            + "for how this software is used in your vehicle — including by any family member, friend, or other person who drives it.\n\n"
+            + "for how this software is used in your vehicle \u2014 including by any family member, friend, or other person who drives it.\n\n"
             + "This open-source software is provided \"AS IS\" without warranty of any kind. The developers assume zero liability "
             + "for any accident, injury, ticket, or damage arising from its use.",
             13, 0xFFE2E8F0, false);
         msg.setLineSpacing(dp(3), 1f);
         box.addView(msg, marginBottom(14));
 
-        final CheckBox agreeBox = new CheckBox(this);
-        agreeBox.setText("I understand and accept sole responsibility for myself and any driver of this vehicle (remember my choice).");
-        agreeBox.setTextColor(Color.WHITE);
-        agreeBox.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        agreeBox.setChecked(forceShow && sp.getBoolean("safety_disclaimer_v1_accepted", false));
-        box.addView(agreeBox);
+        final Button[] okHolder = new Button[1];
+        final PrecisionUi.ToggleRow agreeRow = new PrecisionUi.ToggleRow(this,
+            "I accept sole responsibility",
+            "Confirm for myself and any driver of this vehicle",
+            forceShow && sp.getBoolean("safety_disclaimer_v1_accepted", false),
+            checked -> {
+                if (okHolder[0] != null) {
+                    okHolder[0].setEnabled(checked);
+                    okHolder[0].setAlpha(checked ? 1f : 0.4f);
+                }
+            });
+        box.addView(agreeRow);
 
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-
-        AlertDialog.Builder builder = new AlertDialog.Builder(this)
-            .setTitle("Safety & Responsibility Notice")
-            .setView(sv)
-            .setCancelable(forceShow)
-            .setPositiveButton("I Agree & Continue", null);
-        if (forceShow) {
-            builder.setNegativeButton("Close", null);
-        } else {
-            builder.setNegativeButton("Exit App", (d, w) -> finish());
+        final Dialog[] dlgHolder = new Dialog[1];
+        PrecisionUi.ModalBuilder mb = PrecisionUi.createModal(this, "Safety & Responsibility Notice", null, box)
+            .cancelable(forceShow)
+            .secondary(forceShow ? "Close" : "Exit App", forceShow ? null : v -> finish())
+            .primary("I Agree & Continue", 0xFF15803D, 0x7786EFAC, false, v -> {
+                if (!agreeRow.isChecked()) return;
+                sp.edit()
+                    .putBoolean("safety_disclaimer_v1_accepted", true)
+                    .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
+                    .apply();
+                if (dlgHolder[0] != null && dlgHolder[0].isShowing()) dlgHolder[0].dismiss();
+                if (!forceShow) openPhoneCoachTour(null, false);
+            });
+        dlgHolder[0] = mb.show();
+        okHolder[0] = mb.primaryButton();
+        if (okHolder[0] != null) {
+            boolean initOk = agreeRow.isChecked();
+            okHolder[0].setEnabled(initOk);
+            okHolder[0].setAlpha(initOk ? 1f : 0.4f);
         }
-        final AlertDialog dlg = builder.show();
-        final Button okBtn = dlg.getButton(DialogInterface.BUTTON_POSITIVE);
-        okBtn.setEnabled(agreeBox.isChecked());
-        agreeBox.setOnCheckedChangeListener((b, checked) -> okBtn.setEnabled(checked));
-        okBtn.setOnClickListener(v -> {
-            sp.edit()
-                .putBoolean("safety_disclaimer_v1_accepted", true)
-                .putLong("safety_disclaimer_v1_ts", System.currentTimeMillis())
-                .apply();
-            dlg.dismiss();
-            if (!forceShow) openPhoneCoachTour(null, false);
-        });
     }
 
     private void rebuildThemeChips() {
@@ -646,25 +615,14 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < AppCatalog.THEMES.length; i++) {
             final AppCatalog.ThemeOption th = AppCatalog.THEMES[i];
             boolean active = th.id.equals(catalogState.themeId);
-            Button b = new Button(this);
-            b.setText((active ? "\u2713 " : "\u25CF ") + th.label);
-            b.setAllCaps(false);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            b.setTypeface(null, Typeface.BOLD);
-            b.setTextColor(active ? Color.WHITE : 0xFFE2E8F0);
-            b.setBackground(makeRounded(active ? th.accent : BG_INPUT, dp(10), th.accent, active ? 2 : 1));
-            b.setPadding(dp(8), dp(11), dp(8), dp(11));
-            b.setMinWidth(0);
-            b.setMinimumWidth(0);
-            b.setMinHeight(0);
-            b.setMinimumHeight(0);
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
+            int fill = active ? ((th.accent & 0x00FFFFFF) | 0x44000000) : BG_INPUT;
+            Button b = PrecisionUi.pillButton(this, (active ? "\u2713 " : "\u25CF ") + th.label,
+                fill, active ? th.accent : BORDER_SUBTLE, active ? Color.WHITE : 0xFFE2E8F0,
+                12, 11, 8, 11, v -> {
                     catalogState.themeId = th.id;
                     rebuildThemeChips();
                     saveAndSyncCatalog();
-                }
-            });
+                });
             LinearLayout targetRow = (i < 3) ? row1 : row2;
             targetRow.addView(b, rowBtnParams((i == 0 || i == 3) ? 0 : 4, (i == 2 || i == 4) ? 0 : 4));
         }
@@ -684,23 +642,15 @@ public final class MainActivity extends Activity {
         };
         for (final String[] tab : tabs) {
             boolean active = tab[0].equals(activeCategory);
-            Button b = new Button(this);
-            b.setText(tab[1]);
-            b.setAllCaps(false);
-            b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-            b.setTypeface(null, Typeface.BOLD);
-            b.setTextColor(active ? Color.WHITE : TEXT_MUTED);
-            b.setBackground(makeRounded(active ? 0xFF2563EB : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, 1));
-            b.setPadding(dp(12), dp(8), dp(12), dp(8));
-            b.setMinHeight(0);
-            b.setMinimumHeight(0);
-            b.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) {
+            Button b = PrecisionUi.pillButton(this, tab[1],
+                active ? PrecisionUi.ACCENT_BLUE : BG_INPUT,
+                active ? 0x8893C5FD : BORDER_SUBTLE,
+                active ? Color.WHITE : TEXT_MUTED,
+                12, 11, 13, 8, v -> {
                     activeCategory = tab[0];
                     rebuildCategoryTabs();
                     rebuildAppsList();
-                }
-            });
+                });
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
             lp.setMargins(0, 0, dp(6), 0);
@@ -762,18 +712,16 @@ public final class MainActivity extends Activity {
                     }));
                 }
             } else {
-                CheckBox cb = new CheckBox(this);
-                cb.setChecked(e.enabled);
-                cb.setEnabled(!AppCatalog.ACTION_ANDROID_AUTO.equals(e.url));
-                cb.setOnCheckedChangeListener(new CompoundButton.OnCheckedChangeListener() {
-                    @Override public void onCheckedChanged(CompoundButton buttonView, boolean isChecked) {
-                        e.enabled = isChecked;
-                        saveAndSyncCatalog();
-                    }
+                PrecisionUi.ToggleSwitch sw = new PrecisionUi.ToggleSwitch(this);
+                sw.setChecked(e.enabled, false);
+                sw.setEnabled(!AppCatalog.ACTION_ANDROID_AUTO.equals(e.url));
+                sw.setOnChangedListener(isChecked -> {
+                    e.enabled = isChecked;
+                    saveAndSyncCatalog();
                 });
-                row.addView(cb);
+                row.addView(sw);
                 if (e.custom) {
-                    row.addView(makeMiniBtn("\u2715", 0xFF7F1D1D, new View.OnClickListener() {
+                    row.addView(makeMiniBtn("\u2715", 0xFF5C151B, new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             catalogState.entries.remove(idx);
                             saveAndSyncCatalog();
@@ -806,11 +754,11 @@ public final class MainActivity extends Activity {
         if (phoneLoginBtn == null || catalogState == null) return;
         int signed = SessionAuth.countSignedIn(this, catalogState.entries);
         if (signed > 0) {
-            phoneLoginBtn.setText("\uD83D\uDD11  App Accounts  (" + signed + " signed in)");
-            phoneLoginBtn.setBackground(makeRounded(0xFF0F2E22, dp(10), 0x6622C55E, 1));
+            phoneLoginBtn.setText("App Accounts  \u00B7  " + signed + " signed in");
+            phoneLoginBtn.setBackground(PrecisionUi.rippleRounded(0xFF0B241A, dp(12), 0x6610B981, dp(1), 0x26FFFFFF));
         } else {
-            phoneLoginBtn.setText("\uD83D\uDD11  App Accounts · Sign in on Phone");
-            phoneLoginBtn.setBackground(makeRounded(0xFF1E3A5F, dp(10), 0x5560A5FA, 1));
+            phoneLoginBtn.setText("App Accounts  \u00B7  Sign in on Phone");
+            phoneLoginBtn.setBackground(PrecisionUi.rippleRounded(PrecisionUi.BG_SURFACE, dp(12), 0x5538BDF8, dp(1), 0x26FFFFFF));
         }
     }
 
@@ -822,43 +770,43 @@ public final class MainActivity extends Activity {
             }
         }
         if (webApps.isEmpty()) return;
-        String[] labels = new String[webApps.size()];
+        java.util.List<PrecisionUi.PickerItem> items = new java.util.ArrayList<>();
         final boolean[] signedFlags = new boolean[webApps.size()];
         for (int i = 0; i < webApps.size(); i++) {
             AppCatalog.AppEntry e = webApps.get(i);
             boolean signed = SessionAuth.isSignedIn(this, e.url);
             signedFlags[i] = signed;
-            labels[i] = e.name + (signed ? "   \u2014   \u2713 Signed in" : "   \u2014   Sign in");
+            items.add(new PrecisionUi.PickerItem(
+                e.name,
+                e.subtitle,
+                signed ? "\u2713 Signed in" : "Sign in",
+                signed ? 0xFF4ADE80 : PrecisionUi.ACCENT_CYAN,
+                e.color,
+                signed));
         }
-        new AlertDialog.Builder(this)
-            .setTitle("App Accounts (Shared with Car)")
-            .setItems(labels, new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface dialog, int which) {
-                    final AppCatalog.AppEntry picked = webApps.get(which);
-                    if (signedFlags[which]) {
-                        new AlertDialog.Builder(MainActivity.this)
-                            .setTitle(picked.name + "  \u2014  Signed in")
-                            .setMessage("Your " + picked.name + " session is active and shared with the car browser.")
-                            .setPositiveButton("Open / Switch Account", new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface d, int w) { openPhoneLogin(picked); }
-                            })
-                            .setNeutralButton("Sign out", new DialogInterface.OnClickListener() {
-                                @Override public void onClick(DialogInterface d, int w) {
-                                    SessionAuth.clearAppSession(MainActivity.this, picked.url);
-                                    refreshPhoneLoginBtn();
-                                    rebuildAppsList();
-                                    Toast.makeText(MainActivity.this, "Signed out of " + picked.name, Toast.LENGTH_SHORT).show();
-                                }
-                            })
-                            .setNegativeButton("Close", null)
-                            .show();
-                    } else {
-                        openPhoneLogin(picked);
-                    }
+        PrecisionUi.showPicker(this, "App Accounts",
+            "Sessions signed in here are shared automatically with the car browser.", items,
+            which -> {
+                final AppCatalog.AppEntry picked = webApps.get(which);
+                if (signedFlags[which]) {
+                    PrecisionUi.showConfirm(
+                        MainActivity.this,
+                        picked.name + "  \u00B7  Signed in",
+                        "Your " + picked.name + " session is active and shared with the car browser.",
+                        "Open / Switch",
+                        false,
+                        v -> openPhoneLogin(picked),
+                        "Sign out",
+                        v -> {
+                            SessionAuth.clearAppSession(MainActivity.this, picked.url);
+                            refreshPhoneLoginBtn();
+                            rebuildAppsList();
+                            Toast.makeText(MainActivity.this, "Signed out of " + picked.name, Toast.LENGTH_SHORT).show();
+                        });
+                } else {
+                    openPhoneLogin(picked);
                 }
-            })
-            .setNegativeButton("Close", null)
-            .show();
+            });
     }
 
     private void openPhoneLogin(AppCatalog.AppEntry app) {
@@ -872,43 +820,41 @@ public final class MainActivity extends Activity {
     private void showAddCustomAppDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(14), dp(20), dp(6));
 
-        final EditText nameEt = new EditText(this);
-        nameEt.setHint("App name (e.g. Jellyfin, Home Assistant)");
-        box.addView(nameEt);
+        box.addView(makeText("App name", 12, TEXT_MUTED, true), marginBottom(6));
+        final EditText nameEt = PrecisionUi.styledInput(this, "", "e.g. Jellyfin, Home Assistant",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS, false);
+        box.addView(nameEt, marginBottom(12));
 
-        final EditText urlEt = new EditText(this);
-        urlEt.setHint("URL (e.g. https://jellyfin.example.com)");
-        urlEt.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        box.addView(urlEt);
+        box.addView(makeText("Website URL", 12, TEXT_MUTED, true), marginBottom(6));
+        final EditText urlEt = PrecisionUi.styledInput(this, "", "https://jellyfin.example.com",
+            InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI, false);
+        box.addView(urlEt, marginBottom(12));
 
-        final CheckBox desktopCb = new CheckBox(this);
-        desktopCb.setText("Use Desktop Browser mode (recommended for video web apps)");
-        desktopCb.setChecked(true);
-        box.addView(desktopCb);
+        final PrecisionUi.ToggleRow desktopRow = new PrecisionUi.ToggleRow(this,
+            "Desktop Browser mode",
+            "Recommended for streaming & video web apps",
+            true, null);
+        box.addView(desktopRow);
 
-        new AlertDialog.Builder(this)
-            .setTitle("Add Custom Car App")
-            .setView(box)
-            .setPositiveButton("Add", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface dialog, int which) {
-                    String name = nameEt.getText().toString().trim();
-                    String url = urlEt.getText().toString().trim();
-                    if (name.isEmpty() || url.isEmpty()) return;
-                    if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
-                    String id = "custom_" + System.currentTimeMillis();
-                    String icon = name.length() >= 2 ? name.substring(0, 2).toUpperCase() : name.toUpperCase();
-                    catalogState.entries.add(new AppCatalog.AppEntry(
-                        id, AppCatalog.CAT_CUSTOM, name, "Custom Web App", url, icon, 0xFF0EA5E9,
-                        desktopCb.isChecked(), true, true));
-                    saveAndSyncCatalog();
-                    activeCategory = "ENABLED";
-                    rebuildCategoryTabs();
-                    rebuildAppsList();
-                }
+        PrecisionUi.createModal(this, "Add Custom Car App",
+            "Add any web app to your Acura Precision Launcher stage.", box)
+            .secondary("Cancel", null)
+            .primary("Add App", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> {
+                String name = nameEt.getText().toString().trim();
+                String url = urlEt.getText().toString().trim();
+                if (name.isEmpty() || url.isEmpty()) return;
+                if (!url.startsWith("http://") && !url.startsWith("https://")) url = "https://" + url;
+                String id = "custom_" + System.currentTimeMillis();
+                String icon = name.length() >= 2 ? name.substring(0, 2).toUpperCase() : name.toUpperCase();
+                catalogState.entries.add(new AppCatalog.AppEntry(
+                    id, AppCatalog.CAT_CUSTOM, name, "Custom Web App", url, icon, 0xFF0EA5E9,
+                    desktopRow.isChecked(), true, true));
+                saveAndSyncCatalog();
+                activeCategory = "ENABLED";
+                rebuildCategoryTabs();
+                rebuildAppsList();
             })
-            .setNegativeButton("Cancel", null)
             .show();
     }
 
@@ -1002,25 +948,31 @@ public final class MainActivity extends Activity {
         java.util.Collections.sort(devs, java.util.Comparator
             .comparingInt((BluetoothDevice d) -> (active.containsKey(d.getAddress()) ? 0 : 10) + btPriority(d))
             .thenComparing(this::safeBtName, String.CASE_INSENSITIVE_ORDER));
+        java.util.List<PrecisionUi.PickerItem> items = new java.util.ArrayList<>();
         String[] names = new String[devs.size()];
-        String[] labels = new String[devs.size()];
         for (int i = 0; i < devs.size(); i++) {
             BluetoothDevice device = devs.get(i);
             String address = device.getAddress();
             String name = safeBtName(device);
             if (name.equals("Bluetooth Device") && active.containsKey(address)) name = active.get(address);
             names[i] = name;
-            labels[i] = name + "\n" + (active.containsKey(address) ? "Connected" : "Paired")
-                + "  ·  " + address.substring(Math.max(0, address.length()-5));
+            boolean isConn = active.containsKey(address);
+            items.add(new PrecisionUi.PickerItem(
+                name,
+                "MAC \u00B7 " + address.substring(Math.max(0, address.length() - 5)),
+                isConn ? "Connected" : "Paired",
+                isConn ? 0xFF4ADE80 : TEXT_MUTED,
+                isConn ? PrecisionUi.ACCENT_EMERALD : 0xFF475569,
+                isConn));
         }
-        new AlertDialog.Builder(this).setTitle("Link car Bluetooth")
-            .setItems(labels, (dialog, i) -> {
+        PrecisionUi.showPicker(this, "Link Car Bluetooth",
+            "Select your Acura HandsFreeLink device for automatic Standby wake.", items,
+            i -> {
                 String address = devs.get(i).getAddress();
                 saveCarBluetoothAndObserve(names[i], address);
                 if (active.containsKey(address) && !CastService.isRunning)
                     launchService(CastService.ACTION_START_STANDBY, "");
-            })
-            .setNegativeButton("Cancel", null).show();
+            });
     }
 
     private String safeBtName(BluetoothDevice d) {
@@ -1043,26 +995,22 @@ public final class MainActivity extends Activity {
     }
 
     private void showInfoDialog(String title, String message) {
-        new AlertDialog.Builder(this)
-            .setTitle(title)
-            .setMessage(message)
-            .setPositiveButton("OK", null)
-            .show();
+        PrecisionUi.showMessage(this, title, message);
     }
 
     private void showNearbyPermissionDialog() {
-        new AlertDialog.Builder(this)
-            .setTitle("Nearby Devices Permission Needed")
-            .setMessage("Allow 'Nearby devices' permission in App Settings so Hackura Launcher can show your paired car Bluetooth name (e.g. HandsFreeLink).")
-            .setPositiveButton("Open App Settings", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface dialog, int which) {
-                    Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                        Uri.fromParts("package", getPackageName(), null));
-                    try { startActivity(i); } catch (Exception ignored) { }
-                }
-            })
-            .setNegativeButton("Cancel", null)
-            .show();
+        PrecisionUi.showConfirm(
+            this,
+            "Nearby Devices Permission Needed",
+            "Allow 'Nearby devices' permission in App Settings so Hackura Launcher can show your paired car Bluetooth name (e.g. HandsFreeLink).",
+            "Open App Settings",
+            false,
+            v -> {
+                Intent i = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", getPackageName(), null));
+                try { startActivity(i); } catch (Exception ignored) { }
+            },
+            null, null);
     }
 
     private void saveCarBluetoothAndObserve(final String name, final String addr) {
@@ -1097,8 +1045,9 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < resBtns.length; i++) {
             boolean active = (i == selectedResIdx);
             resBtns[i].setTextColor(active ? Color.WHITE : TEXT_MUTED);
-            resBtns[i].setBackground(makeRounded(
-                active ? 0xFF1D4ED8 : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, active ? 2 : 1));
+            resBtns[i].setBackground(PrecisionUi.rippleRounded(
+                active ? PrecisionUi.ACCENT_BLUE : BG_INPUT, dp(11),
+                active ? 0x8893C5FD : BORDER_SUBTLE, dp(active ? 2 : 1), 0x26FFFFFF));
         }
     }
 
@@ -1368,19 +1317,20 @@ public final class MainActivity extends Activity {
     }
 
     private void connectionSettings() {
-        LinearLayout panel = makeCard();
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
 
-        // --- Section 1: Launcher Experience (Name & Entrance Animation) ---
-        panel.addView(makeText("Your name", 16, Color.WHITE, true), marginBottom(6));
-        panel.addView(makeText("Shown in the car greeting while this phone is connected. Leave blank to hide it.", 13, TEXT_MUTED, false), marginBottom(10));
+        // --- Section 1: Launcher Experience (Name & Welcome Car) ---
+        panel.addView(makeSectionLabel("DRIVER & WELCOME EXPERIENCE"), marginBottom(8));
+        panel.addView(makeText("Your name", 13.5f, PrecisionUi.TEXT_PRIMARY, true), marginBottom(4));
+        panel.addView(makeText("Shown in the car greeting while connected. Leave blank to hide.", 12, TEXT_MUTED, false), marginBottom(8));
         final EditText nameInput = makeCompactInput(catalogState.driverNames[0], InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_WORDS);
         nameInput.setHint("Your name");
-        nameInput.setHintTextColor(0xFF64748B);
         nameInput.setFilters(new android.text.InputFilter[] { new android.text.InputFilter.LengthFilter(18) });
-        panel.addView(nameInput, marginBottom(16));
+        panel.addView(nameInput, marginBottom(14));
 
-        panel.addView(makeText("Welcome animation", 15, Color.WHITE, true), marginBottom(6));
-        panel.addView(makeText("Your car and your name, once, right after the car starts. Precision lasts 3 seconds, Sport 5. Any touch or button skips it.", 13, TEXT_MUTED, false), marginBottom(8));
+        panel.addView(makeText("Welcome animation style", 13.5f, PrecisionUi.TEXT_PRIMARY, true), marginBottom(4));
+        panel.addView(makeText("Precision lasts 3s, Sport 5s. Any touch or button skips it.", 12, TEXT_MUTED, false), marginBottom(8));
         final int[] pickedWelcome = new int[] { catalogState.welcomeAnim };
         final Button[] welcomeBtns = new Button[AppCatalog.WELCOME_LABELS.length];
         LinearLayout welcomeRow = new LinearLayout(this);
@@ -1389,8 +1339,9 @@ public final class MainActivity extends Activity {
                 for (int i = 0; i < welcomeBtns.length; i++) {
                     boolean active = (i == pickedWelcome[0]);
                     welcomeBtns[i].setTextColor(active ? Color.WHITE : TEXT_MUTED);
-                    welcomeBtns[i].setBackground(makeRounded(
-                        active ? 0xFF1D4ED8 : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, active ? 2 : 1));
+                    welcomeBtns[i].setBackground(PrecisionUi.rippleRounded(
+                        active ? PrecisionUi.ACCENT_BLUE : BG_INPUT, dp(11),
+                        active ? 0x8893C5FD : BORDER_SUBTLE, dp(active ? 2 : 1), 0x26FFFFFF));
                 }
             }
         };
@@ -1403,28 +1354,60 @@ public final class MainActivity extends Activity {
             welcomeRow.addView(b, rowBtnParams(i == 0 ? 0 : 3, i == 2 ? 0 : 3));
         }
         paintWelcomeBtns.run();
-        panel.addView(welcomeRow, marginBottom(16));
+        panel.addView(welcomeRow, marginBottom(14));
+
+        // Modern OEM Paint Swatch Welcome Car Picker (replaces old gray RadioButtons!)
         WelcomeCars.Car currentCar = WelcomeCars.find(this, catalogState.welcomeCar);
         final String[] pickedCar = new String[] { currentCar == null ? "" : currentCar.id };
         final java.util.List<WelcomeCars.Car> cars = WelcomeCars.list(this);
         if (!cars.isEmpty()) {
-            android.widget.RadioGroup carGroup = new android.widget.RadioGroup(this);
-            for (WelcomeCars.Car car : cars) {
-                final String id = car.id;
-                android.widget.RadioButton one = new android.widget.RadioButton(this);
-                one.setId(View.generateViewId());
-                one.setText(car.name);
-                one.setTextColor(0xFFE2E8F0);
-                carGroup.addView(one);
-                if (id.equals(pickedCar[0])) carGroup.check(one.getId());
-                one.setOnClickListener(v -> pickedCar[0] = id);
+            panel.addView(makeText("Welcome car & OEM color", 13.5f, PrecisionUi.TEXT_PRIMARY, true), marginBottom(8));
+            final LinearLayout[] carRows = new LinearLayout[cars.size()];
+            final TextView[] carChecks = new TextView[cars.size()];
+            final Runnable paintCars = new Runnable() {
+                @Override public void run() {
+                    for (int i = 0; i < cars.size(); i++) {
+                        boolean active = cars.get(i).id.equals(pickedCar[0]);
+                        carRows[i].setBackground(PrecisionUi.rippleRounded(
+                            active ? 0xFF132036 : BG_INPUT, dp(12),
+                            active ? 0xAA38BDF8 : BORDER_SUBTLE, dp(active ? 2 : 1), 0x26FFFFFF));
+                        carChecks[i].setText(active ? "\u2713" : "");
+                        carChecks[i].setTextColor(active ? PrecisionUi.ACCENT_CYAN : TEXT_MUTED);
+                    }
+                }
+            };
+            for (int i = 0; i < cars.size(); i++) {
+                final WelcomeCars.Car car = cars.get(i);
+                LinearLayout crow = new LinearLayout(this);
+                crow.setOrientation(LinearLayout.HORIZONTAL);
+                crow.setGravity(Gravity.CENTER_VERTICAL);
+                crow.setMinimumHeight(dp(46));
+                crow.setPadding(dp(12), dp(9), dp(12), dp(9));
+                crow.setClickable(true);
+
+                View swatch = new View(this);
+                int swatchColor = PrecisionUi.paintSwatchForCarId(car.id);
+                swatch.setBackground(makeRounded(swatchColor, dp(9), 0x66FFFFFF, dp(1)));
+                LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(18), dp(18));
+                swLp.rightMargin = dp(12);
+                crow.addView(swatch, swLp);
+
+                TextView cname = makeText(car.name, 13, PrecisionUi.TEXT_PRIMARY, true);
+                crow.addView(cname, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+                TextView chk = makeText("", 15, PrecisionUi.ACCENT_CYAN, true);
+                crow.addView(chk);
+
+                crow.setOnClickListener(v -> { pickedCar[0] = car.id; paintCars.run(); });
+                carRows[i] = crow;
+                carChecks[i] = chk;
+                panel.addView(crow, marginBottom(6));
             }
-            panel.addView(carGroup, marginBottom(4));
-            panel.addView(makeText("The phone sends your car once and it shows on the next start. Needs vehicle version mirror" + WelcomeCars.MIN_VEHICLE + " or newer.", 12, TEXT_MUTED, false), marginBottom(16));
+            paintCars.run();
+            panel.addView(makeText("Streams once to your Acura and plays on the next start (mirror" + WelcomeCars.MIN_VEHICLE + "+).", 11.5f, TEXT_MUTED, false), marginBottom(14));
         }
 
-        panel.addView(makeText("Launcher entrance animation", 15, Color.WHITE, true), marginBottom(6));
-        panel.addView(makeText("Played on the car screen when Hackura Launcher opens.", 13, TEXT_MUTED, false), marginBottom(8));
+        panel.addView(makeText("Launcher entrance animation", 13.5f, PrecisionUi.TEXT_PRIMARY, true), marginBottom(8));
         final int[] pickedAnim = new int[] { Math.max(0, Math.min(AppCatalog.ENTRANCE_LABELS.length - 1, catalogState.entranceAnim)) };
         final Button[] animBtns = new Button[AppCatalog.ENTRANCE_LABELS.length];
         LinearLayout animRow1 = new LinearLayout(this);
@@ -1445,8 +1428,9 @@ public final class MainActivity extends Activity {
                 for (int i = 0; i < animBtns.length; i++) {
                     boolean active = (i == pickedAnim[0]);
                     animBtns[i].setTextColor(active ? Color.WHITE : TEXT_MUTED);
-                    animBtns[i].setBackground(makeRounded(
-                        active ? 0xFF1D4ED8 : BG_INPUT, dp(10), active ? 0x8893C5FD : BORDER_SUBTLE, active ? 2 : 1));
+                    animBtns[i].setBackground(PrecisionUi.rippleRounded(
+                        active ? PrecisionUi.ACCENT_BLUE : BG_INPUT, dp(11),
+                        active ? 0x8893C5FD : BORDER_SUBTLE, dp(active ? 2 : 1), 0x26FFFFFF));
                 }
             }
         };
@@ -1464,44 +1448,66 @@ public final class MainActivity extends Activity {
         panel.addView(new View(this), new LinearLayout.LayoutParams(1, dp(14)));
 
         // --- Section 2: Vehicle Receiver Connection ---
-        panel.addView(makeText("Vehicle receiver · All modes", 16, Color.WHITE, true), marginBottom(8));
-        panel.addView(makeText("Use the car IP from Cockpit Menu. The phone and vehicle need a shared network. IP changes apply on next connection.", 13, TEXT_MUTED, false), marginBottom(12));
+        panel.addView(makeSectionLabel("VEHICLE RECEIVER NETWORK"), marginBottom(8));
+        panel.addView(makeText("Use the car IP from Cockpit Menu. IP changes apply on next connection.", 12, TEXT_MUTED, false), marginBottom(10));
         java.util.Set<String> local = phoneWifiAddresses();
         panel.addView(makeText(local.isEmpty() ? "No phone Wi-Fi IPv4 detected"
-            : "Phone Wi-Fi · " + android.text.TextUtils.join(", ", local), 13, TEXT_MUTED, false), marginBottom(10));
-        panel.addView(makeText("Receiver IPv4", 13, TEXT_MUTED, false));
+            : "Phone Wi-Fi \u00B7 " + android.text.TextUtils.join(", ", local), 12, PrecisionUi.ACCENT_CYAN, true), marginBottom(10));
+        panel.addView(makeText("Receiver IPv4", 12, TEXT_MUTED, true), marginBottom(4));
         EditText host = makeCompactInput(receiverHost(), InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         panel.addView(host, marginBottom(10));
-        panel.addView(makeText("TCP port", 13, TEXT_MUTED, false));
+        panel.addView(makeText("TCP port", 12, TEXT_MUTED, true), marginBottom(4));
         EditText port = makeCompactInput(String.valueOf(parsedPort()), InputType.TYPE_CLASS_NUMBER);
         panel.addView(port, marginBottom(12));
-        Button find = makeRowBtn("Find vehicle on Wi-Fi", 0xFF1E293B, BORDER_SUBTLE, null);
+        Button find = makeRowBtn("Find Vehicle on Wi-Fi", PrecisionUi.BG_SURFACE, 0x5538BDF8, null);
         panel.addView(find, marginBottom(10));
-        panel.addView(makeRowBtn("Safety & Liability Notice", 0xFF1A2233, BORDER_SUBTLE, v -> showSafetyDisclaimerIfNeeded(true)), marginBottom(14));
+        panel.addView(makeRowBtn("Safety & Liability Notice", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, v -> showSafetyDisclaimerIfNeeded(true)), marginBottom(14));
 
-        // --- Section 3: Developer / Tester Tools (tucked away from everyday users) ---
+        // --- Section 3: Developer / Tester Tools ---
         View sepDev = new View(this);
         sepDev.setBackgroundColor(BORDER_SUBTLE);
         panel.addView(sepDev, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
         panel.addView(new View(this), new LinearLayout.LayoutParams(1, dp(12)));
-        panel.addView(makeText("Advanced · Developer / Tester", 14, TEXT_MUTED, true), marginBottom(6));
-        Button devOtaBtn = makeRowBtn("Manual Vehicle APK Sideload (Testers Only)", 0xFF151C28, BORDER_SUBTLE, null);
+        panel.addView(makeSectionLabel("ADVANCED \u00B7 DEVELOPER / TESTER"), marginBottom(8));
+        Button devOtaBtn = makeRowBtn("Manual Vehicle APK Sideload (Testers Only)", BG_INPUT, BORDER_SUBTLE, null);
         panel.addView(devOtaBtn, marginBottom(4));
-        android.widget.ScrollView scroll = new android.widget.ScrollView(this);
-        scroll.addView(panel);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Hackura Launcher Settings")
-            .setView(scroll).setNegativeButton("Cancel", null).setNeutralButton("Defaults", null)
-            .setPositiveButton("Save", null).show();
-        devOtaBtn.setOnClickListener(v -> confirmDeveloperVehicleApk(dialog));
-        dialog.getButton(-3).setOnClickListener(v -> {
-            host.setText("192.168.49.1");
-            port.setText("5299");
-            pickedAnim[0] = 2;
-            paintAnimBtns.run();
-            pickedWelcome[0] = 1;
-            paintWelcomeBtns.run();
-            nameInput.setText("");
-        });
+
+        final Dialog[] dlgHolder = new Dialog[1];
+        PrecisionUi.ModalBuilder mb = PrecisionUi.createModal(this, "Hackura Settings",
+            "Personalization, welcome car, and vehicle receiver IP.", panel)
+            .neutral("Defaults", false, v -> {
+                host.setText("192.168.49.1");
+                port.setText("5299");
+                pickedAnim[0] = 2;
+                paintAnimBtns.run();
+                pickedWelcome[0] = 1;
+                paintWelcomeBtns.run();
+                nameInput.setText("");
+            })
+            .secondary("Cancel", null)
+            .primary("Save", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, false, v -> {
+                String ip = host.getText().toString().trim().replace(',', '.');
+                if (phoneWifiAddresses().contains(ip)) {
+                    host.setError("This is your phone. Use the IP shown in the vehicle Cockpit Menu."); return;
+                }
+                if (!validReceiver(ip)) {
+                    host.setError("Enter a valid receiver IPv4 address"); return;
+                }
+                int n;
+                try { n = Integer.parseInt(port.getText().toString()); } catch (NumberFormatException e) { n = 0; }
+                if (n < 1 || n > 65535) { port.setError("Enter 1\u201365535"); return; }
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", ip).putInt("port", n).apply();
+                catalogState.driverNames[0] = nameInput.getText().toString().trim();
+                catalogState.driverNames[1] = catalogState.driverNames[2] = "";
+                catalogState.entranceAnim = pickedAnim[0];
+                catalogState.welcomeAnim = pickedWelcome[0];
+                catalogState.welcomeCar = pickedCar[0];
+                saveAndSyncCatalog();
+                if (dlgHolder[0] != null && dlgHolder[0].isShowing()) dlgHolder[0].dismiss();
+                Toast.makeText(this, "Settings saved & synced", Toast.LENGTH_SHORT).show();
+            });
+        dlgHolder[0] = mb.show();
+        devOtaBtn.setOnClickListener(v -> confirmDeveloperVehicleApk(dlgHolder[0]));
         find.setOnClickListener(v -> {
             find.setEnabled(false);
             find.setText("Searching\u2026");
@@ -1510,33 +1516,12 @@ public final class MainActivity extends Activity {
                 try { result = discoverReceiver(); } catch (RuntimeException unavailable) { result = null; }
                 final String ip = result;
                 runOnUiThread(() -> {
-                    if (!dialog.isShowing() || isDestroyed()) return;
+                    if (dlgHolder[0] == null || !dlgHolder[0].isShowing() || isDestroyed()) return;
                     find.setEnabled(true);
-                    find.setText(ip == null ? "No vehicle found · Retry" : "Found vehicle · Verify IP and save");
+                    find.setText(ip == null ? "No vehicle found \u00B7 Retry" : "Found vehicle \u00B7 Verify IP and save");
                     if (ip != null) { host.setText(ip); port.setText("5299"); }
                 });
             }, "Hackura-discovery").start();
-        });
-        dialog.getButton(-1).setOnClickListener(v -> {
-            String ip = host.getText().toString().trim().replace(',', '.');
-            if (phoneWifiAddresses().contains(ip)) {
-                host.setError("This is your phone. Use the IP shown in the vehicle Cockpit Menu."); return;
-            }
-            if (!validReceiver(ip)) {
-                host.setError("Enter a valid receiver IPv4 address"); return;
-            }
-            int n;
-            try { n = Integer.parseInt(port.getText().toString()); } catch (NumberFormatException e) { n = 0; }
-            if (n < 1 || n > 65535) { port.setError("Enter 1–65535"); return; }
-            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", ip).putInt("port", n).apply();
-            catalogState.driverNames[0] = nameInput.getText().toString().trim();
-            catalogState.driverNames[1] = catalogState.driverNames[2] = ""; // one phone, one driver
-            catalogState.entranceAnim = pickedAnim[0];
-            catalogState.welcomeAnim = pickedWelcome[0];
-            catalogState.welcomeCar = pickedCar[0];
-            saveAndSyncCatalog();
-            dialog.dismiss();
-            Toast.makeText(this, "Settings saved & synced", Toast.LENGTH_SHORT).show();
         });
     }
 
@@ -1562,32 +1547,30 @@ public final class MainActivity extends Activity {
 
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setBackgroundColor(BG_CARD);
-        panel.setPadding(dp(16), dp(14), dp(16), dp(10));
 
-        panel.addView(makeDoctorRow("Car Bluetooth", !btMac.isEmpty(),
-            !btMac.isEmpty() ? ("Linked: " + (btName.isEmpty() ? btMac : btName)) : "Not linked yet — tap Link Car BT for automatic connect"), marginBottom(8));
+        panel.addView(makeDoctorRow("Car Bluetooth", !btMac.isEmpty() || !btName.isEmpty(),
+            (!btMac.isEmpty() || !btName.isEmpty()) ? ("Linked: " + (btName.isEmpty() ? btMac : btName)) : "Not linked yet \u2014 tap Link Car BT for automatic connect"), marginBottom(8));
         panel.addView(makeDoctorRow("Wi-Fi / Hotspot", !wifiIps.isEmpty(),
             !wifiIps.isEmpty() ? ("Local IPv4: " + android.text.TextUtils.join(", ", wifiIps)) : "No active Wi-Fi or Hotspot IPv4 detected"), marginBottom(8));
         panel.addView(makeDoctorRow("VPN Check", !vpnActive,
-            vpnActive ? "VPN active — enable 'Allow Local Network Access' if vehicle is unreachable" : "No VPN interference detected"), marginBottom(8));
+            vpnActive ? "VPN active \u2014 enable 'Allow Local Network Access' if vehicle is unreachable" : "No VPN interference detected"), marginBottom(8));
         panel.addView(makeDoctorRow("Battery Optimization", batteryUnrestricted,
-            batteryUnrestricted ? "Unrestricted (background auto-connect ready)" : "Restricted — Android may kill auto-connect; tap Fix Battery below"), marginBottom(8));
+            batteryUnrestricted ? "Unrestricted (background auto-connect ready)" : "Restricted \u2014 Android may kill auto-connect; tap Fix Battery below"), marginBottom(8));
 
         final TextView reachTitle = makeText("Vehicle Port " + savedIp + ":" + savedPort + "  \u00B7  Checking\u2026", 13, 0xFF93C5FD, true);
         final TextView reachDetail = makeText("Testing TCP connection to Precision Launcher receiver\u2026", 12, TEXT_MUTED, false);
         LinearLayout reachCard = new LinearLayout(this);
         reachCard.setOrientation(LinearLayout.VERTICAL);
         reachCard.setPadding(dp(12), dp(10), dp(12), dp(10));
-        reachCard.setBackground(makeRounded(0xFF121826, dp(10), BORDER_SUBTLE, 1));
+        reachCard.setBackground(makeRounded(BG_INPUT, dp(12), BORDER_SUBTLE, dp(1)));
         reachCard.addView(reachTitle);
         reachCard.addView(reachDetail);
         panel.addView(reachCard, marginBottom(10));
 
-        Button autoFindBtn = makeRowBtn("Auto-Find Vehicle on Wi-Fi / Hotspot", 0xFF0F2E22, 0x6622C55E, null);
+        Button autoFindBtn = makeRowBtn("Auto-Find Vehicle on Wi-Fi / Hotspot", 0xFF0B241A, 0x6610B981, null);
         panel.addView(autoFindBtn, marginBottom(8));
         if (!batteryUnrestricted) {
-            panel.addView(makeRowBtn("Fix Battery Optimization (Set Unrestricted)", 0xFF3B240C, 0x88F59E0B, v -> {
+            panel.addView(makeRowBtn("Fix Battery Optimization (Set Unrestricted)", 0xFF33200B, 0x88F59E0B, v -> {
                 try {
                     startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
                 } catch (Exception e) {
@@ -1598,12 +1581,9 @@ public final class MainActivity extends Activity {
 
         panel.addView(makeText("Quick checklist: 1) Turn on Mobile Hotspot  2) Connect Acura Wi-Fi to hotspot  3) Disable factory AA for this phone on Acura  4) Tap Connect Standby.", 12, TEXT_MUTED, false));
 
-        ScrollView sv = new ScrollView(this);
-        sv.addView(panel);
-        final AlertDialog dlg = new AlertDialog.Builder(this)
-            .setTitle("Connection Doctor")
-            .setView(sv)
-            .setPositiveButton("Done", null)
+        final Dialog dlg = PrecisionUi.createModal(this, "Connection Doctor",
+            "Live diagnostics for Bluetooth, Hotspot, VPN, and port 5299.", panel)
+            .primary("Done", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, null)
             .show();
 
         // Live TCP reachability probe
@@ -1653,8 +1633,8 @@ public final class MainActivity extends Activity {
     private View makeDoctorRow(String label, boolean ok, String detail) {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.VERTICAL);
-        row.setPadding(dp(12), dp(9), dp(12), dp(9));
-        row.setBackground(makeRounded(0xFF121826, dp(10), ok ? 0x4422C55E : 0x66F59E0B, 1));
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(makeRounded(BG_INPUT, dp(12), ok ? 0x4410B981 : 0x66F59E0B, dp(1)));
         TextView h = makeText((ok ? "\u2713  " : "!  ") + label, 13, ok ? 0xFF4ADE80 : 0xFFFBBF24, true);
         TextView d = makeText(detail, 12, 0xFFCBD5E1, false);
         row.addView(h);
@@ -1770,44 +1750,54 @@ public final class MainActivity extends Activity {
     /** This app updates itself from GitHub; the vehicle app still needs the laptop. */
     private View makeUpdateCard() {
         LinearLayout card = makeCard();
-        card.addView(makeSectionLabel("UPDATES"), marginBottom(10));
+        card.addView(makeSectionLabel("UPDATES & DISCOVERY"), marginBottom(10));
         updateLabel = makeText("", 13, 0xFFCBD5E1, false);
         card.addView(updateLabel, marginBottom(10));
         vehicleLabel = makeText("", 13, 0xFFFBBF24, true);
         card.addView(vehicleLabel, marginBottom(10));
-        vehicleBtn = makeRowBtn("What my vehicle is missing", 0xFF1E293B, BORDER_SUBTLE,
+        vehicleBtn = makeRowBtn("What my vehicle is missing", PrecisionUi.BG_SURFACE, 0x66F59E0B,
             v -> showInfoDialog("Update your vehicle", WhatsNew.vehicleNotice(carVersion(), AppUpdater.latestVehicle(this))));
         card.addView(vehicleBtn, marginBottom(8));
-        updateBtn = makeRowBtn("Check for updates", 0xFF1E293B, BORDER_SUBTLE, v -> {
-            if (AppUpdater.available != null) AppUpdater.install(this); else AppUpdater.check(this, true);
-        });
-        card.addView(updateBtn, marginBottom(8));
-        githubVehicleOtaBtn = makeRowBtn("Download & Update Vehicle (GitHub Wi-Fi OTA)", 0xFF0F2E22, 0x6622C55E, v -> onGithubVehicleOta());
+        githubVehicleOtaBtn = makeRowBtn("Download & Update Vehicle (GitHub Wi-Fi OTA)", 0xFF0B241A, 0x7710B981, v -> onGithubVehicleOta());
         githubVehicleOtaBtn.setVisibility(View.GONE);
         card.addView(githubVehicleOtaBtn, marginBottom(8));
         otaStatusLabel = makeText("", 12, 0xFF93C5FD, false);
         otaStatusLabel.setVisibility(View.GONE);
         card.addView(otaStatusLabel, marginBottom(8));
-        card.addView(makeRowBtn("What\u2019s New & Feature Guide", 0xFF1E293B, BORDER_SUBTLE, v -> showWhatsNewDiscovery("What\u2019s New")), marginBottom(8));
-        card.addView(makeRowBtn("Interactive Feature Tour (Tips)", 0xFF1A1626, 0x66F59E0B, v -> showTourCategoryPicker()), marginBottom(8));
-        card.addView(makeRowBtn("Technical Changelog", 0xFF151C28, BORDER_SUBTLE, v -> showEverything()));
+
+        LinearLayout uRow1 = new LinearLayout(this);
+        uRow1.setOrientation(LinearLayout.HORIZONTAL);
+        updateBtn = makeRowBtn("Check for updates", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, v -> {
+            if (AppUpdater.available != null) AppUpdater.install(this); else AppUpdater.check(this, true);
+        });
+        uRow1.addView(updateBtn, rowBtnParams(0, 4));
+        uRow1.addView(makeRowBtn("What\u2019s New", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, v -> showWhatsNewDiscovery("What\u2019s New")), rowBtnParams(4, 0));
+        card.addView(uRow1, marginBottom(8));
+
+        LinearLayout uRow2 = new LinearLayout(this);
+        uRow2.setOrientation(LinearLayout.HORIZONTAL);
+        uRow2.addView(makeRowBtn("Feature Tour", 0xFF1F160A, 0x66F59E0B, v -> showTourCategoryPicker()), rowBtnParams(0, 4));
+        uRow2.addView(makeRowBtn("Changelog", BG_INPUT, BORDER_SUBTLE, v -> showEverything()), rowBtnParams(4, 0));
+        card.addView(uRow2);
         paintUpdate();
         return card;
     }
 
     /** Two-step confirmation inside Settings so normal drivers never sideload unreleased vehicle APKs by mistake. */
-    private void confirmDeveloperVehicleApk(final AlertDialog parentSettingsDialog) {
-        new AlertDialog.Builder(this)
-            .setTitle("Developer / Tester Vehicle APK")
-            .setMessage("For normal updates, always use the official GitHub update button on the Updates card.\n\n"
+    private void confirmDeveloperVehicleApk(final Dialog parentSettingsDialog) {
+        PrecisionUi.showConfirm(
+            this,
+            "Developer / Tester Vehicle APK",
+            "For normal updates, always use the official GitHub update button on the Updates card.\n\n"
                 + "Only use manual APK sideload if a developer sent you a signed pre-release vehicle .apk to test. "
-                + "The car will still verify the signing certificate, SHA-256, and version before installing.")
-            .setNegativeButton("Cancel", null)
-            .setPositiveButton("Select Signed .apk\u2026", (d, w) -> {
+                + "The car will still verify the signing certificate, SHA-256, and version before installing.",
+            "Select Signed .apk\u2026",
+            false,
+            v -> {
                 if (parentSettingsDialog != null && parentSettingsDialog.isShowing()) parentSettingsDialog.dismiss();
                 pickVehicleOtaApk();
-            })
-            .show();
+            },
+            null, null);
     }
 
     private void onGithubVehicleOta() {
@@ -1903,12 +1893,27 @@ public final class MainActivity extends Activity {
         final int step = 20;
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        final TextView label = makeText("", 13, 0xFFE2E8F0, false);
+        box.setBackground(makeRounded(BG_INPUT, dp(12), BORDER_SUBTLE, dp(1)));
+        box.setPadding(dp(12), dp(10), dp(12), dp(10));
+
+        LinearLayout hdr = new LinearLayout(this);
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+        hdr.addView(makeText("Audio sync", 13.5f, PrecisionUi.TEXT_PRIMARY, true),
+            new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView pill = makeText("", 11.5f, PrecisionUi.ACCENT_CYAN, true);
+        pill.setPadding(dp(9), dp(3), dp(9), dp(3));
+        pill.setBackground(makeRounded(0x2038BDF8, dp(8), 0x5538BDF8, dp(1)));
+        hdr.addView(pill);
+
         final android.widget.SeekBar bar = new android.widget.SeekBar(this);
         bar.setMax(FrameDelay.MAX_MS / step);
         bar.setContentDescription("Audio sync");
-        final Runnable show = () -> label.setText(bar.getProgress() == 0
-            ? "Audio sync: off" : "Audio sync: picture waits " + bar.getProgress() * step + " ms");
+        bar.setProgressTintList(ColorStateList.valueOf(PrecisionUi.ACCENT_CYAN));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF1E293B));
+        bar.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        final Runnable show = () -> pill.setText(bar.getProgress() == 0
+            ? "OFF" : (bar.getProgress() * step + " ms"));
         bar.setProgress(prefs.getInt("av_delay", FrameDelay.DEFAULT_MS) / step);
         show.run();
         bar.setOnSeekBarChangeListener(new android.widget.SeekBar.OnSeekBarChangeListener() {
@@ -1922,11 +1927,13 @@ public final class MainActivity extends Activity {
         });
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.addView(makeRowBtn("\u2212", 0xFF1E293B, BORDER_SUBTLE, v -> bar.setProgress(bar.getProgress() - 1)));
+        Button minusBtn = PrecisionUi.pillButton(this, "\u2212", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, Color.WHITE, 15, 10, 14, 6, v -> bar.setProgress(bar.getProgress() - 1));
+        Button plusBtn = PrecisionUi.pillButton(this, "+", PrecisionUi.BG_SURFACE, BORDER_SUBTLE, Color.WHITE, 15, 10, 14, 6, v -> bar.setProgress(bar.getProgress() + 1));
+        row.addView(minusBtn);
         row.addView(bar, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(makeRowBtn("+", 0xFF1E293B, BORDER_SUBTLE, v -> bar.setProgress(bar.getProgress() + 1)));
-        box.addView(label);
-        box.addView(makeText("If the sound arrives late, raise it with a video playing until lips and voice match.", 12, TEXT_MUTED, false));
+        row.addView(plusBtn);
+        box.addView(hdr, marginBottom(4));
+        box.addView(makeText("Raise if sound arrives late until lips and voice match.", 11.5f, TEXT_MUTED, false), marginBottom(8));
         box.addView(row);
         return box;
     }
@@ -1966,70 +1973,33 @@ public final class MainActivity extends Activity {
     private LinearLayout makeCard() {
         LinearLayout card = new LinearLayout(this);
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setBackground(makeRounded(BG_CARD, dp(16), BORDER_SUBTLE, 1));
+        card.setBackground(PrecisionUi.cardSurface(this));
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
         return card;
     }
 
     private GradientDrawable makeRounded(int fill, int radius, int stroke, int strokeW) {
-        GradientDrawable d = new GradientDrawable();
-        d.setColor(fill);
-        d.setCornerRadius(radius);
-        if (strokeW > 0) d.setStroke(strokeW, stroke);
-        return d;
+        return PrecisionUi.rounded(fill, radius, stroke, strokeW);
     }
 
     private TextView makeSectionLabel(String text) {
-        TextView tv = makeText(text, 11, 0xFF64748B, true);
-        tv.setLetterSpacing(0.08f);
+        TextView tv = makeText(text, 11, PrecisionUi.TEXT_TERTIARY, true);
+        tv.setLetterSpacing(0.11f);
         return tv;
     }
 
     private Button makePrimaryBtn(String label, int fill, int border, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        b.setTypeface(null, Typeface.BOLD);
-        b.setTextColor(Color.WHITE);
-        b.setBackground(makeRounded(fill, dp(12), border, 1));
-        b.setPadding(dp(14), dp(14), dp(14), dp(14));
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setOnClickListener(l);
-        return b;
+        return PrecisionUi.pillButton(this, label, fill, border, Color.WHITE, 14.5f, 13, 14, 13, l);
     }
 
     private Button makeRowBtn(String label, int fill, int border, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTypeface(null, Typeface.BOLD);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        b.setBackground(makeRounded(fill, dp(10), border, 1));
-        b.setPadding(dp(10), dp(11), dp(10), dp(11));
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setOnClickListener(l);
-        return b;
+        return PrecisionUi.pillButton(this, label, fill, border, PrecisionUi.TEXT_PRIMARY, 13f, 12, 12, 11, l);
     }
 
     private Button makeMiniBtn(String label, int fill, View.OnClickListener l) {
-        Button b = new Button(this);
-        b.setText(label);
-        b.setAllCaps(false);
-        b.setTextColor(Color.WHITE);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        b.setBackground(makeRounded(fill, dp(8), BORDER_SUBTLE, 1));
-        b.setPadding(dp(9), dp(6), dp(9), dp(6));
-        b.setMinWidth(0);
-        b.setMinimumWidth(0);
-        b.setMinHeight(0);
-        b.setMinimumHeight(0);
-        b.setOnClickListener(l);
+        Button b = PrecisionUi.pillButton(this, label, fill, BORDER_SUBTLE, Color.WHITE, 12f, 9, 10, 6, l);
+        b.setMinHeight(dp(34));
+        b.setMinimumHeight(dp(34));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         lp.setMargins(dp(4), 0, 0, 0);
@@ -2048,20 +2018,12 @@ public final class MainActivity extends Activity {
         tv.setText(text);
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
         tv.setTextColor(color);
-        if (bold) tv.setTypeface(null, Typeface.BOLD);
+        if (bold) tv.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
         return tv;
     }
 
     private EditText makeCompactInput(String value, int inputType) {
-        EditText et = new EditText(this);
-        et.setText(value);
-        et.setInputType(inputType);
-        et.setTextColor(Color.WHITE);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        et.setBackground(makeRounded(BG_INPUT, dp(10), BORDER_SUBTLE, 1));
-        et.setPadding(dp(12), dp(10), dp(12), dp(10));
-        et.setSingleLine(true);
-        return et;
+        return PrecisionUi.styledInput(this, value, null, inputType, false);
     }
 
     private LinearLayout.LayoutParams marginBottom(int dpVal) {

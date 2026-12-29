@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="HackuraTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/hackura_bg_page</item>
+        <item name="android:colorBackground">@color/hackura_bg_page</item>
+        <item name="android:colorPrimary">@color/hackura_accent_crimson</item>
+        <item name="android:colorPrimaryDark">@color/hackura_bg_page</item>
+        <item name="android:colorAccent">@color/hackura_accent_cyan</item>
+        <item name="android:statusBarColor">@color/hackura_bg_page</item>
+        <item name="android:navigationBarColor">@color/hackura_bg_page</item>
+        <item name="android:textColorPrimary">@color/hackura_text_primary</item>
+        <item name="android:textColorSecondary">@color/hackura_text_secondary</item>
+        <item name="android:alertDialogTheme">@style/HackuraDialogTheme</item>
+    </style>
+
+    <style name="HackuraDialogTheme" parent="@android:style/Theme.Material.Dialog">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:colorBackground">@color/hackura_bg_modal</item>
+        <item name="android:colorAccent">@color/hackura_accent_cyan</item>
+        <item name="android:textColorPrimary">@color/hackura_text_primary</item>
+        <item name="android:textColorSecondary">@color/hackura_text_secondary</item>
+    </style>
+
+    <color name="hackura_bg_page">#06090F</color>
+    <color name="hackura_bg_modal">#0B101B</color>
+    <color name="hackura_accent_crimson">#E11D48</color>
+    <color name="hackura_accent_cyan">#38BDF8</color>
+    <color name="hackura_text_primary">#F8FAFC</color>
+    <color name="hackura_text_secondary">#94A3B8</color>
+</resources>

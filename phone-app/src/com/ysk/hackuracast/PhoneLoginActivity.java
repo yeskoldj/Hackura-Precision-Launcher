@@ -1,8 +1,6 @@
 package com.ysk.hackuracast;
 
 import android.app.Activity;
-import android.app.AlertDialog;
-import android.content.DialogInterface;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -54,8 +52,8 @@ public final class PhoneLoginActivity extends Activity {
         super.onCreate(savedInstanceState);
         Window win = getWindow();
         if (win != null) {
-            win.setStatusBarColor(0xFF0A0E17);
-            win.setNavigationBarColor(0xFF0A0E17);
+            win.setStatusBarColor(PrecisionUi.BG_PAGE);
+            win.setNavigationBarColor(PrecisionUi.BG_PAGE);
         }
 
         String t = getIntent().getStringExtra(EXTRA_TITLE);
@@ -67,13 +65,13 @@ public final class PhoneLoginActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(0xFF0A0E17);
+        root.setBackgroundColor(PrecisionUi.BG_PAGE);
 
         // Top bar
         LinearLayout top = new LinearLayout(this);
         top.setOrientation(LinearLayout.HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        top.setBackgroundColor(0xFF131A27);
+        top.setBackgroundColor(PrecisionUi.BG_CARD);
         int pad = dp(12);
         top.setPadding(pad, dp(40), pad, dp(10));
 
@@ -245,11 +243,14 @@ public final class PhoneLoginActivity extends Activity {
     }
 
     private void confirmSignOut() {
-        new AlertDialog.Builder(this)
-            .setTitle("Sign out of " + appTitle + "?")
-            .setMessage("This clears the saved login session for " + appTitle + " on both phone and car.")
-            .setPositiveButton("Sign out", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface dialog, int which) {
+        PrecisionUi.showConfirm(
+            this,
+            "Sign out of " + appTitle + "?",
+            "This clears the saved login session for " + appTitle + " on both phone and car.",
+            "Sign out",
+            true,
+            new View.OnClickListener() {
+                @Override public void onClick(View v) {
                     if (webView != null) {
                         try {
                             webView.evaluateJavascript(
@@ -262,31 +263,30 @@ public final class PhoneLoginActivity extends Activity {
                     Toast.makeText(PhoneLoginActivity.this, "Signed out of " + appTitle, Toast.LENGTH_SHORT).show();
                     if (webView != null) webView.loadUrl(rootUrl);
                 }
-            })
-            .setNegativeButton("Cancel", null)
-            .show();
+            },
+            null, null);
     }
 
     private void onDoneClicked() {
         flushCookies();
         if (detectedSignedIn || SessionAuth.hasAuthCookie(rootUrl)) {
             SessionAuth.markSignedIn(this, rootUrl, true);
-            Toast.makeText(this, appTitle + " signed in — ready for car", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, appTitle + " signed in \u2014 ready for car", Toast.LENGTH_SHORT).show();
             finish();
             return;
         }
-        new AlertDialog.Builder(this)
-            .setTitle("Save " + appTitle + " session?")
-            .setMessage("Did you finish signing in to " + appTitle + "?")
-            .setPositiveButton("Yes, Signed in", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface dialog, int which) {
+        TextView msg = new TextView(this);
+        msg.setText("Did you finish signing in to " + appTitle + "?");
+        msg.setTextColor(0xFFE2E8F0);
+        msg.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        PrecisionUi.createModal(this, "Save " + appTitle + " session?", null, msg)
+            .secondary("Not yet", new View.OnClickListener() {
+                @Override public void onClick(View v) { finish(); }
+            })
+            .primary("Yes, Signed in", 0xFF15803D, 0x6686EFAC, true, new View.OnClickListener() {
+                @Override public void onClick(View v) {
                     SessionAuth.markSignedIn(PhoneLoginActivity.this, rootUrl, true);
                     Toast.makeText(PhoneLoginActivity.this, appTitle + " marked as signed in", Toast.LENGTH_SHORT).show();
-                    finish();
-                }
-            })
-            .setNegativeButton("Not yet", new DialogInterface.OnClickListener() {
-                @Override public void onClick(DialogInterface dialog, int which) {
                     finish();
                 }
             })
