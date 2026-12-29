@@ -10,6 +10,21 @@
   "rev": 1
  },
  {
+  "id": "rdxs-blue",
+  "name": "Acura RDX \u00b7 Apex Blue (3D)",
+  "rev": 1
+ },
+ {
+  "id": "rdxs-white",
+  "name": "Acura RDX \u00b7 Platinum White (3D)",
+  "rev": 1
+ },
+ {
+  "id": "rdxs-gray",
+  "name": "Acura RDX \u00b7 Liquid Carbon (3D)",
+  "rev": 1
+ },
+ {
   "id": "tlxs",
   "name": "Acura TLX Type S \u00b7 Majestic Black (3D)",
   "rev": 2
@@ -17,6 +32,21 @@
  {
   "id": "tlxs-red",
   "name": "Acura TLX Type S \u00b7 Performance Red (3D)",
+  "rev": 1
+ },
+ {
+  "id": "tlxs-blue",
+  "name": "Acura TLX Type S \u00b7 Apex Blue (3D)",
+  "rev": 1
+ },
+ {
+  "id": "tlxs-white",
+  "name": "Acura TLX Type S \u00b7 Platinum White (3D)",
+  "rev": 1
+ },
+ {
+  "id": "tlxs-gray",
+  "name": "Acura TLX Type S \u00b7 Liquid Carbon (3D)",
   "rev": 1
  }
 ]

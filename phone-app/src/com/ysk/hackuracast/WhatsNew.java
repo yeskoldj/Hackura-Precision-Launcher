@@ -79,7 +79,7 @@ final class WhatsNew {
         new Highlight(
             "true3d_welcome",
             "True-3D Cinematic Welcome Packs",
-            "Real 3D Acura RDX and TLX Type S animations in Performance Red Pearl and Majestic Black Pearl with Sport+ orbits and Type S rims.",
+            "Real 3D Acura RDX and TLX Type S animations in 5 OEM colors (Black, Red, Apex Blue, Platinum White, Liquid Carbon) with Sport+ orbits and Type S rims.",
             "Pick your vehicle model and color in Hackura Launcher Settings -> Name & IP -> Welcome Car; updates sync automatically to the car.",
             "Phone App -> Settings -> Welcome Car",
             "gauge", "both", 21, "5.6.9", false),
@@ -153,6 +153,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.11", "",
+            "21|5-Color True-3D Welcome Lineup (10 Packs Total): adds Apex Blue Pearl, Platinum White Pearl, and Liquid Carbon Metallic for both Acura RDX (with Type S sport rims & red Brembo calipers) and Acura TLX Type S — phone-only update, streams automatically over Wi-Fi with no vehicle reinstall needed."},
         {"5.6.10", "38",
             "38|Quick Actions Drawer: customizable 1-tap shortcuts in the cockpit header for Connectivity/Reconnect, Layout Presets, Quick Switcher, Brightness (100/80/60%), Smart Resume, Driver Profile, and Vehicle Updates.",
             "38|Cockpit Layout Presets: 1-tap Minimal (4 large panels), Standard (6 adaptive panels), Full (4x2 all apps), and automatic Custom detection integrated with per-driver profiles.",

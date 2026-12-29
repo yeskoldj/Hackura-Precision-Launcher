@@ -81,7 +81,7 @@ final class CarNews {
         new Highlight(
             "true3d_welcome",
             "True-3D Cinematic Welcome Packs",
-            "Real 3D Acura RDX and TLX Type S animations in Performance Red Pearl and Majestic Black Pearl with Sport+ orbits and Type S rims.",
+            "Real 3D Acura RDX and TLX Type S animations in 5 OEM colors (Black, Red, Apex Blue, Platinum White, Liquid Carbon) with Sport+ orbits and Type S rims.",
             "Pick your vehicle model and color in Hackura Launcher Settings -> Name & IP -> Welcome Car; updates sync automatically to the car.",
             "Phone App -> Settings -> Welcome Car",
             "gauge", "both", 21, "5.6.9", false),

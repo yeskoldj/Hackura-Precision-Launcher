@@ -12,6 +12,9 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Shipped & Completed
 
+### `v5.6.11` (Phone-Only True-3D Color Expansion — Compatible with `mirror21+` / `mirror38`)
+- **Full 5-Color True-3D OEM Lineup (10 Signed `HKW1` Packs Total):** Added **Apex Blue Pearl**, **Platinum White Pearl**, and **Liquid Carbon Metallic** alongside **Majestic Black Pearl** and **Performance Red Pearl** for both **Acura RDX** (with 20" Type S Y-spoke sport rims & red Brembo calipers) and **Acura TLX Type S** — streams over Wi-Fi without requiring a vehicle APK update.
+
 ### `v5.6.10-mirror38`
 - **Quick Actions Drawer:** Customizable 1-tap shortcuts accessible from the cockpit header (`⚡ Quick Actions`) for Connectivity/Reconnect, Layout Presets, Quick Switcher, Brightness (100% / 80% / 60%), Smart Resume toggle, Driver Profile switch, and Vehicle Updates (customizable ON/OFF in `Cockpit Menu → Controls`).
 - **Cockpit Layout Presets:** 1-tap `Minimal` (4 large adaptive panels + clean idle widget), `Standard` (6 adaptive panels + Quick Drive), `Full` (4×2 classic all apps), and automatic `Custom` detection — persisted per driver profile in `Cockpit Menu → Home & Layout`.
@@ -36,8 +39,7 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Upcoming Coordinated Releases
 
-### Next Milestone — `v5.6.11` (Expanded True-3D OEM Color Packs: Apex Blue, Platinum White, Liquid Carbon)
-- 6 additional True-3D Cinematic v4 Welcome Packs (`rdxs-blue`, `rdxs-white`, `rdxs-gray`, `tlxs-blue`, `tlxs-white`, `tlxs-gray`) — phone-only OTA asset pack compatible with `mirror21+` (zero vehicle APK re-flash required).
+### Next Milestone — `v5.6.12` (Linux / macOS Installer Recovery Parity)
 - **Linux / macOS Installer Parity:** Bring interactive phone recovery (`[R/S/C]`) to `install-hackura-launcher.sh`.
 
 ### Milestone — `v5.7.0 / mirror38` (Native $0 Sport Cockpit & Cluster MID Expansion)
