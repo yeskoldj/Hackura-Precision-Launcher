@@ -112,16 +112,31 @@ final class AppUpdater {
                 saved.apply();
                 available = found != null && newer(found.version, installed(c)) ? found : null;
                 vehicleAvailable = vFound;
+                int carVer = c.getSharedPreferences("hackura_cast_prefs", Context.MODE_PRIVATE).getInt("car_version", 0);
                 busy = false;
-                say(c, available != null ? "Version " + available.version + " is available."
-                    : (asked && vFound != null ? "Phone app is up to date. Vehicle mirror" + vFound.mirrorVersion + " is ready on GitHub."
-                    : asked ? "You have the latest version." : ""));
+                say(c, formatCheckStatus(available, vFound, carVer, asked));
             } catch (Exception e) {
                 Log.w(TAG, "CHECK_ERR " + e);
                 busy = false;
                 say(c, asked ? "Could not reach GitHub. Check your internet connection." : "");
             }
         } }, "Hackura-update-check").start();
+    }
+
+    /** Formats the update-check status line, comparing the vehicle release against the car's installed mirror version. */
+    static String formatCheckStatus(Release phoneUpdate, VehicleRelease vehicleRelease, int installedVehicleVersion, boolean asked) {
+        if (phoneUpdate != null) return "Version " + phoneUpdate.version + " is available.";
+        if (!asked) return "";
+        if (vehicleRelease != null) {
+            if (installedVehicleVersion >= vehicleRelease.mirrorVersion) {
+                return "Phone app and vehicle are up to date.";
+            }
+            if (installedVehicleVersion > 0) {
+                return "Phone app is up to date. Vehicle update mirror" + vehicleRelease.mirrorVersion + " is available.";
+            }
+            return "Phone app is up to date. Connect to vehicle to check for vehicle updates.";
+        }
+        return "You have the latest version.";
     }
 
     /** The vehicle version in a release tag, or 0. */

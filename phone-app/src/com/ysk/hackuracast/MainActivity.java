@@ -76,7 +76,7 @@ public final class MainActivity extends Activity {
     private TextView photoLabel;
     private WallpaperPicker wallpaper;
     private TextView updateLabel, vehicleLabel, otaStatusLabel;
-    private Button vehicleBtn, githubVehicleOtaBtn, sendVehicleOtaBtn;
+    private Button vehicleBtn, githubVehicleOtaBtn;
     private boolean resumed;
     private Button updateBtn;
     private TextView carBtStatusView;
@@ -1308,12 +1308,22 @@ public final class MainActivity extends Activity {
         panel.addView(port, marginBottom(12));
         Button find = makeRowBtn("Find vehicle on Wi-Fi", 0xFF1E293B, BORDER_SUBTLE, null);
         panel.addView(find, marginBottom(10));
-        panel.addView(makeRowBtn("Safety & Liability Notice", 0xFF1A2233, BORDER_SUBTLE, v -> showSafetyDisclaimerIfNeeded(true)));
+        panel.addView(makeRowBtn("Safety & Liability Notice", 0xFF1A2233, BORDER_SUBTLE, v -> showSafetyDisclaimerIfNeeded(true)), marginBottom(14));
+
+        // --- Section 3: Developer / Tester Tools (tucked away from everyday users) ---
+        View sepDev = new View(this);
+        sepDev.setBackgroundColor(BORDER_SUBTLE);
+        panel.addView(sepDev, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(1)));
+        panel.addView(new View(this), new LinearLayout.LayoutParams(1, dp(12)));
+        panel.addView(makeText("Advanced · Developer / Tester", 14, TEXT_MUTED, true), marginBottom(6));
+        Button devOtaBtn = makeRowBtn("Manual Vehicle APK Sideload (Testers Only)", 0xFF151C28, BORDER_SUBTLE, null);
+        panel.addView(devOtaBtn, marginBottom(4));
         android.widget.ScrollView scroll = new android.widget.ScrollView(this);
         scroll.addView(panel);
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("Hackura Launcher Settings")
             .setView(scroll).setNegativeButton("Cancel", null).setNeutralButton("Defaults", null)
             .setPositiveButton("Save", null).show();
+        devOtaBtn.setOnClickListener(v -> confirmDeveloperVehicleApk(dialog));
         dialog.getButton(-3).setOnClickListener(v -> {
             host.setText("192.168.49.1");
             port.setText("5299");
@@ -1484,14 +1494,27 @@ public final class MainActivity extends Activity {
         githubVehicleOtaBtn = makeRowBtn("Download & Update Vehicle (GitHub Wi-Fi OTA)", 0xFF0F2E22, 0x6622C55E, v -> onGithubVehicleOta());
         githubVehicleOtaBtn.setVisibility(View.GONE);
         card.addView(githubVehicleOtaBtn, marginBottom(8));
-        sendVehicleOtaBtn = makeRowBtn("Send Local Vehicle APK (.apk file)", 0xFF1E293B, BORDER_SUBTLE, v -> pickVehicleOtaApk());
-        card.addView(sendVehicleOtaBtn, marginBottom(6));
         otaStatusLabel = makeText("", 12, 0xFF93C5FD, false);
         otaStatusLabel.setVisibility(View.GONE);
         card.addView(otaStatusLabel, marginBottom(8));
         card.addView(makeRowBtn("Features and versions", 0xFF1E293B, BORDER_SUBTLE, v -> showEverything()));
         paintUpdate();
         return card;
+    }
+
+    /** Two-step confirmation inside Settings so normal drivers never sideload unreleased vehicle APKs by mistake. */
+    private void confirmDeveloperVehicleApk(final AlertDialog parentSettingsDialog) {
+        new AlertDialog.Builder(this)
+            .setTitle("Developer / Tester Vehicle APK")
+            .setMessage("For normal updates, always use the official GitHub update button on the Updates card.\n\n"
+                + "Only use manual APK sideload if a developer sent you a signed pre-release vehicle .apk to test. "
+                + "The car will still verify the signing certificate, SHA-256, and version before installing.")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Select Signed .apk\u2026", (d, w) -> {
+                if (parentSettingsDialog != null && parentSettingsDialog.isShowing()) parentSettingsDialog.dismiss();
+                pickVehicleOtaApk();
+            })
+            .show();
     }
 
     private void onGithubVehicleOta() {
@@ -1567,7 +1590,7 @@ public final class MainActivity extends Activity {
         updateBtn.setText(AppUpdater.available != null ? "Update to " + AppUpdater.available.version : "Check for updates");
         if (githubVehicleOtaBtn != null) {
             AppUpdater.VehicleRelease vRel = AppUpdater.cachedVehicle(this);
-            boolean showGh = vRel != null && (car == 0 || vRel.mirrorVersion > car);
+            boolean showGh = vRel != null && car > 0 && vRel.mirrorVersion > car;
             githubVehicleOtaBtn.setVisibility(showGh ? View.VISIBLE : View.GONE);
             if (showGh) {
                 githubVehicleOtaBtn.setEnabled(!CastService.otaBusy);
@@ -1575,10 +1598,6 @@ public final class MainActivity extends Activity {
                     ? "Updating vehicle over Wi-Fi..."
                     : "Download & Update Vehicle to mirror" + vRel.mirrorVersion + " (Wi-Fi)");
             }
-        }
-        if (sendVehicleOtaBtn != null) {
-            sendVehicleOtaBtn.setEnabled(!CastService.otaBusy);
-            sendVehicleOtaBtn.setText(CastService.otaBusy ? "Sending vehicle update..." : "Send Local Vehicle APK (.apk file)");
         }
         if (otaStatusLabel != null) {
             boolean showOta = CastService.otaStatus != null && !CastService.otaStatus.isEmpty();

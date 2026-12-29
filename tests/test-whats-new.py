@@ -7,6 +7,9 @@ jdk = root / 'rdx-kit/prereqs/jdk17/bin'
 src = root / 'phone-app/src/com/ysk/hackuracast'
 updater = (src / 'AppUpdater.java').read_text()
 newer = re.search(r'    static boolean newer\(.*?\n    }\n', updater, re.S).group(0)
+rel_cls = re.search(r'    static final class Release \{.*?\n    }\n', updater, re.S).group(0)
+vrel_cls = re.search(r'    static final class VehicleRelease \{.*?\n    }\n', updater, re.S).group(0)
+fmt_status = re.search(r'    static String formatCheckStatus\(.*?\n    }\n', updater, re.S).group(0)
 version = re.search(r'android:versionName="([\d.]+)"', (root / 'phone-app/AndroidManifest.xml').read_text()).group(1)
 test = """
 package com.ysk.hackuracast;
@@ -70,13 +73,28 @@ public class CheckNews {
         String old = WhatsNew.vehicleNotice(21, latest);
         has(old, "mirror21"); has(old, "Side-panel button"); has(old, "Split screen"); not(old, "Steering-wheel"); expect(old.indexOf("Side-panel button") == old.lastIndexOf("Side-panel button"));
         has(WhatsNew.vehicleNotice(16, latest), "Steering-wheel");
+
+        // Update-check status formatting: must report up to date when vehicle already matches GitHub mirror version
+        AppUpdater.VehicleRelease m35 = new AppUpdater.VehicleRelease(35, "HackuraVehicle-mirror35.apk", "https://example/m35.apk");
+        AppUpdater.Release pNext = new AppUpdater.Release("5.6.8", "https://example/p.apk");
+        expect("Phone app and vehicle are up to date.".equals(AppUpdater.formatCheckStatus(null, m35, 35, true)));
+        expect("Phone app and vehicle are up to date.".equals(AppUpdater.formatCheckStatus(null, m35, 36, true)));
+        expect("Phone app is up to date. Vehicle update mirror35 is available.".equals(AppUpdater.formatCheckStatus(null, m35, 33, true)));
+        expect("Phone app is up to date. Connect to vehicle to check for vehicle updates.".equals(AppUpdater.formatCheckStatus(null, m35, 0, true)));
+        expect("Version 5.6.8 is available.".equals(AppUpdater.formatCheckStatus(pNext, m35, 35, true)));
+        expect("".equals(AppUpdater.formatCheckStatus(null, m35, 35, false)));
     }
 }
 """
 with tempfile.TemporaryDirectory() as work:
     f, stub = Path(work) / 'CheckNews.java', Path(work) / 'AppUpdater.java'
     f.write_text(test)
-    stub.write_text('package com.ysk.hackuracast;\nfinal class AppUpdater {\n' + newer + '}\n')
+    stub.write_text('package com.ysk.hackuracast;\nfinal class AppUpdater {\n' + rel_cls + vrel_cls + newer + fmt_status + '}\n')
     subprocess.run([jdk / 'javac', '--release', '8', '-encoding', 'UTF-8', '-nowarn', '-Xlint:-options', '-d', work, src / 'WhatsNew.java', stub, f], check=True)
     subprocess.run([jdk / 'java', '-cp', work, 'com.ysk.hackuracast.CheckNews', version], check=True)
+
+main_act = (src / 'MainActivity.java').read_text()
+assert 'Send Local Vehicle APK' not in main_act, 'Manual APK sideload button must not sit on the front Updates card'
+assert 'confirmDeveloperVehicleApk(' in main_act and 'Manual Vehicle APK Sideload (Testers Only)' in main_act, \
+    'Developer manual APK sideload must live inside Settings behind a confirmation dialog'
 print('PASS: what is new')
