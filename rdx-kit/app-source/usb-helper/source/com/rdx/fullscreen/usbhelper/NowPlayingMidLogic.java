@@ -20,11 +20,10 @@ final class NowPlayingMidLogic {
 
     /** Quantize progress bar to 5% steps (20 buckets) to prevent unnecessary MID redraws. */
     static final int PROGRESS_BUCKETS = 20;
-    /** Visible character window on Honda's native OEM MID top text line before truncation. */
-    static final int STREET_WINDOW = 16;
-    private static final int MARQUEE_STEP_CHARS = 3;
-    private static final int MARQUEE_HOLD_START = 2;
-    private static final int MARQUEE_HOLD_END = 2;
+    /** Clean readable character width on Honda's native OEM MID top text line. */
+    static final int STREET_WINDOW = 18;
+    /** Dwell time per page when cleanly alternating Song Title <-> Artist on Honda's static MID line. */
+    static final long PAGE_DWELL_MS = 3500L;
 
     private NowPlayingMidLogic() { }
 
@@ -200,7 +199,7 @@ final class NowPlayingMidLogic {
     }
 
     /**
-     * Full combined song + artist text for Honda's native OEM MID top line (above the 120x120 bitmap).
+     * Full combined song + artist identity key for resetting page alternation on track change.
      */
     static String fullMediaLine(TrackInfo track) {
         if (track == null || !track.active || track.song.isEmpty()) return "";
@@ -211,41 +210,41 @@ final class NowPlayingMidLogic {
         return track.song;
     }
 
-    /**
-     * Computes a readable, non-flickering marquee window of at most STREET_WINDOW characters for
-     * Honda's static OEM MID street line: holds at the start, advances smoothly by 3 chars per tick,
-     * holds at the end, then loops back to the start. Returns text unchanged if <= STREET_WINDOW.
-     */
-    static String marqueeWindow(String text, int tick) {
-        String c = clean(text);
-        if (c.length() <= STREET_WINDOW) return c;
-        int maxOffset = c.length() - STREET_WINDOW;
-        int moveSteps = (maxOffset + MARQUEE_STEP_CHARS - 1) / MARQUEE_STEP_CHARS;
-        int cycle = MARQUEE_HOLD_START + moveSteps + MARQUEE_HOLD_END;
-        int pos = ((tick % cycle) + cycle) % cycle;
-        int offset;
-        if (pos < MARQUEE_HOLD_START) {
-            offset = 0;
-        } else if (pos < MARQUEE_HOLD_START + moveSteps) {
-            offset = Math.min(maxOffset, (pos - MARQUEE_HOLD_START + 1) * MARQUEE_STEP_CHARS);
-        } else {
-            offset = maxOffset;
+    /** True when the track has a distinct Artist page to alternate cleanly with Song Title. */
+    static boolean hasAlternatingPages(TrackInfo track) {
+        if (track == null || !track.active || track.song.isEmpty()) return false;
+        String artist = track.displayArtist();
+        return !artist.isEmpty() && !artist.equalsIgnoreCase(track.song);
+    }
+
+    /** Trims cleanly at a word boundary when possible so Honda's static MID text never chops mid-word. */
+    static String trimWord(String v, int maxLen) {
+        String c = clean(v);
+        if (c.length() <= maxLen || maxLen < 4) return c;
+        int cut = c.lastIndexOf(' ', maxLen - 1);
+        if (cut >= Math.max(4, maxLen / 2)) {
+            return c.substring(0, cut).trim() + "\u2026";
         }
-        return c.substring(offset, offset + STREET_WINDOW);
+        return c.substring(0, maxLen - 1).trim() + "\u2026";
     }
 
     /**
      * Formats the Honda OEM MID top text line (Maneuver.setStreet) shown above the 120x120 bitmap.
+     * Alternates cleanly between complete Song Title (page 0) and Artist (page 1) every 3.5s
+     * instead of choppy character-stepping on Honda's static cluster text field.
      */
     static String formatStreetLine(TrackInfo track, int style, int speedVal, boolean kmh, int speedLimitVal) {
         return formatStreetLine(track, style, speedVal, kmh, speedLimitVal, 0);
     }
 
-    static String formatStreetLine(TrackInfo track, int style, int speedVal, boolean kmh, int speedLimitVal, int marqueeTick) {
+    static String formatStreetLine(TrackInfo track, int style, int speedVal, boolean kmh, int speedLimitVal, int pageIndex) {
         int s = normalizeStyle(style);
-        String full = fullMediaLine(track);
-        if (!full.isEmpty()) {
-            return marqueeWindow(full, marqueeTick);
+        if (track != null && track.active && !track.song.isEmpty()) {
+            String artist = track.displayArtist();
+            if (!artist.isEmpty() && !artist.equalsIgnoreCase(track.song) && (pageIndex & 1) == 1) {
+                return trimWord(artist, STREET_WINDOW);
+            }
+            return trimWord(track.song, STREET_WINDOW);
         }
         if (s == STYLE_MEDIA_ROAD && speedLimitVal > 0) {
             return "LIMIT " + speedLimitVal + (kmh ? " KM/H" : " MPH");

@@ -84,22 +84,25 @@ public class CheckNowPlayingMid {
         store.clearAa();
         expect(!store.activeTrack().active, "idle after both cleared");
 
-        // 4) OEM MID top text line + smooth marquee scrolling (16-char window)
+        // 4) OEM MID top text line: clean 3.5s Song Title <-> Artist alternation (zero choppy char-stepping)
         NowPlayingMidLogic.TrackInfo sample = new NowPlayingMidLogic.TrackInfo(
             true, NowPlayingMidLogic.STATE_PLAYING, "Midnight City", "M83", "Hurry Up", "Spotify",
             244, 60, 1000L, 55);
-        expect("Midnight City - M83".equals(NowPlayingMidLogic.fullMediaLine(sample)), "full media line");
-        String win0 = NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 0);
-        String win1 = NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 1);
-        String win2 = NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 2);
-        expect(win0.length() == NowPlayingMidLogic.STREET_WINDOW && win0.startsWith("Midnight City"), "tick 0 holds start: " + win0);
-        expect(win0.equals(win1), "tick 1 holds start for readability");
-        expect(!win2.equals(win0) && win2.endsWith("M83"), "tick 2 scrolls to show artist: " + win2);
-        // Short title stays static without scrolling
-        NowPlayingMidLogic.TrackInfo shortT = new NowPlayingMidLogic.TrackInfo(
-            true, NowPlayingMidLogic.STATE_PLAYING, "Halo", "Beyonce", "", "Spotify", 200, 10, 1000L, 1);
-        expect("Halo - Beyonce".equals(NowPlayingMidLogic.formatStreetLine(shortT, 0, 0, false, 0, 0)), "short title stays intact");
-        expect("Halo - Beyonce".equals(NowPlayingMidLogic.formatStreetLine(shortT, 0, 0, false, 0, 5)), "short title never scrolls");
+        expect(NowPlayingMidLogic.hasAlternatingPages(sample), "distinct artist enables Song <-> Artist alternation");
+        expect("Midnight City".equals(NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 0)), "page 0 = Song Title");
+        expect("M83".equals(NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 1)), "page 1 = Artist");
+        expect("Midnight City".equals(NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 2)), "page 2 returns to Song Title");
+        // Long title trims cleanly on word boundary without mid-word chop
+        NowPlayingMidLogic.TrackInfo longT = new NowPlayingMidLogic.TrackInfo(
+            true, NowPlayingMidLogic.STATE_PLAYING, "2026 Acura RDX Type S Review", "Throttle House", "", "YouTube", 600, 10, 1000L, 1);
+        String longP0 = NowPlayingMidLogic.formatStreetLine(longT, 0, 0, false, 0, 0);
+        String longP1 = NowPlayingMidLogic.formatStreetLine(longT, 0, 0, false, 0, 1);
+        expect(longP0.length() <= NowPlayingMidLogic.STREET_WINDOW && longP0.startsWith("2026 Acura RDX"), "clean word trim: " + longP0);
+        expect("Throttle House".equals(longP1), "artist page intact: " + longP1);
+        // Track without distinct artist stays static
+        NowPlayingMidLogic.TrackInfo soloT = new NowPlayingMidLogic.TrackInfo(
+            true, NowPlayingMidLogic.STATE_PLAYING, "Interstellar", "", "", "", 0, -1, 1000L, 0);
+        expect(!NowPlayingMidLogic.hasAlternatingPages(soloT), "no artist -> static single page");
         expect("Now Playing".equals(NowPlayingMidLogic.formatStreetLine(NowPlayingMidLogic.TrackInfo.EMPTY, 0, 65, false, 0)), "idle media only");
         expect("65 MPH \u00B7 Media".equals(NowPlayingMidLogic.formatStreetLine(NowPlayingMidLogic.TrackInfo.EMPTY, 1, 65, false, 0)), "idle media+speed");
         expect("LIMIT 55 MPH".equals(NowPlayingMidLogic.formatStreetLine(NowPlayingMidLogic.TrackInfo.EMPTY, 2, 65, false, 55)), "idle media+road with valid limit");

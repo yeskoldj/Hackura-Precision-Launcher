@@ -463,14 +463,15 @@ final class HondaNavBridge {
             TelemetrySample ids = TelemetryBus.get().resolveReal(TelemetrySample.CH_IDS_MODE, now);
             int idsMode = (ids != null && ids.isUsable(now)) ? (int) Math.round(ids.value) : -1;
 
-            // Smoothly step-scroll long Song - Artist text on Honda's static OEM top text line (every 1.5s)
+            // Cleanly alternate Song Title <-> Artist every 3.5s on Honda's static OEM top text line
             String fullMedia = NowPlayingMidLogic.fullMediaLine(track);
             if (!fullMedia.equals(lastMarqueeKey)) {
                 lastMarqueeKey = fullMedia;
                 mediaMarqueeTick = 0;
                 lastMarqueeStepAt = now;
-            } else if (fullMedia.length() > NowPlayingMidLogic.STREET_WINDOW && now - lastMarqueeStepAt >= 1500L) {
-                mediaMarqueeTick++;
+            } else if (NowPlayingMidLogic.hasAlternatingPages(track)
+                    && now - lastMarqueeStepAt >= NowPlayingMidLogic.PAGE_DWELL_MS) {
+                mediaMarqueeTick ^= 1;
                 lastMarqueeStepAt = now;
             }
             top = NowPlayingMidLogic.formatStreetLine(track, npStyle, val, kmh, speedLimit, mediaMarqueeTick);
