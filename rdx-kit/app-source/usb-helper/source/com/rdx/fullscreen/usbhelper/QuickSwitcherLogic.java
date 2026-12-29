@@ -11,9 +11,9 @@ import java.util.Set;
  * and preference normalization. Zero Android dependencies so every edge case is host-tested.
  */
 final class QuickSwitcherLogic {
-    static final int MODE_DIRECT = 0;         // Preserves classic direct screen cycle (default)
+    static final int MODE_DIRECT = 0;         // Classic direct screen cycle; hold (1.5s) opens Hackura Settings
     static final int MODE_QUICK_SWITCHER = 1; // Short press opens Quick Switcher overlay
-    static final int MODE_HYBRID = 2;         // Short press cycles; long hold opens Quick Switcher
+    static final int MODE_HYBRID = 2;         // Short press cycles Hackura screens (incl. Split Screen); hold (~0.65s) opens Quick Switcher (default)
 
     static final int TIMEOUT_OFF = 0;
     static final int TIMEOUT_5S = 1;
@@ -41,7 +41,7 @@ final class QuickSwitcherLogic {
     private QuickSwitcherLogic() { }
 
     static int normalizeMode(int mode) {
-        return (mode < MODE_DIRECT || mode > MODE_HYBRID) ? MODE_DIRECT : mode;
+        return (mode < MODE_DIRECT || mode > MODE_HYBRID) ? MODE_HYBRID : mode;
     }
 
     static int normalizeTimeoutChoice(int choice) {
@@ -230,7 +230,8 @@ final class QuickSwitcherLogic {
             "action://launcher", "launcher", 0xFFE0002D,
             currentScreen == CockpitLogic.SCREEN_LAUNCHER));
 
-        if (aaAvailable && phoneConnected && splitActive) {
+        boolean hasApp = (activeAppUrl != null && !activeAppUrl.isEmpty()) || (warmApps != null && !warmApps.isEmpty());
+        if (aaAvailable && phoneConnected && (splitActive || hasApp)) {
             seen.add("split");
             fixed.add(new SwitchItem("split", KIND_SPLIT, "Split Screen",
                 currentScreen == CockpitLogic.SCREEN_SPLIT ? "ACTIVE" : "AA + APP",

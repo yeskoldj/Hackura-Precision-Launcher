@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 38;
+    static final int LATEST_VEHICLE = 39;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -87,7 +87,7 @@ final class WhatsNew {
             "quick_switcher",
             "Quick Switcher",
             "Switch between Android Auto, Precision Launcher, Split Screen, and warm apps from one Alt+Tab overlay.",
-            "In Hybrid mode, press the side-panel button to cycle or hold (~0.7s) to open the switcher. Press again to advance or Back to close.",
+            "Hybrid mode is now default: short press cycles Hackura screens (including AA + App Split Screen); hold (~0.65s) opens Quick Switcher. Press again to advance or Back to close.",
             "Cockpit Menu -> Controls -> Side Panel Button",
             "switcher", "vehicle", 36, "5.6.8", true),
         new Highlight(
@@ -128,6 +128,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(39, "vehicle", "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."),
         new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
         new MinorFix(0, "phone", "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."),
         new MinorFix(36, "vehicle", "Clearer legacy per-owner signing mismatch guidance in VehicleOtaManager plus subtle vehicle header badge when a newer OTA is ready."),
@@ -153,6 +154,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.12", "39",
+            "39|Quick Actions & Side-Panel Hotfix: fixed Quick Actions Layout Preset crash with automatic self-healing recovery on launch, stopped Acura's OEM 30% sidebar from opening over Hackura while pressing the Side-Panel button (preserving 3-button Diagnostics & Honda Home), made instant hold-to-open Quick Switcher (~0.65s Hybrid mode) default, and hardened Android Auto + Wi-Fi OTA against launcher UI errors."},
         {"5.6.11", "",
             "21|5-Color True-3D Welcome Lineup (10 Packs Total): adds Apex Blue Pearl, Platinum White Pearl, and Liquid Carbon Metallic for both Acura RDX (with Type S sport rims & red Brembo calipers) and Acura TLX Type S — phone-only update, streams automatically over Wi-Fi with no vehicle reinstall needed."},
         {"5.6.10", "38",

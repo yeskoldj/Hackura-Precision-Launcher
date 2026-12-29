@@ -360,19 +360,69 @@ public final class PermissionClickService extends AccessibilityService {
 
     private int keyLogs;
     private final HomeToggle.SidePanel sidePanel = new HomeToggle.SidePanel();
+    private boolean sidePanelConsumedDown;
+    private final Runnable sidePanelHoldFire = new Runnable() {
+        @Override public void run() {
+            if (sidePanel.fireHold()) {
+                Log.i(TAG, "SIDE_PANEL_HOLD_TIMER_FIRED");
+                AaOverlayService.onObservedSidePanelLong(PermissionClickService.this);
+            }
+        }
+    };
 
-    /** Observe only: Home releases drive AA minimize/restore; every key is logged (bounded) to map buttons. */
+    /**
+     * Observes Home (never consumed) and manages the physical Side-Panel (KEYCODE_GUIDE = 172) button:
+     * - When Hackura's overlay is visibly active and GUIDE is pressed alone, consume GUIDE so Honda never
+     *   opens Acura's unwanted OEM 30% side-panel sidebar over Hackura, and arm a hold timer so Quick Switcher
+     *   pops open immediately while holding (~650ms in Hybrid mode).
+     * - When Hackura is minimized/not running OR another key is held (e.g. Diagnostics 3-button combo),
+     *   return false so Honda receives every button untouched.
+     */
     @Override
     protected boolean onKeyEvent(android.view.KeyEvent event) {
         if (keyLogs < 400) { keyLogs++; Log.i(TAG, "A11Y_KEY code=" + event.getKeyCode() + " scan=" + event.getScanCode() + " action=" + event.getAction() + " repeat=" + event.getRepeatCount() + " source=" + event.getSource()); }
-        if (event.getKeyCode() == android.view.KeyEvent.KEYCODE_HOME && event.getAction() == android.view.KeyEvent.ACTION_UP && !event.isCanceled())
+        int code = event.getKeyCode();
+        int action = event.getAction();
+        if (code == android.view.KeyEvent.KEYCODE_HOME && action == android.view.KeyEvent.ACTION_UP && !event.isCanceled())
             AaOverlayService.onObservedHome();
-        // Side-panel button (Guide, also part of the Diagnostics three-button shortcut): observed, not consumed.
-        int panel = sidePanel.onKey(event.getKeyCode(), event.getAction(), event.getRepeatCount(), event.isCanceled(),
-            event.getEventTime() - event.getDownTime(), AaOverlayService.sidePanelLongMs());
-        if (panel == HomeToggle.SidePanel.SHORT) AaOverlayService.onObservedSidePanel();
-        else if (panel == HomeToggle.SidePanel.LONG) AaOverlayService.onObservedSidePanelLong(this);
-        return false; // never consume: Honda keeps every button
+
+        if (code != HomeToggle.SidePanel.GUIDE) {
+            if (action == android.view.KeyEvent.ACTION_DOWN) handler.removeCallbacks(sidePanelHoldFire);
+            sidePanel.onKey(code, action, event.getRepeatCount(), event.isCanceled(),
+                event.getEventTime() - event.getDownTime(), AaOverlayService.sidePanelLongMs());
+            return false; // never consume non-GUIDE keys
+        }
+
+        long longMs = AaOverlayService.sidePanelLongMs();
+        int panel = sidePanel.onKey(code, action, event.getRepeatCount(), event.isCanceled(),
+            event.getEventTime() - event.getDownTime(), longMs);
+
+        if (action == android.view.KeyEvent.ACTION_DOWN) {
+            if (event.getRepeatCount() == 0) {
+                handler.removeCallbacks(sidePanelHoldFire);
+                boolean exclusive = sidePanel.isExclusiveGuideDown();
+                boolean shouldConsume = exclusive && AaOverlayService.shouldConsumeSidePanelKey();
+                sidePanelConsumedDown = shouldConsume;
+                if (exclusive) handler.postDelayed(sidePanelHoldFire, longMs);
+                return shouldConsume;
+            }
+            if (panel == HomeToggle.SidePanel.LONG) {
+                handler.removeCallbacks(sidePanelHoldFire);
+                AaOverlayService.onObservedSidePanelLong(this);
+            }
+            return sidePanelConsumedDown;
+        }
+
+        if (action == android.view.KeyEvent.ACTION_UP) {
+            handler.removeCallbacks(sidePanelHoldFire);
+            boolean consumeUp = sidePanelConsumedDown;
+            sidePanelConsumedDown = false;
+            if (panel == HomeToggle.SidePanel.SHORT) AaOverlayService.onObservedSidePanel();
+            else if (panel == HomeToggle.SidePanel.LONG) AaOverlayService.onObservedSidePanelLong(this);
+            return consumeUp;
+        }
+
+        return sidePanelConsumedDown;
     }
 
     @Override
@@ -383,6 +433,9 @@ public final class PermissionClickService extends AccessibilityService {
     @Override
     public void onDestroy() {
         keysObserved = false;
+        handler.removeCallbacks(sidePanelHoldFire);
+        sidePanel.reset();
+        sidePanelConsumedDown = false;
         handler.removeCallbacks(retryRunnable);
         handler.removeCallbacks(detectorRetry);
         super.onDestroy();

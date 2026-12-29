@@ -184,6 +184,15 @@ public final class AaOverlayService extends Service {
     };
     /** T80: side panel read from our own window when the accessibility service is off. */
     private final HomeToggle.SidePanel windowSidePanel = new HomeToggle.SidePanel();
+    private boolean windowSidePanelConsumedDown;
+    private final Runnable windowSidePanelHoldFire = new Runnable() {
+        @Override public void run() {
+            if (windowSidePanel.fireHold()) {
+                Log.i(TAG, "SIDE_PANEL_HOLD_TIMER_FIRED via window");
+                onObservedSidePanelLong(AaOverlayService.this);
+            }
+        }
+    };
     private final BroadcastReceiver volumeReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context,Intent intent) {
             if(intent==null || !VolumeFeedback.ACTION.equals(intent.getAction()) || destroyed || container==null)return;
@@ -272,10 +281,20 @@ public final class AaOverlayService extends Service {
      * (the Hackura tile is refused while driving), T103 opens the phone assistant over a visible AA.
      * A long hold still opens Settings (openSettings).
      */
+    /**
+     * True while Hackura's overlay is visibly on screen (not minimized, not testMode) so
+     * PermissionClickService consumes solitary KEYCODE_GUIDE presses instead of letting Honda
+     * open Acura's stock 30% OEM side-panel split screen.
+     */
+    static boolean shouldConsumeSidePanelKey() {
+        AaOverlayService s = instance;
+        return s != null && s.container != null && !s.testMode && !s.destroyed && !s.homeToggle.minimized();
+    }
+
     static long sidePanelLongMs() {
         AaOverlayService s = instance;
         if (s == null || s.container == null || s.testMode) return HomeToggle.SidePanel.LONG_MS;
-        int mode = s.launcherView != null ? s.launcherView.sidePanelButtonMode() : QuickSwitcherLogic.MODE_DIRECT;
+        int mode = s.launcherView != null ? s.launcherView.sidePanelButtonMode() : QuickSwitcherLogic.MODE_HYBRID;
         return QuickSwitcherLogic.sidePanelLongMs(mode, true, s.homeToggle.minimized());
     }
 
@@ -307,7 +326,7 @@ public final class AaOverlayService extends Service {
 
     private void handleSidePanelPress(boolean isLong, Context from) {
         if (container == null || testMode || destroyed) return;
-        int mode = launcherView != null ? launcherView.sidePanelButtonMode() : QuickSwitcherLogic.MODE_DIRECT;
+        int mode = launcherView != null ? launcherView.sidePanelButtonMode() : QuickSwitcherLogic.MODE_HYBRID;
         int act = QuickSwitcherLogic.resolveSidePanel(mode, isLong, isQuickSwitcherOpen(), homeToggle.minimized());
         Log.i(TAG, "SIDE_PANEL_ACT mode=" + mode + " long=" + isLong + " open=" + isQuickSwitcherOpen() + " act=" + act);
         if (act == QuickSwitcherLogic.ACT_OPEN_SETTINGS) {
@@ -619,11 +638,40 @@ public final class AaOverlayService extends Service {
                 }
                 if (!testMode && event.getAction()==KeyEvent.ACTION_DOWN) Log.i(TAG,"INPUT_RAW_KEY code="+event.getKeyCode()+" scan="+event.getScanCode()+" flags="+event.getFlags()+" repeat="+event.getRepeatCount()+" source="+event.getSource()+" device="+event.getDeviceId());
                 if (!testMode && !PermissionClickService.keysObserved) {
-                    // Same rules as the accessibility path; observed, not consumed.
-                    int panel = windowSidePanel.onKey(event.getKeyCode(), event.getAction(), event.getRepeatCount(),
-                        event.isCanceled(), event.getEventTime() - event.getDownTime(), sidePanelLongMs());
-                    if (panel == HomeToggle.SidePanel.SHORT) onObservedSidePanel();
-                    else if (panel == HomeToggle.SidePanel.LONG) { Log.i(TAG, "SIDE_PANEL_LONG via window"); onObservedSidePanelLong(AaOverlayService.this); }
+                    int kcSp = event.getKeyCode();
+                    int actSp = event.getAction();
+                    if (kcSp != HomeToggle.SidePanel.GUIDE) {
+                        if (actSp == KeyEvent.ACTION_DOWN) handler.removeCallbacks(windowSidePanelHoldFire);
+                        windowSidePanel.onKey(kcSp, actSp, event.getRepeatCount(), event.isCanceled(),
+                            event.getEventTime() - event.getDownTime(), sidePanelLongMs());
+                    } else {
+                        long spLongMs = sidePanelLongMs();
+                        int panel = windowSidePanel.onKey(kcSp, actSp, event.getRepeatCount(),
+                            event.isCanceled(), event.getEventTime() - event.getDownTime(), spLongMs);
+                        if (actSp == KeyEvent.ACTION_DOWN) {
+                            if (event.getRepeatCount() == 0) {
+                                handler.removeCallbacks(windowSidePanelHoldFire);
+                                boolean exclusive = windowSidePanel.isExclusiveGuideDown();
+                                windowSidePanelConsumedDown = exclusive && !homeToggle.minimized();
+                                if (exclusive) handler.postDelayed(windowSidePanelHoldFire, spLongMs);
+                                if (windowSidePanelConsumedDown) return true;
+                            } else {
+                                if (panel == HomeToggle.SidePanel.LONG) {
+                                    handler.removeCallbacks(windowSidePanelHoldFire);
+                                    Log.i(TAG, "SIDE_PANEL_LONG via window");
+                                    onObservedSidePanelLong(AaOverlayService.this);
+                                }
+                                if (windowSidePanelConsumedDown) return true;
+                            }
+                        } else if (actSp == KeyEvent.ACTION_UP) {
+                            handler.removeCallbacks(windowSidePanelHoldFire);
+                            boolean consumeUp = windowSidePanelConsumedDown;
+                            windowSidePanelConsumedDown = false;
+                            if (panel == HomeToggle.SidePanel.SHORT) onObservedSidePanel();
+                            else if (panel == HomeToggle.SidePanel.LONG) { Log.i(TAG, "SIDE_PANEL_LONG via window"); onObservedSidePanelLong(AaOverlayService.this); }
+                            if (consumeUp) return true;
+                        }
+                    }
                 }
                 if (!testMode && isQuickSwitcherOpen()) {
                     int kc = event.getKeyCode();
@@ -887,8 +935,12 @@ public final class AaOverlayService extends Service {
                 registerReceiver(homeReceiver, new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
                 homeReceiverRegistered = true;
             } catch (RuntimeException e) { Log.w(TAG, "HOME_RECEIVER_UNAVAILABLE " + e.getClass().getSimpleName()); }
-            initLauncherLayer();
             startMirrorReceiver();
+            try {
+                initLauncherLayer();
+            } catch (Throwable t) {
+                Log.e(TAG, "LAUNCHER_INIT_FAILED (AA & OTA stay alive)", t);
+            }
         }
 
         if(!testMode && AaSessionService.flags().volumeDisplay)startVolumeFeedback();
@@ -1229,6 +1281,9 @@ public final class AaOverlayService extends Service {
     /** Hide AA without ending it: transparent, not touchable, not focusable; small AA button shown. */
     private void minimizeOverlay() {
         if (container == null || overlayParams == null) return;
+        handler.removeCallbacks(windowSidePanelHoldFire);
+        windowSidePanel.reset();
+        windowSidePanelConsumedDown = false;
         dismissQuickSwitcher();
         sendSelectTransition(selectPress.action(MotionEvent.ACTION_CANCEL), SystemClock.uptimeMillis());
         releaseAbsoluteTouch("minimize");
@@ -1737,11 +1792,19 @@ public final class AaOverlayService extends Service {
         if (container == null || testMode || destroyed) return;
         if (standaloneLauncher) {
             if (mirrorLayer != null) {
+                captureActiveAppThumbnail();
+                splitMode = false;
+                if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
                 hideMirrorLayer();
                 showLauncherLayer();
+            } else if (carAppOpen && mirrorReceiver != null && mirrorReceiver.isPhoneConnected()) {
+                carAppOpen = false;
+                showLauncherToast("Back to your video...");
+                mirrorReceiver.sendResumeApp();
+            } else if (mirrorReceiver != null && mirrorReceiver.isPhoneConnected() && !switcherSessions.warmAppsSnapshot().isEmpty()) {
+                openQuickSwitcher();
             } else {
-                homeToggle.minimizedByBack();
-                minimizeOverlay();
+                showLauncherToast("Connect Android Auto or open an app to switch screens");
             }
             return;
         }
@@ -1896,7 +1959,17 @@ public final class AaOverlayService extends Service {
             }
             splitMode = true;
             hideLauncherLayer();
-            mirrorReceiver.sendResumeApp();
+            if (carAppOpen) {
+                mirrorReceiver.sendResumeApp();
+            } else {
+                String url = switcherSessions.activeAppUrl();
+                if (url == null || url.isEmpty()) {
+                    java.util.List<QuickSwitcherLogic.WarmApp> warm = switcherSessions.warmAppsSnapshot();
+                    if (!warm.isEmpty()) url = warm.get(0).url;
+                }
+                if (url != null && !url.isEmpty()) mirrorReceiver.sendOpenApp(url);
+                else mirrorReceiver.sendResumeApp();
+            }
             return;
         }
         // Active or Warm Standby Car Browser app (reuses warmPool in RAM with zero reload!)
@@ -1929,28 +2002,32 @@ public final class AaOverlayService extends Service {
     }
 
     private void maybeApplySmartResume() {
-        if (launcherView == null || mirrorReceiver == null) return;
-        if (launcherView.isMenuOpen() || isQuickSwitcherOpen()) return;
-        SmartResumeLogic.Snapshot snap = SmartResumeLogic.parse(launcherView.loadSmartResumeSnapshot());
-        boolean phoneOk = mirrorReceiver.isPhoneConnected();
-        SmartResumeLogic.Decision d = SmartResumeLogic.resolve(
-            launcherView.smartResumeEnabled(), snap, System.currentTimeMillis(),
-            phoneOk, !standaloneLauncher, splitMode,
-            switcherSessions.activeAppUrl(), isLauncherVisible());
-        if (d.action == SmartResumeLogic.MODE_NONE) return;
-        if (d.action == SmartResumeLogic.MODE_SPLIT && !d.appUrl.isEmpty() && phoneOk) {
-            splitMode = true;
-            showLauncherToast("Smart Resume: Split Screen" + (d.appName.isEmpty() ? "" : (" \u00B7 " + d.appName)));
-            mirrorReceiver.sendOpenApp(d.appUrl);
-            applySplit();
-        } else if (d.action == SmartResumeLogic.MODE_APP && !d.appUrl.isEmpty() && phoneOk) {
-            splitMode = false;
-            showLauncherToast("Smart Resume: " + (d.appName.isEmpty() ? "App" : d.appName));
-            mirrorReceiver.sendOpenApp(d.appUrl);
-        } else if (d.action == SmartResumeLogic.MODE_AA && !standaloneLauncher) {
-            hideLauncherLayer();
-        } else if (d.action == SmartResumeLogic.MODE_LAUNCHER) {
-            showLauncherLayer();
+        try {
+            if (launcherView == null || mirrorReceiver == null) return;
+            if (launcherView.isMenuOpen() || isQuickSwitcherOpen()) return;
+            SmartResumeLogic.Snapshot snap = SmartResumeLogic.parse(launcherView.loadSmartResumeSnapshot());
+            boolean phoneOk = mirrorReceiver.isPhoneConnected();
+            SmartResumeLogic.Decision d = SmartResumeLogic.resolve(
+                launcherView.smartResumeEnabled(), snap, System.currentTimeMillis(),
+                phoneOk, !standaloneLauncher, splitMode,
+                switcherSessions.activeAppUrl(), isLauncherVisible());
+            if (d.action == SmartResumeLogic.MODE_NONE) return;
+            if (d.action == SmartResumeLogic.MODE_SPLIT && !d.appUrl.isEmpty() && phoneOk) {
+                splitMode = true;
+                showLauncherToast("Smart Resume: Split Screen" + (d.appName.isEmpty() ? "" : (" \u00B7 " + d.appName)));
+                mirrorReceiver.sendOpenApp(d.appUrl);
+                applySplit();
+            } else if (d.action == SmartResumeLogic.MODE_APP && !d.appUrl.isEmpty() && phoneOk) {
+                splitMode = false;
+                showLauncherToast("Smart Resume: " + (d.appName.isEmpty() ? "App" : d.appName));
+                mirrorReceiver.sendOpenApp(d.appUrl);
+            } else if (d.action == SmartResumeLogic.MODE_AA && !standaloneLauncher) {
+                hideLauncherLayer();
+            } else if (d.action == SmartResumeLogic.MODE_LAUNCHER) {
+                showLauncherLayer();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "SMART_RESUME_FAILED " + t.getClass().getSimpleName());
         }
     }
 
@@ -2738,6 +2815,9 @@ public final class AaOverlayService extends Service {
     }
 
     private void removeOverlay() {
+        handler.removeCallbacks(windowSidePanelHoldFire);
+        windowSidePanel.reset();
+        windowSidePanelConsumedDown = false;
         stopMirrorReceiver();
         teardownLauncherLayer();
         releaseAbsoluteTouch("teardown");

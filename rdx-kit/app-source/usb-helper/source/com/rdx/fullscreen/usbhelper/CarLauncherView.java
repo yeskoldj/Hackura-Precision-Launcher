@@ -375,15 +375,10 @@ public final class CarLauncherView extends FrameLayout {
     private void applyLayoutPreset(int preset) {
         CockpitLogic.PresetSpec spec = CockpitLogic.presetSpec(preset);
         java.util.Set<String> hidden = CockpitLogic.hiddenForPreset(spec.id, orderedAppIds());
-        StringBuilder sb = new StringBuilder();
-        for (String id : hidden) {
-            if (sb.length() > 0) sb.append(',');
-            sb.append(id);
-        }
         prefs.edit()
             .putInt(key("layout_mode"), spec.layoutMode)
             .putInt(key("widget"), spec.widgetMode)
-            .putString(key("hidden"), sb.toString())
+            .putStringSet(key("hidden"), new java.util.HashSet<String>(hidden))
             .putInt(key("layout_preset"), spec.id)
             .apply();
         currentStagePage = 0;
@@ -391,7 +386,7 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     int sidePanelButtonMode() {
-        return QuickSwitcherLogic.normalizeMode(setting("side_btn_mode", QuickSwitcherLogic.MODE_DIRECT));
+        return QuickSwitcherLogic.normalizeMode(setting("side_btn_mode", QuickSwitcherLogic.MODE_HYBRID));
     }
 
     long quickSwitcherTimeoutMs() {
@@ -543,6 +538,9 @@ public final class CarLauncherView extends FrameLayout {
 
     public void closeMenuImmediate() {
         menuClosing = false;
+        closeQuickActions();
+        closeCoachTour();
+        closeWhatsNew();
         if (sportOverlay != null) {
             sportOverlay.setVisibility(View.GONE);
         }
@@ -771,9 +769,11 @@ public final class CarLauncherView extends FrameLayout {
         prefs.edit().putInt("driver", driver).apply();
         loadSavedConfig();
         applyThemeAndApps();
-        listener.onCastGain(castGain());
-        listener.onSplitChanged();
-        refreshMenuContent();
+        if (listener != null) {
+            listener.onCastGain(castGain());
+            listener.onSplitChanged();
+        }
+        if (isMenuOpen()) refreshMenuContent();
         Log.i(TAG, "DRIVER_MANUAL_SWITCH slot=" + driver);
     }
 
@@ -2217,7 +2217,27 @@ public final class CarLauncherView extends FrameLayout {
     float castGain() { return setting("gain",4) / 4f; }
 
     private java.util.Set<String> ids(String name) {
-        return new java.util.HashSet<String>(prefs.getStringSet(key(name), java.util.Collections.<String>emptySet()));
+        String k = key(name);
+        try {
+            java.util.Set<String> s = prefs.getStringSet(k, null);
+            return s == null ? new java.util.HashSet<String>() : new java.util.HashSet<String>(s);
+        } catch (ClassCastException corrupted) {
+            // Self-heal from mirror38 preset bug where "hidden" was written as a CSV String.
+            java.util.Set<String> migrated = new java.util.HashSet<String>();
+            try {
+                String csv = prefs.getString(k, "");
+                if (csv != null && !csv.trim().isEmpty()) {
+                    String[] parts = csv.split(",");
+                    for (int i = 0; i < parts.length; i++) {
+                        String id = parts[i].trim();
+                        if (!id.isEmpty()) migrated.add(id);
+                    }
+                }
+            } catch (Throwable ignored) { }
+            prefs.edit().remove(k).putStringSet(k, new java.util.HashSet<String>(migrated)).apply();
+            Log.w(TAG, "REPAIRED_PREF_SET key=" + k + " count=" + migrated.size());
+            return migrated;
+        }
     }
     private List<String> orderedIds() {
         List<String> all = new ArrayList<String>(), saved = new ArrayList<String>();

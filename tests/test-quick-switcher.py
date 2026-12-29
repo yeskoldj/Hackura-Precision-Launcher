@@ -18,12 +18,12 @@ public class CheckQuickSwitcher {
     }
 
     public static void main(String[] args) {
-        // 1. Default mode & normalization (preserves Direct Cycle for existing users)
-        expect(QuickSwitcherLogic.normalizeMode(-1) == QuickSwitcherLogic.MODE_DIRECT);
+        // 1. Default mode & normalization (Hybrid default: short cycles Hackura screens, hold ~650ms opens Quick Switcher)
+        expect(QuickSwitcherLogic.normalizeMode(-1) == QuickSwitcherLogic.MODE_HYBRID);
         expect(QuickSwitcherLogic.normalizeMode(0) == QuickSwitcherLogic.MODE_DIRECT);
         expect(QuickSwitcherLogic.normalizeMode(1) == QuickSwitcherLogic.MODE_QUICK_SWITCHER);
         expect(QuickSwitcherLogic.normalizeMode(2) == QuickSwitcherLogic.MODE_HYBRID);
-        expect(QuickSwitcherLogic.normalizeMode(9) == QuickSwitcherLogic.MODE_DIRECT);
+        expect(QuickSwitcherLogic.normalizeMode(9) == QuickSwitcherLogic.MODE_HYBRID);
         expect(QuickSwitcherLogic.timeoutMs(QuickSwitcherLogic.TIMEOUT_OFF) == 0L);
         expect(QuickSwitcherLogic.timeoutMs(QuickSwitcherLogic.TIMEOUT_5S) == 5000L);
         expect(QuickSwitcherLogic.timeoutMs(QuickSwitcherLogic.TIMEOUT_8S) == 8000L);
@@ -45,7 +45,19 @@ public class CheckQuickSwitcher {
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 0, 0, false, 0, hybridMs) == HomeToggle.SidePanel.NONE);
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 1, 0, false, 180, hybridMs) == HomeToggle.SidePanel.SHORT);
 
-        // Long press in Hybrid (>= 650ms alone) fires LONG -> opens Quick Switcher
+        // Long press in Hybrid (>= 650ms alone) fires LONG immediately on hold timer or repeat, and UP does NOT double-fire
+        expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 0, 0, false, 0, hybridMs) == HomeToggle.SidePanel.NONE);
+        expect(sp.isExclusiveGuideDown());
+        expect(sp.fireHold()); // Handler timer fires at 650ms while user is still holding
+        expect(!sp.fireHold()); // idempotent: never fires twice
+        expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 1, 0, false, 700, hybridMs) == HomeToggle.SidePanel.NONE); // release must NOT fire SHORT or LONG again
+
+        // Repeat event also fires LONG once and suppresses UP
+        expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 0, 0, false, 0, hybridMs) == HomeToggle.SidePanel.NONE);
+        expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 0, 3, false, 680, hybridMs) == HomeToggle.SidePanel.LONG);
+        expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 1, 0, false, 800, hybridMs) == HomeToggle.SidePanel.NONE);
+
+        // Long press without timer/repeat still fires LONG on release
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 0, 0, false, 0, hybridMs) == HomeToggle.SidePanel.NONE);
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 1, 0, false, 700, hybridMs) == HomeToggle.SidePanel.LONG);
 
@@ -53,9 +65,11 @@ public class CheckQuickSwitcher {
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 0, 0, false, 0, hybridMs) == HomeToggle.SidePanel.NONE);
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 1, 0, true, 900, hybridMs) == HomeToggle.SidePanel.NONE);
 
-        // 3-button Diagnostics shortcut (another key held while GUIDE is held): NEVER fires LONG
+        // 3-button Diagnostics shortcut (another key held while GUIDE is held): NEVER exclusive, NEVER fires LONG or timer
         expect(sp.onKey(4, 0, 0, false, 0, hybridMs) == HomeToggle.SidePanel.NONE);
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 0, 0, false, 0, hybridMs) == HomeToggle.SidePanel.NONE);
+        expect(!sp.isExclusiveGuideDown());
+        expect(!sp.fireHold());
         expect(sp.onKey(HomeToggle.SidePanel.GUIDE, 1, 0, false, 2000, hybridMs) == HomeToggle.SidePanel.SHORT);
         expect(sp.onKey(4, 1, 0, false, 2000, hybridMs) == HomeToggle.SidePanel.NONE);
 
@@ -109,10 +123,11 @@ public class CheckQuickSwitcher {
         expect(splitList.get(4).kind == QuickSwitcherLogic.KIND_WARM_APP && splitList.get(4).badge.equals("WARM STANDBY"));
 
         // Recent (MRU) ordering places active item at index 0 and pre-selects index 1 (Windows Alt+Tab ergonomics)
+        // With AA + warm apps active, Hackura's Split Screen (AA + APP) card is also offered for 1-click entry!
         List<QuickSwitcherLogic.SwitchItem> mruList = QuickSwitcherLogic.buildItems(
             true, true, CockpitLogic.SCREEN_VIDEO, false, tracker.activeAppUrl(),
             tracker.warmAppsSnapshot(), tracker.recentKeysSnapshot(), QuickSwitcherLogic.ORDER_RECENT);
-        expect(mruList.size() == 6); // no inactive Split Screen card!
+        expect(mruList.size() == 7); // Plex(ACTIVE) + AA + Launcher + Split Screen (AA + APP) + 3 warm apps
         expect(mruList.get(0).active && mruList.get(0).title.equals("Plex"));
         int sel = QuickSwitcherLogic.initialSelection(mruList);
         expect(sel == 1 && !mruList.get(sel).active);
@@ -167,8 +182,11 @@ overlay_txt = (src / 'AaOverlayService.java').read_text(encoding='utf-8')
 perm_txt = (src / 'PermissionClickService.java').read_text(encoding='utf-8')
 launcher_txt = (src / 'CarLauncherView.java').read_text(encoding='utf-8')
 assert 'onObservedSidePanelLong' in perm_txt and 'sidePanelLongMs()' in perm_txt
+assert 'shouldConsumeSidePanelKey()' in perm_txt and 'sidePanelHoldFire' in perm_txt
+assert 'shouldConsumeSidePanelKey()' in overlay_txt and 'windowSidePanelHoldFire' in overlay_txt
 assert 'QuickSwitcherOverlayView' in overlay_txt and 'dismissQuickSwitcher()' in overlay_txt
 assert 'subHeader(panel, "SIDE PANEL BUTTON");' in launcher_txt
 assert 'class QuickSwitcherPreviewView' in launcher_txt
 assert 'switcher_reset' in launcher_txt
-print('PASS: Quick Switcher source & Cockpit Menu wiring invariants verified')
+assert 'setting("side_btn_mode", QuickSwitcherLogic.MODE_HYBRID)' in launcher_txt
+print('PASS: Quick Switcher source, solitary GUIDE consumption, hold timer & Cockpit Menu wiring invariants verified')

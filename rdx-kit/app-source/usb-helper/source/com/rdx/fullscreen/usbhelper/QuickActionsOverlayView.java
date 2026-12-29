@@ -126,6 +126,7 @@ final class QuickActionsOverlayView extends FrameLayout {
             lit ? withAlpha(accentColor, 0xDD) : 0x26FFFFFF,
             lit ? 2 : 1));
         tile.setFocusable(true);
+        tile.setClickable(true);
         tile.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) { host.onExecute(spec.id); }
         });
@@ -172,6 +173,7 @@ final class QuickActionsOverlayView extends FrameLayout {
         TextView b = makeLabel(ctx, text, 17f * textScale, color, true);
         b.setGravity(Gravity.CENTER);
         b.setPadding(22, 10, 22, 10);
+        b.setClickable(true);
         b.setBackground(rounded(fill, 14f, stroke, 1));
         return b;
     }

@@ -92,11 +92,15 @@ with tempfile.TemporaryDirectory() as tmp:
     subprocess.run(cmd, check=True)
     subprocess.run([str(jdk / 'java'), '-cp', str(tdir / 'out'), 'com.rdx.fullscreen.usbhelper.CheckSmartQuickPresets'], check=True)
 
-# Verify UI wiring invariants
+# Verify UI wiring & SharedPreferences type-safety invariants
 lv = (veh_src / 'CarLauncherView.java').read_text()
 assert 'LAYOUT PRESET' in lv and 'SMART RESUME & QUICK ACTIONS' in lv and 'openQuickActions()' in lv
+assert '.putStringSet(key("hidden"),' in lv, 'applyLayoutPreset MUST store hidden as StringSet, never String!'
+assert '.putString(key("hidden"),' not in lv, 'Forbidden putString(key("hidden")) causes fatal ClassCastException!'
+assert 'catch (ClassCastException corrupted)' in lv and 'REPAIRED_PREF_SET' in lv, 'ids() must self-heal mirror38 corrupted hidden pref!'
 aa = (veh_src / 'AaOverlayService.java').read_text()
 assert 'maybeApplySmartResume()' in aa and 'onOpenQuickSwitcher()' in aa
+assert 'LAUNCHER_INIT_FAILED' in aa, 'createOverlay must isolate launcher init from AA & MirrorReceiver OTA!'
 qa = (veh_src / 'QuickActionsOverlayView.java').read_text()
 assert 'Quick Actions' in qa and 'Customize' in qa
-print('PASS: Quick Actions, Smart Resume & Layout Presets UI wiring verified')
+print('PASS: Quick Actions, Smart Resume, Layout Presets UI & pref type-safety invariants verified')

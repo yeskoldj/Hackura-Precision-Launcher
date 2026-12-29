@@ -31,9 +31,13 @@ final class HomeToggle {
     }
 
     /**
-     * Side-panel (Guide) releases: LONG only when held alone >= longMs (opens Quick Switcher in Hybrid mode
-     * or AA Settings in Direct/Quick modes). Every other non-canceled release is SHORT with zero added delay,
-     * including during the Diagnostics three-button shortcut (where another key is held).
+     * Side-panel (Guide) button state machine:
+     * - Fires LONG once when held alone >= longMs (either via repeat, hold timer, or release) to open Quick Switcher
+     *   in Hybrid mode (650ms) or AA Settings in Direct/Quick modes (1500ms).
+     * - Once LONG fires during a hold, the subsequent ACTION_UP returns NONE (no double trigger).
+     * - Every other non-canceled release is SHORT with zero added delay.
+     * - During the Diagnostics three-button shortcut (any other key held down), isExclusiveGuideDown() is false
+     *   and LONG never fires.
      */
     static final class SidePanel {
         static final int NONE = 0, SHORT = 1, LONG = 2;
@@ -41,27 +45,57 @@ final class HomeToggle {
         static final long HYBRID_LONG_MS = 650;
         static final int GUIDE = 172;
         private final java.util.HashSet<Integer> down = new java.util.HashSet<Integer>();
-        private boolean guideDown, otherSeen;
+        private boolean guideDown, otherSeen, fired;
+
+        /** True while GUIDE is pressed alone (safe to consume and arm hold timer). */
+        boolean isExclusiveGuideDown() {
+            return guideDown && !otherSeen && down.isEmpty();
+        }
+
+        /** Called by a Handler hold timer after longMs: fires LONG once while GUIDE is still held alone. */
+        boolean fireHold() {
+            if (!guideDown || otherSeen || fired || !down.isEmpty()) return false;
+            fired = true;
+            return true;
+        }
+
+        void reset() {
+            down.clear();
+            guideDown = false;
+            otherSeen = false;
+            fired = false;
+        }
 
         int onKey(int code, int action, int repeat, boolean canceled, long heldMs) {
             return onKey(code, action, repeat, canceled, heldMs, LONG_MS);
         }
 
         int onKey(int code, int action, int repeat, boolean canceled, long heldMs, long longMs) {
+            long threshold = longMs > 0 ? longMs : LONG_MS;
             if (code != GUIDE) {
                 if (action == 0) { down.add(code); if (guideDown) otherSeen = true; }
                 else if (action == 1) down.remove(code);
                 return NONE;
             }
             if (action == 0) {
-                if (repeat == 0) { guideDown = true; otherSeen = !down.isEmpty(); }
+                if (repeat == 0) {
+                    guideDown = true;
+                    otherSeen = !down.isEmpty();
+                    fired = false;
+                    return NONE;
+                }
+                if (guideDown && !otherSeen && !fired && down.isEmpty() && !canceled && heldMs >= threshold) {
+                    fired = true;
+                    return LONG;
+                }
                 return NONE;
             }
             if (action != 1) return NONE;
             boolean alone = guideDown && !otherSeen && down.isEmpty();
+            boolean wasFired = fired;
             guideDown = false;
-            if (canceled) return NONE;
-            long threshold = longMs > 0 ? longMs : LONG_MS;
+            fired = false;
+            if (wasFired || canceled) return NONE;
             return alone && heldMs >= threshold ? LONG : SHORT;
         }
     }

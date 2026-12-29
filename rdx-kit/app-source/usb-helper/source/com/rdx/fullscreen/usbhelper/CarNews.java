@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 38;
+    static final int LATEST_VEHICLE_PUBLISHED = 39;
 
     static final class Highlight {
         final String id;
@@ -89,7 +89,7 @@ final class CarNews {
             "quick_switcher",
             "Quick Switcher",
             "Switch between Android Auto, Precision Launcher, Split Screen, and warm apps from one Alt+Tab overlay.",
-            "In Hybrid mode, press the side-panel button to cycle or hold (~0.7s) to open the switcher. Press again to advance or Back to close.",
+            "Hybrid mode is now default: short press cycles Hackura screens (including AA + App Split Screen); hold (~0.65s) opens Quick Switcher. Press again to advance or Back to close.",
             "Cockpit Menu -> Controls -> Side Panel Button",
             "switcher", "vehicle", 36, "5.6.8", true),
         new Highlight(
@@ -130,6 +130,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(39, "vehicle", "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."),
         new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
         new MinorFix(0, "phone", "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."),
         new MinorFix(36, "vehicle", "Clearer legacy per-owner signing mismatch guidance in VehicleOtaManager plus subtle vehicle header badge when a newer OTA is ready."),
@@ -139,6 +140,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror39: Urgent hotfix — fixed Quick Actions Layout Preset ClassCastException crash (with automatic SharedPreferences self-heal on boot), consumed solitary Side-Panel button (KEYCODE_GUIDE) while Hackura is visible so Acura's stock 30% OEM sidebar never opens over Hackura (preserving 3-button Diagnostics & Honda Home), fixed instant ~0.65s hold-to-open Quick Switcher with Hybrid default, prevented standalone launcher side-panel minimize, and hardened AA + Wi-Fi OTA against launcher UI faults.",
             "mirror38: Smart Resume (auto-restores last compatible App / Split Screen / AA session on Standby reconnect with 12h staleness guard), customizable Quick Actions drawer (Connectivity, Layout Presets, Switcher, Brightness 100/80/60%, Smart Resume, Driver, Updates), and per-driver Cockpit Layout Presets (Minimal / Standard / Full / Custom).",
             "mirror37: Interactive Feature Tour (category-aware spotlight coach marks with Skip Category & Skip All, replay by category in Cockpit Menu -> System, parked-only auto-show), plus upgraded built-in True-3D Cinematic RDX welcome clips.",
             "mirror36: Adaptive App Panel Layout (0-6+ apps + live preview), Quick Switcher Alt+Tab overlay (Direct / Quick Switcher / Hybrid ~0.7s hold), Multi-Driver 3-profile auto-switching, vehicle update pill, and redesigned What's New.",

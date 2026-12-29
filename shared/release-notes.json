@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 38,
+  "latestVehiclePublished": 39,
   "highlights": [
     {
       "id": "quick_actions",
@@ -54,7 +54,7 @@
       "id": "quick_switcher",
       "title": "Quick Switcher",
       "summary": "Switch between Android Auto, Precision Launcher, Split Screen, and warm apps from one Alt+Tab overlay.",
-      "howTo": "In Hybrid mode, press the side-panel button to cycle or hold (~0.7s) to open the switcher. Press again to advance or Back to close.",
+      "howTo": "Hybrid mode is now default: short press cycles Hackura screens (including AA + App Split Screen); hold (~0.65s) opens Quick Switcher. Press again to advance or Back to close.",
       "settingsPath": "Cockpit Menu -> Controls -> Side Panel Button",
       "icon": "switcher",
       "scope": "vehicle",
@@ -124,6 +124,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 39,
+      "scope": "vehicle",
+      "text": "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."
+    },
     {
       "minVehicle": 36,
       "scope": "both",
