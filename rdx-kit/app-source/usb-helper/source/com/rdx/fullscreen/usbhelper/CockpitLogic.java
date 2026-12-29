@@ -401,8 +401,142 @@ final class CockpitLogic {
         return (mins < 10 ? "0" : "") + mins + ":" + (secs < 10 ? "0" : "") + secs;
     }
 
+    static final int LAYOUT_FIXED = 0, LAYOUT_ADAPTIVE = 1;
+    static final int FIXED_PER_PAGE = 8;
+    static final int ADAPTIVE_PER_PAGE = 6;
+    static final int STAGE_WIDTH = 1362;
+    static final int STAGE_HEIGHT = 558;
+    static final int STAGE_GAP = 22;
+
+    /** 0 = Fixed (classic 4x2, 8 per page), 1 = Adaptive (dynamic 1..6 per page). */
+    static int normalizeLayoutMode(int mode) {
+        return mode == LAYOUT_ADAPTIVE ? LAYOUT_ADAPTIVE : LAYOUT_FIXED;
+    }
+
+    static int appsPerPage(int layoutMode) {
+        return normalizeLayoutMode(layoutMode) == LAYOUT_ADAPTIVE ? ADAPTIVE_PER_PAGE : FIXED_PER_PAGE;
+    }
+
     static int pageCount(int appCount) {
-        return Math.max(1, (Math.max(0, appCount) + 7) / 8);
+        return pageCount(appCount, LAYOUT_FIXED);
+    }
+
+    static int pageCount(int appCount, int layoutMode) {
+        int per = appsPerPage(layoutMode);
+        return Math.max(1, (Math.max(0, appCount) + per - 1) / per);
+    }
+
+    /** Number of visible apps on a 0-based page index (0 when totalApps <= 0). */
+    static int pageAppCount(int totalApps, int pageIndex, int layoutMode) {
+        if (totalApps <= 0) return 0;
+        int per = appsPerPage(layoutMode);
+        int start = Math.max(0, pageIndex) * per;
+        if (start >= totalApps) return 0;
+        return Math.min(per, totalApps - start);
+    }
+
+    /** Exact rectangle for one app panel inside a stage page (pixels at 1920x720 or preview canvas). */
+    static final class PanelSlot {
+        final int x, y, width, height;
+        final boolean expanded;
+        PanelSlot(int x, int y, int width, int height, boolean expanded) {
+            this.x = x;
+            this.y = y;
+            this.width = width;
+            this.height = height;
+            this.expanded = expanded;
+        }
+    }
+
+    /**
+     * Computes exact panel rectangles for 0..6 apps on one Adaptive page (stageW x stageH, spacing gap):
+     * - 0 apps: empty array (caller renders clean empty state with Manage Apps action).
+     * - 1 app:  fills full available app panel area.
+     * - 2 apps: two large full-height panels side by side.
+     * - 3 apps: two top panels + final panel expanding across the full bottom row.
+     * - 4 apps: 2 columns x 2 rows with larger panels.
+     * - 5 apps: three top panels + bottom-left panel + final panel expanding to fill remaining row space.
+     * - 6 apps: 3 columns x 2 rows.
+     */
+    static PanelSlot[] adaptiveSlots(int countOnPage, int stageW, int stageH, int gap) {
+        if (countOnPage <= 0 || stageW <= 0 || stageH <= 0) return new PanelSlot[0];
+        int n = Math.min(countOnPage, ADAPTIVE_PER_PAGE);
+        int g = Math.max(0, gap);
+        int rowH0 = (stageH - g) / 2;
+        int rowH1 = stageH - g - rowH0;
+        int rowY1 = rowH0 + g;
+
+        int col2W0 = (stageW - g) / 2;
+        int col2W1 = stageW - g - col2W0;
+        int col2X1 = col2W0 + g;
+
+        int col3W0 = (stageW - 2 * g) / 3;
+        int col3W1 = col3W0;
+        int col3W2 = stageW - 2 * g - col3W0 - col3W1;
+        int col3X1 = col3W0 + g;
+        int col3X2 = col3X1 + col3W1 + g;
+
+        switch (n) {
+            case 1:
+                return new PanelSlot[] {
+                    new PanelSlot(0, 0, stageW, stageH, true)
+                };
+            case 2:
+                return new PanelSlot[] {
+                    new PanelSlot(0, 0, col2W0, stageH, true),
+                    new PanelSlot(col2X1, 0, col2W1, stageH, true)
+                };
+            case 3:
+                return new PanelSlot[] {
+                    new PanelSlot(0, 0, col2W0, rowH0, false),
+                    new PanelSlot(col2X1, 0, col2W1, rowH0, false),
+                    new PanelSlot(0, rowY1, stageW, rowH1, true)
+                };
+            case 4:
+                return new PanelSlot[] {
+                    new PanelSlot(0, 0, col2W0, rowH0, false),
+                    new PanelSlot(col2X1, 0, col2W1, rowH0, false),
+                    new PanelSlot(0, rowY1, col2W0, rowH1, false),
+                    new PanelSlot(col2X1, rowY1, col2W1, rowH1, false)
+                };
+            case 5:
+                return new PanelSlot[] {
+                    new PanelSlot(0, 0, col3W0, rowH0, false),
+                    new PanelSlot(col3X1, 0, col3W1, rowH0, false),
+                    new PanelSlot(col3X2, 0, col3W2, rowH0, false),
+                    new PanelSlot(0, rowY1, col3W0, rowH1, false),
+                    new PanelSlot(col3X1, rowY1, stageW - col3X1, rowH1, true)
+                };
+            default: // 6
+                return new PanelSlot[] {
+                    new PanelSlot(0, 0, col3W0, rowH0, false),
+                    new PanelSlot(col3X1, 0, col3W1, rowH0, false),
+                    new PanelSlot(col3X2, 0, col3W2, rowH0, false),
+                    new PanelSlot(0, rowY1, col3W0, rowH1, false),
+                    new PanelSlot(col3X1, rowY1, col3W1, rowH1, false),
+                    new PanelSlot(col3X2, rowY1, col3W2, rowH1, false)
+                };
+        }
+    }
+
+    /** Fixed 4x2 page geometry (column-major, matching classic Fixed layout) for previews and tests. */
+    static PanelSlot[] fixedSlots(int countOnPage, int stageW, int stageH, int gap) {
+        if (countOnPage <= 0 || stageW <= 0 || stageH <= 0) return new PanelSlot[0];
+        int n = Math.min(countOnPage, FIXED_PER_PAGE);
+        int g = Math.max(0, gap);
+        int rowH0 = (stageH - g) / 2;
+        int rowH1 = stageH - g - rowH0;
+        int rowY1 = rowH0 + g;
+        int colW = (stageW - 3 * g) / 4;
+        PanelSlot[] out = new PanelSlot[n];
+        for (int i = 0; i < n; i++) {
+            int col = i / 2;
+            int row = i % 2;
+            int x = col * (colW + g);
+            int w = (col == 3) ? (stageW - x) : colW;
+            out[i] = new PanelSlot(x, row == 0 ? 0 : rowY1, w, row == 0 ? rowH0 : rowH1, false);
+        }
+        return out;
     }
 
     static int clampPage(int page, int totalPages) {
@@ -417,7 +551,7 @@ final class CockpitLogic {
     static String[] categoryResetKeys(int category) {
         switch (category) {
             case 0: return new String[] { "local_theme_override", "ids_theme_sync", "auto_day_night", "dim", "text_size", "wall", "entrance" };
-            case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "local_boot_launcher" };
+            case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "layout_mode", "local_boot_launcher" };
             case 2: return new String[] { "cluster_mid", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed" };
             case 3: return new String[] { "order", "favorites", "hidden", "icons", "split_small", "gain" };
             case 4: return new String[] { "pointer_mode", "response", "cursor" };

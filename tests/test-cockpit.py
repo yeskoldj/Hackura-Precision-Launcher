@@ -22,17 +22,39 @@ public class CheckCockpit {
         AppItem(String name){id=name;url=name.equals("aa")?ACTION_ANDROID_AUTO:name;}
     }
     List<AppItem> apps=Arrays.asList(new AppItem("aa"),new AppItem("yt"),new AppItem("plex"));
-    Set<String> ids(String key){return new HashSet<String>(Arrays.asList("aa","plex"));}
+    Set<String> hiddenSet=new HashSet<String>(Arrays.asList("aa","plex"));
+    Set<String> ids(String key){return new HashSet<String>(hiddenSet);}
     List<String> orderedIds(){return Arrays.asList("yt","aa","plex");}
     /* arrange_method */
     static void expect(boolean result) {
         if (!result) throw new AssertionError();
     }
+    static void verifySlotBoundsAndNoOverlap(CockpitLogic.PanelSlot[] slots, int w, int h) {
+        for (int i = 0; i < slots.length; i++) {
+            CockpitLogic.PanelSlot a = slots[i];
+            expect(a.width > 0 && a.height > 0);
+            expect(a.x >= 0 && a.y >= 0 && a.x + a.width <= w && a.y + a.height <= h);
+            for (int j = i + 1; j < slots.length; j++) {
+                CockpitLogic.PanelSlot b = slots[j];
+                boolean overlap = a.x < b.x + b.width && a.x + a.width > b.x
+                    && a.y < b.y + b.height && a.y + a.height > b.y;
+                expect(!overlap);
+            }
+        }
+    }
     public static void main(String[] args) {
         CheckCockpit fixture=new CheckCockpit();
+        // Individual visibility ON/OFF applies to every app; hidden apps remain in arranged(true)
         List<AppItem> shown=fixture.arranged(false);
-        expect(shown.size()==2 && shown.get(0).id.equals("yt") && shown.get(1).id.equals("aa"));
+        expect(shown.size()==1 && shown.get(0).id.equals("yt"));
         expect(fixture.arranged(true).size()==3);
+        // Hiding all apps reaches 0 visible while keeping all 3 installed in order
+        fixture.hiddenSet.add("yt");
+        expect(fixture.arranged(false).isEmpty());
+        expect(fixture.arranged(true).size()==3 && fixture.arranged(true).get(0).id.equals("yt"));
+        // Restoring visibility brings apps back in their preserved order
+        fixture.hiddenSet.clear();
+        expect(fixture.arranged(false).size()==3 && fixture.arranged(false).get(1).id.equals("aa"));
         List<String> catalog = Arrays.asList("aa","yt","plex","spotify","new");
         Set<String> fav = new HashSet<String>(Arrays.asList("spotify","yt"));
         List<String> ordered = CockpitLogic.arrange(catalog,Arrays.asList("gone","yt","yt","plex"),fav);
@@ -49,7 +71,7 @@ public class CheckCockpit {
         expect(CockpitLogic.cursorDelay(0)==1800 && CockpitLogic.cursorDelay(2)==6000);
         Set<String> keys = new HashSet<String>();
         for(int i=0;i<3;i++) {
-            for(String key:Arrays.asList("wall","dim","text_size","cluster_mid","cluster_top","cluster_trip","cluster_nav_speed","entrance","analog","clock_style","widget","speed_kmh","side","icons","hours","date","response","pointer_mode","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
+            for(String key:Arrays.asList("wall","dim","text_size","cluster_mid","cluster_top","cluster_trip","cluster_nav_speed","entrance","analog","clock_style","widget","speed_kmh","side","layout_mode","icons","hours","date","response","pointer_mode","cursor","gain","order","favorites","hidden","local_theme_override","local_boot_launcher"))
                 expect(keys.add(CockpitLogic.key(i,key)));
             float previous=-1;
             for(int j=0;j<=1000;j++){
@@ -229,13 +251,100 @@ public class CheckCockpit {
         expect(CockpitLogic.formatDriveTime(-5000).equals("00:00") && CockpitLogic.formatDriveTime(65000).equals("01:05") && CockpitLogic.formatDriveTime(3840000).equals("1h 04m"));
         expect(CockpitLogic.pageCount(0)==1 && CockpitLogic.pageCount(8)==1 && CockpitLogic.pageCount(9)==2 && CockpitLogic.pageCount(16)==2 && CockpitLogic.pageCount(17)==3);
         expect(CockpitLogic.clampPage(-1, 2)==0 && CockpitLogic.clampPage(0, 2)==0 && CockpitLogic.clampPage(1, 2)==1 && CockpitLogic.clampPage(5, 2)==1);
-        System.out.println("PASS catalog order, boundaries, 63 profile keys, 3003 pad positions, custom names, 6 entrances, 7 clocks, 5 widgets, speed/compass, 3 text sizes & paging");
+
+        // Adaptive App Panel Layout: modes, pagination, and exact 1920x720 stage geometry (0..13 apps)
+        expect(CockpitLogic.normalizeLayoutMode(-1) == CockpitLogic.LAYOUT_FIXED);
+        expect(CockpitLogic.normalizeLayoutMode(0) == CockpitLogic.LAYOUT_FIXED);
+        expect(CockpitLogic.normalizeLayoutMode(1) == CockpitLogic.LAYOUT_ADAPTIVE);
+        expect(CockpitLogic.normalizeLayoutMode(99) == CockpitLogic.LAYOUT_FIXED);
+        expect(CockpitLogic.appsPerPage(CockpitLogic.LAYOUT_FIXED) == 8);
+        expect(CockpitLogic.appsPerPage(CockpitLogic.LAYOUT_ADAPTIVE) == 6);
+        expect(java.util.Arrays.asList(CockpitLogic.categoryResetKeys(1)).contains("layout_mode"));
+
+        // Adaptive pagination when > 6 apps enabled
+        expect(CockpitLogic.pageCount(0, CockpitLogic.LAYOUT_ADAPTIVE) == 1 && CockpitLogic.pageAppCount(0, 0, CockpitLogic.LAYOUT_ADAPTIVE) == 0);
+        expect(CockpitLogic.pageCount(6, CockpitLogic.LAYOUT_ADAPTIVE) == 1 && CockpitLogic.pageAppCount(6, 0, CockpitLogic.LAYOUT_ADAPTIVE) == 6);
+        expect(CockpitLogic.pageCount(7, CockpitLogic.LAYOUT_ADAPTIVE) == 2
+            && CockpitLogic.pageAppCount(7, 0, CockpitLogic.LAYOUT_ADAPTIVE) == 6
+            && CockpitLogic.pageAppCount(7, 1, CockpitLogic.LAYOUT_ADAPTIVE) == 1);
+        expect(CockpitLogic.pageCount(8, CockpitLogic.LAYOUT_ADAPTIVE) == 2
+            && CockpitLogic.pageAppCount(8, 0, CockpitLogic.LAYOUT_ADAPTIVE) == 6
+            && CockpitLogic.pageAppCount(8, 1, CockpitLogic.LAYOUT_ADAPTIVE) == 2);
+        expect(CockpitLogic.pageCount(9, CockpitLogic.LAYOUT_ADAPTIVE) == 2
+            && CockpitLogic.pageAppCount(9, 1, CockpitLogic.LAYOUT_ADAPTIVE) == 3);
+        expect(CockpitLogic.pageCount(10, CockpitLogic.LAYOUT_ADAPTIVE) == 2
+            && CockpitLogic.pageAppCount(10, 1, CockpitLogic.LAYOUT_ADAPTIVE) == 4);
+        expect(CockpitLogic.pageCount(11, CockpitLogic.LAYOUT_ADAPTIVE) == 2
+            && CockpitLogic.pageAppCount(11, 1, CockpitLogic.LAYOUT_ADAPTIVE) == 5);
+        expect(CockpitLogic.pageCount(12, CockpitLogic.LAYOUT_ADAPTIVE) == 2
+            && CockpitLogic.pageAppCount(12, 1, CockpitLogic.LAYOUT_ADAPTIVE) == 6);
+        expect(CockpitLogic.pageCount(13, CockpitLogic.LAYOUT_ADAPTIVE) == 3
+            && CockpitLogic.pageAppCount(13, 2, CockpitLogic.LAYOUT_ADAPTIVE) == 1);
+
+        int sw = CockpitLogic.STAGE_WIDTH, sh = CockpitLogic.STAGE_HEIGHT, sg = CockpitLogic.STAGE_GAP;
+        // 0 apps: empty array (clean empty state with Manage Apps)
+        expect(CockpitLogic.adaptiveSlots(0, sw, sh, sg).length == 0);
+        expect(CockpitLogic.fixedSlots(0, sw, sh, sg).length == 0);
+
+        // 1 app: expands to fill entire available stage area
+        CockpitLogic.PanelSlot[] s1 = CockpitLogic.adaptiveSlots(1, sw, sh, sg);
+        expect(s1.length == 1 && s1[0].x == 0 && s1[0].y == 0 && s1[0].width == sw && s1[0].height == sh && s1[0].expanded);
+        verifySlotBoundsAndNoOverlap(s1, sw, sh);
+
+        // 2 apps: two large full-height panels side by side
+        CockpitLogic.PanelSlot[] s2 = CockpitLogic.adaptiveSlots(2, sw, sh, sg);
+        expect(s2.length == 2 && s2[0].height == sh && s2[1].height == sh && s2[0].y == 0 && s2[1].y == 0);
+        expect(s2[1].x == s2[0].width + sg && s2[0].width + sg + s2[1].width == sw && s2[0].width == s2[1].width);
+        verifySlotBoundsAndNoOverlap(s2, sw, sh);
+
+        // 3 apps: 2 top panels + final panel expands to fill full bottom row
+        CockpitLogic.PanelSlot[] s3 = CockpitLogic.adaptiveSlots(3, sw, sh, sg);
+        expect(s3.length == 3 && s3[0].y == 0 && s3[1].y == 0 && s3[0].width == s3[1].width);
+        expect(s3[2].x == 0 && s3[2].y == s3[0].height + sg && s3[2].width == sw && s3[2].expanded);
+        expect(s3[0].height + sg + s3[2].height == sh);
+        verifySlotBoundsAndNoOverlap(s3, sw, sh);
+
+        // 4 apps: 2 columns x 2 rows with larger panels (wider than fixed 324px)
+        CockpitLogic.PanelSlot[] s4 = CockpitLogic.adaptiveSlots(4, sw, sh, sg);
+        expect(s4.length == 4 && s4[0].width > 324 && s4[0].width == s4[1].width && s4[2].width == s4[3].width);
+        expect(s4[0].x == s4[2].x && s4[1].x == s4[3].x && s4[0].y == s4[1].y && s4[2].y == s4[3].y);
+        expect(s4[0].width + sg + s4[1].width == sw && s4[0].height + sg + s4[2].height == sh);
+        verifySlotBoundsAndNoOverlap(s4, sw, sh);
+
+        // 5 apps: 3 top panels + bottom-left aligned with col 0 + final panel expands across cols 1-2
+        CockpitLogic.PanelSlot[] s5 = CockpitLogic.adaptiveSlots(5, sw, sh, sg);
+        expect(s5.length == 5 && s5[0].y == 0 && s5[1].y == 0 && s5[2].y == 0);
+        expect(s5[3].x == s5[0].x && s5[3].width == s5[0].width && s5[3].y == s5[0].height + sg);
+        expect(s5[4].x == s5[1].x && s5[4].x + s5[4].width == sw && s5[4].width > s5[3].width * 2 && s5[4].expanded);
+        verifySlotBoundsAndNoOverlap(s5, sw, sh);
+
+        // 6 apps: 3 columns x 2 rows filling entire stage
+        CockpitLogic.PanelSlot[] s6 = CockpitLogic.adaptiveSlots(6, sw, sh, sg);
+        expect(s6.length == 6);
+        expect(s6[0].y == 0 && s6[1].y == 0 && s6[2].y == 0);
+        expect(s6[3].y == s6[0].height + sg && s6[4].y == s6[3].y && s6[5].y == s6[3].y);
+        expect(s6[0].x == s6[3].x && s6[1].x == s6[4].x && s6[2].x == s6[5].x);
+        expect(s6[2].x + s6[2].width == sw && s6[5].x + s6[5].width == sw && s6[3].y + s6[3].height == sh);
+        verifySlotBoundsAndNoOverlap(s6, sw, sh);
+
+        // Fixed 4x2 slots invariant across 1..8 apps
+        for (int n = 1; n <= 8; n++) {
+            CockpitLogic.PanelSlot[] fx = CockpitLogic.fixedSlots(n, sw, sh, sg);
+            expect(fx.length == n);
+            verifySlotBoundsAndNoOverlap(fx, sw, sh);
+        }
+
+        System.out.println("PASS catalog order, boundaries, profile keys, 3003 pad positions, custom names, 6 entrances, 7 clocks, 5 widgets, speed/compass, 3 text sizes, paging & adaptive app panels (0..13)");
     }
 }
 """
 with tempfile.TemporaryDirectory() as work:
     f = Path(work) / 'CheckCockpit.java'
     launcher=(src/'CarLauncherView.java').read_text()
+    assert 'subHeader(panel, "APP PANELS");' in launcher, 'Missing App Panels section in Home & Layout'
+    assert 'class AppPanelPreviewView' in launcher, 'Missing live preview inside Cockpit Menu'
+    assert 'buildEmptyAppsPanel()' in launcher and 'Manage Apps' in launcher, 'Missing 0-apps clean empty state'
+    assert 'app_panels_reset' in launcher and 'toggle_vis:' in launcher, 'Missing App Panels actions'
     method=launcher[launcher.index('    private List<AppItem> arranged'):launcher.index('    private void buildInCarMenuOverlay')]
     f.write_text(test.replace('/* arrange_method */',method))
     subprocess.run([jdk/'javac','--release','7','-nowarn','-d',work,src/'CockpitLogic.java',src/'InputEvents.java',src/'TrackpadPointer.java',src/'ScrollStrip.java',f],check=True)

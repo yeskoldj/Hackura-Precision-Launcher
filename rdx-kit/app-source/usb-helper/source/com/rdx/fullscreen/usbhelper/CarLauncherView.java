@@ -207,8 +207,11 @@ public final class CarLauncherView extends FrameLayout {
     private TextView pageNextBtn;
     private HorizontalScrollView cardsScroll;
     private LinearLayout cardsContainer;
+    private static final int STAGE_PAGE_STEP = CockpitLogic.STAGE_WIDTH + CockpitLogic.STAGE_GAP;
     private int currentStagePage = 0;
     private int totalStagePages = 1;
+    private int lastMenuSection = -1;
+    private boolean scrollToAppPanelsOnOpen = false;
 
     private String npSong = "";
     private String npArtist = "";
@@ -333,6 +336,11 @@ public final class CarLauncherView extends FrameLayout {
             return CockpitLogic.normalizeClockStyle(setting("clock_style", 0));
         }
         return setting("analog", 0) == 1 ? 1 : 0;
+    }
+
+    /** 0 = Fixed (classic 4x2), 1 = Adaptive (dynamic 1..6 per page). */
+    int layoutMode() {
+        return CockpitLogic.normalizeLayoutMode(setting("layout_mode", CockpitLogic.LAYOUT_FIXED));
     }
 
     /** 0 = clock and music panel on the left, 1 = on the right (saved per driver). */
@@ -527,6 +535,12 @@ public final class CarLauncherView extends FrameLayout {
             }).start();
     }
 
+    public void openAppPanelsMenu() {
+        section = 1;
+        scrollToAppPanelsOnOpen = true;
+        openMenu();
+    }
+
     public void openMenu() {
         if (menuOverlay == null) return;
         menuClosing = false;
@@ -584,7 +598,7 @@ public final class CarLauncherView extends FrameLayout {
     private void goToStagePage(int page) {
         if (cardsScroll == null) return;
         currentStagePage = CockpitLogic.clampPage(page, totalStagePages);
-        int targetX = currentStagePage * (4 * (324 + 22));
+        int targetX = currentStagePage * STAGE_PAGE_STEP;
         if (smoothTransitions()) {
             ObjectAnimator anim = ObjectAnimator.ofInt(cardsScroll, "scrollX", targetX);
             anim.setDuration(280L);
@@ -1721,7 +1735,7 @@ public final class CarLauncherView extends FrameLayout {
         for (AppItem item : apps) byId.put(item.id,item);
         for (String id : orderedIds()) {
             AppItem item=byId.get(id);
-            if (item!=null && (includeHidden || !hidden.contains(id) || ACTION_ANDROID_AUTO.equals(item.url))) {
+            if (item!=null && (includeHidden || !hidden.contains(id))) {
                 result.add(item);
             }
         }
@@ -1859,6 +1873,8 @@ public final class CarLauncherView extends FrameLayout {
     private void refreshMenuContent() {
         if (menuSheet == null) return;
         section = Math.max(0, Math.min(sections.length - 1, section));
+        final int savedScrollY = (menuPanelScroll != null && lastMenuSection == section) ? menuPanelScroll.getScrollY() : 0;
+        lastMenuSection = section;
         menuSheet.removeAllViews();
         menuSheet.setBackgroundColor(0xFF0A0E16);
 
@@ -1911,6 +1927,7 @@ public final class CarLauncherView extends FrameLayout {
         panelOuter.addView(panelScroll, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        final View[] appPanelsAnchor = new View[1];
         boolean exp = SportCockpitService.EXPERIMENTAL_FEATURES;
         switch(section) {
         case 0: // 1. Appearance (Theme & Display, Wallpaper, Animations)
@@ -1974,6 +1991,46 @@ public final class CarLauncherView extends FrameLayout {
             choice(layRow, "Launcher", "boot:1", startInLauncher);
             choice(layRow, "Android Auto", "boot:0", !startInLauncher);
 
+            subHeader(panel, "APP PANELS");
+            appPanelsAnchor[0] = panel.getChildAt(panel.getChildCount() - 1);
+            int curLayoutMode = layoutMode();
+            LinearLayout modeRow = row(panel, 62);
+            cell(modeRow, "Layout Mode", 21, Color.WHITE, 1.15f, null, false);
+            choice(modeRow, "Fixed", "layout_mode:0", curLayoutMode == CockpitLogic.LAYOUT_FIXED);
+            choice(modeRow, "Adaptive", "layout_mode:1", curLayoutMode == CockpitLogic.LAYOUT_ADAPTIVE);
+            cell(modeRow, "Restore Default", 20, 0xFFCBD5E1, 1.2f, "app_panels_reset", false);
+
+            List<AppItem> allPanelApps = arranged(true);
+            List<AppItem> visiblePanelApps = arranged(false);
+            java.util.Set<String> hiddenPanelApps = ids("hidden");
+
+            AppPanelPreviewView livePreview = new AppPanelPreviewView(
+                getContext(), theme, curLayoutMode, panelSide() == 1, visiblePanelApps);
+            LinearLayout.LayoutParams pvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 188);
+            pvLp.setMargins(0, 6, 12, 10);
+            panel.addView(livePreview, pvLp);
+
+            note(panel, visiblePanelApps.size() + " of " + allPanelApps.size()
+                + " apps visible  \u00B7  Hidden apps stay installed and keep all settings.");
+
+            for (int i = 0; i < allPanelApps.size(); i += 2) {
+                LinearLayout visRow = row(panel, 58);
+                AppItem leftApp = allPanelApps.get(i);
+                boolean leftOn = !hiddenPanelApps.contains(leftApp.id);
+                cell(visRow, leftApp.name, 20, leftOn ? Color.WHITE : 0xFF64748B, 1.55f, null, false);
+                choice(visRow, leftOn ? "ON" : "OFF", "toggle_vis:" + i, leftOn);
+
+                if (i + 1 < allPanelApps.size()) {
+                    AppItem rightApp = allPanelApps.get(i + 1);
+                    boolean rightOn = !hiddenPanelApps.contains(rightApp.id);
+                    cell(visRow, rightApp.name, 20, rightOn ? Color.WHITE : 0xFF64748B, 1.55f, null, false);
+                    choice(visRow, rightOn ? "ON" : "OFF", "toggle_vis:" + (i + 1), rightOn);
+                } else {
+                    cell(visRow, "", 20, Color.WHITE, 2.55f, null, false);
+                }
+            }
+
             subHeader(panel, "DRIVER");
             LinearLayout drvRow = row(panel, 54);
             cell(drvRow, "Driver Name", 21, Color.WHITE, 1.2f, null, false);
@@ -2022,8 +2079,7 @@ public final class CarLauncherView extends FrameLayout {
                 LinearLayout line = row(panel, 62);
                 cell(line, item.name, 22, Color.WHITE, 2.1f, null, false);
                 choice(line, "Favorite", "star:" + i, stars.contains(item.id));
-                if (ACTION_ANDROID_AUTO.equals(item.url)) mutedPill(line, "Always On", 1f);
-                else choice(line, hidden.contains(item.id) ? "Hidden" : "Visible", "hide:" + i, !hidden.contains(item.id));
+                choice(line, hidden.contains(item.id) ? "Hidden" : "Visible", "hide:" + i, !hidden.contains(item.id));
                 for (int dir = -1; dir <= 1; dir += 2) {
                     int to = i + dir;
                     boolean can = to >= 0 && to < items.size() && stars.contains(item.id) == stars.contains(items.get(to).id);
@@ -2091,6 +2147,24 @@ public final class CarLauncherView extends FrameLayout {
             choice(aboutBtns, "What\u2019s New", "news", false);
             choice(aboutBtns, "Safety Notice", "safety", false);
             break;
+        }
+
+        final android.widget.ScrollView targetScroll = panelScroll;
+        final boolean jumpToAppPanels = scrollToAppPanelsOnOpen && section == 1 && appPanelsAnchor[0] != null;
+        scrollToAppPanelsOnOpen = false;
+        if (jumpToAppPanels) {
+            final View anchor = appPanelsAnchor[0];
+            targetScroll.post(new Runnable() {
+                @Override public void run() {
+                    if (!disposed) targetScroll.scrollTo(0, Math.max(0, anchor.getTop() - 8));
+                }
+            });
+        } else if (savedScrollY > 0) {
+            targetScroll.post(new Runnable() {
+                @Override public void run() {
+                    if (!disposed) targetScroll.scrollTo(0, savedScrollY);
+                }
+            });
         }
     }
     private void performOption(String command) {
@@ -2170,11 +2244,15 @@ public final class CarLauncherView extends FrameLayout {
         else if ("order".equals(action)) {
             edit.remove(key("order")).remove(key("favorites")).apply();
             repaint=true;
-        } else if ("star".equals(action) || "hide".equals(action) || "up".equals(action) || "down".equals(action)) {
+        } else if ("app_panels_reset".equals(action)) {
+            edit.remove(key("layout_mode")).remove(key("hidden")).remove(key("order")).remove(key("favorites")).apply();
+            currentStagePage = 0;
+            repaint=true;
+        } else if ("star".equals(action) || "hide".equals(action) || "toggle_vis".equals(action) || "up".equals(action) || "down".equals(action)) {
             List<String> order=orderedIds();
             if (value>=order.size()) return;
             String id=order.get(value);
-            if ("star".equals(action) || "hide".equals(action)) {
+            if ("star".equals(action) || "hide".equals(action) || "toggle_vis".equals(action)) {
                 String name="star".equals(action)?"favorites":"hidden";
                 java.util.Set<String> set=ids(name);
                 if(!set.remove(id)) set.add(id);
@@ -2780,48 +2858,154 @@ public final class CarLauncherView extends FrameLayout {
 
         updateClockAndNetwork();
 
-        // Build 2-row frosted glass app columns (4 columns = 8 large cards fill 1450px right stage cleanly)
+        // Build frosted glass app panels (Fixed 4x2 default, or Adaptive 1..6 per page with dynamic sizing)
         cardsContainer.removeAllViews();
         renderedCards.clear();
         hoveredCard = null;
 
-        List<AppItem> visibleApps=arranged(false);
+        List<AppItem> visibleApps = arranged(false);
         int count = visibleApps.size();
-        int cols = (count + 1) / 2;
-        totalStagePages = CockpitLogic.pageCount(count);
+        int mode = layoutMode();
+        totalStagePages = CockpitLogic.pageCount(count, mode);
         currentStagePage = CockpitLogic.clampPage(currentStagePage, totalStagePages);
         rebuildPageIndicators();
 
-        for (int c = 0; c < cols; c++) {
-            LinearLayout col = new LinearLayout(getContext());
-            col.setOrientation(LinearLayout.VERTICAL);
-            col.setGravity(Gravity.CENTER_VERTICAL);
-            int idxTop = c * 2;
-            int idxBot = idxTop + 1;
-            if (idxTop < count) {
-                GlassCardView card = buildAppCard(visibleApps.get(idxTop));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(324, 268);
-                lp.setMargins(0, 0, 0, 22);
-                col.addView(card, lp);
-                renderedCards.add(card);
+        if (count == 0) {
+            cardsContainer.addView(buildEmptyAppsPanel(), new LinearLayout.LayoutParams(
+                CockpitLogic.STAGE_WIDTH, CockpitLogic.STAGE_HEIGHT));
+        } else if (mode == CockpitLogic.LAYOUT_ADAPTIVE) {
+            for (int p = 0; p < totalStagePages; p++) {
+                int start = p * CockpitLogic.ADAPTIVE_PER_PAGE;
+                int onPage = CockpitLogic.pageAppCount(count, p, mode);
+                CockpitLogic.PanelSlot[] slots = CockpitLogic.adaptiveSlots(
+                    onPage, CockpitLogic.STAGE_WIDTH, CockpitLogic.STAGE_HEIGHT, CockpitLogic.STAGE_GAP);
+                FrameLayout pageBox = new FrameLayout(getContext());
+                for (int i = 0; i < slots.length; i++) {
+                    CockpitLogic.PanelSlot slot = slots[i];
+                    GlassCardView card = buildAppCard(visibleApps.get(start + i), slot.width, slot.height);
+                    FrameLayout.LayoutParams flp = new FrameLayout.LayoutParams(slot.width, slot.height);
+                    flp.leftMargin = slot.x;
+                    flp.topMargin = slot.y;
+                    pageBox.addView(card, flp);
+                    renderedCards.add(card);
+                }
+                LinearLayout.LayoutParams pageLp = new LinearLayout.LayoutParams(
+                    CockpitLogic.STAGE_WIDTH, CockpitLogic.STAGE_HEIGHT);
+                pageLp.setMargins(p == 0 ? 0 : CockpitLogic.STAGE_GAP, 0, 0, 0);
+                cardsContainer.addView(pageBox, pageLp);
             }
-            if (idxBot < count) {
-                GlassCardView card = buildAppCard(visibleApps.get(idxBot));
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(324, 268);
-                col.addView(card, lp);
-                renderedCards.add(card);
-            } else {
-                col.addView(new View(getContext()), new LinearLayout.LayoutParams(324, 268));
+        } else {
+            int cols = (count + 1) / 2;
+            for (int c = 0; c < cols; c++) {
+                LinearLayout col = new LinearLayout(getContext());
+                col.setOrientation(LinearLayout.VERTICAL);
+                col.setGravity(Gravity.CENTER_VERTICAL);
+                int idxTop = c * 2;
+                int idxBot = idxTop + 1;
+                if (idxTop < count) {
+                    GlassCardView card = buildAppCard(visibleApps.get(idxTop), 324, 268);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(324, 268);
+                    lp.setMargins(0, 0, 0, 22);
+                    col.addView(card, lp);
+                    renderedCards.add(card);
+                }
+                if (idxBot < count) {
+                    GlassCardView card = buildAppCard(visibleApps.get(idxBot), 324, 268);
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(324, 268);
+                    col.addView(card, lp);
+                    renderedCards.add(card);
+                } else {
+                    col.addView(new View(getContext()), new LinearLayout.LayoutParams(324, 268));
+                }
+                LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                colLp.setMargins(c == 0 ? 0 : 22, 0, 0, 0);
+                cardsContainer.addView(col, colLp);
             }
-            LinearLayout.LayoutParams colLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            colLp.setMargins(c == 0 ? 0 : 22, 0, 0, 0);
-            cardsContainer.addView(col, colLp);
+        }
+        if (cardsScroll != null) {
+            final int snapX = currentStagePage * STAGE_PAGE_STEP;
+            cardsScroll.post(new Runnable() {
+                @Override public void run() {
+                    if (!disposed && cardsScroll != null) cardsScroll.scrollTo(snapX, 0);
+                }
+            });
         }
     }
 
+    private View buildEmptyAppsPanel() {
+        LinearLayout empty = new LinearLayout(getContext());
+        empty.setOrientation(LinearLayout.VERTICAL);
+        empty.setGravity(Gravity.CENTER);
+        empty.setPadding(64, 48, 64, 48);
+        empty.setBackground(makeRounded(withAlpha(theme.cardGlass, 0xCC), 24f, 0x26FFFFFF, 1));
+
+        float ts = Math.min(textScale(), 1.28f);
+        TextView title = new TextView(getContext());
+        title.setText("No App Panels Visible");
+        title.setTextColor(Color.WHITE);
+        title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+        title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 32f * ts);
+        title.setGravity(Gravity.CENTER);
+        empty.addView(title);
+
+        TextView sub = new TextView(getContext());
+        sub.setText("All apps are hidden from the launcher stage. Hidden apps remain installed and keep their settings.");
+        sub.setTextColor(theme.subtitle);
+        sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 19f * ts);
+        sub.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams subLp = new LinearLayout.LayoutParams(920, ViewGroup.LayoutParams.WRAP_CONTENT);
+        subLp.setMargins(0, 14, 0, 32);
+        empty.addView(sub, subLp);
+
+        LinearLayout actions = new LinearLayout(getContext());
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setGravity(Gravity.CENTER);
+
+        TextView manageBtn = new TextView(getContext());
+        manageBtn.setText("Manage Apps");
+        manageBtn.setTextColor(Color.WHITE);
+        manageBtn.setTypeface(null, Typeface.BOLD);
+        manageBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 21f * ts);
+        manageBtn.setGravity(Gravity.CENTER);
+        manageBtn.setPadding(36, 16, 36, 16);
+        manageBtn.setFocusable(true);
+        manageBtn.setClickable(true);
+        manageBtn.setBackground(makeRounded(withAlpha(theme.accent, 0x44), 16f, withAlpha(theme.accent, 0xEE), 2));
+        manageBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { openAppPanelsMenu(); }
+        });
+        actions.addView(manageBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        TextView restoreBtn = new TextView(getContext());
+        restoreBtn.setText("Restore Default Layout");
+        restoreBtn.setTextColor(0xFFE2E8F0);
+        restoreBtn.setTypeface(null, Typeface.BOLD);
+        restoreBtn.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * ts);
+        restoreBtn.setGravity(Gravity.CENTER);
+        restoreBtn.setPadding(30, 16, 30, 16);
+        restoreBtn.setFocusable(true);
+        restoreBtn.setClickable(true);
+        restoreBtn.setBackground(makeRounded(0x16FFFFFF, 16f, 0x28FFFFFF, 1));
+        restoreBtn.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { performOption("app_panels_reset"); }
+        });
+        LinearLayout.LayoutParams restLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        restLp.setMargins(20, 0, 0, 0);
+        actions.addView(restoreBtn, restLp);
+
+        empty.addView(actions);
+        return empty;
+    }
+
     private GlassCardView buildAppCard(final AppItem app) {
-        GlassCardView card = new GlassCardView(getContext(), app, theme, setting("icons", 0) == 0, textScale());
+        return buildAppCard(app, 324, 268);
+    }
+
+    private GlassCardView buildAppCard(final AppItem app, int cardW, int cardH) {
+        GlassCardView card = new GlassCardView(getContext(), app, theme, setting("icons", 0) == 0, textScale(), cardW, cardH);
         card.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
                 if (listener == null) return;
@@ -3037,51 +3221,123 @@ public final class CarLauncherView extends FrameLayout {
         private final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF cardRect = new RectF();
         private final boolean tinted; // Brand colors: the card takes the color of its app
+        private final float cornerRad;
         private boolean focusedHover = false;
         private float cachedW = -1f, cachedH = -1f;
         private boolean cachedFocus = false;
         private Shader bgShader, specShader;
 
-        GlassCardView(Context ctx, AppItem app, ThemeSpec theme, boolean monoIcons, float textScale) {
+        GlassCardView(Context ctx, AppItem app, ThemeSpec theme, boolean monoIcons, float textScale, int cardW, int cardH) {
             super(ctx);
             this.app = app;
             this.theme = theme;
             this.tinted = !monoIcons;
+            boolean fullHeight = cardH >= 450;
+            boolean wideBanner = !fullHeight && cardW >= 800;
+            boolean largeTile = !fullHeight && !wideBanner && cardW >= 550;
+            this.cornerRad = fullHeight ? 24f : 20f;
             setWillNotDraw(false);
             setClickable(true);
+            setFocusable(true);
 
-            LinearLayout content = new LinearLayout(ctx);
-            content.setOrientation(LinearLayout.VERTICAL);
-            content.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
-            content.setPadding(28, 26, 24, 22);
+            if (wideBanner) {
+                LinearLayout row = new LinearLayout(ctx);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(40, 28, 36, 28);
 
-            int iconPx = textScale > 1.3f ? 78 : (textScale > 1.1f ? 86 : 92);
-            AppIconView iconView = new AppIconView(ctx, app, monoIcons);
-            content.addView(iconView, new LinearLayout.LayoutParams(iconPx, iconPx));
-            content.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+                int iconPx = textScale > 1.3f ? 96 : (textScale > 1.1f ? 106 : 114);
+                AppIconView iconView = new AppIconView(ctx, app, monoIcons);
+                LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(iconPx, iconPx);
+                iLp.setMargins(0, 0, 32, 0);
+                row.addView(iconView, iLp);
 
-            TextView title = new TextView(ctx);
-            title.setText(app.name);
-            title.setTextColor(Color.WHITE);
-            title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
-            title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 27f * textScale);
-            title.setSingleLine(true);
-            title.setEllipsize(TextUtils.TruncateAt.END);
-            content.addView(title);
+                LinearLayout textCol = new LinearLayout(ctx);
+                textCol.setOrientation(LinearLayout.VERTICAL);
+                textCol.setGravity(Gravity.CENTER_VERTICAL);
 
-            TextView sub = new TextView(ctx);
-            sub.setText(app.subtitle != null && !app.subtitle.isEmpty() ? app.subtitle : "Web App");
-            sub.setTextColor(theme.subtitle);
-            sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 17f * textScale);
-            sub.setSingleLine(true);
-            sub.setEllipsize(TextUtils.TruncateAt.END);
-            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            sLp.setMargins(0, 5, 0, 0);
-            content.addView(sub, sLp);
+                TextView title = new TextView(ctx);
+                title.setText(app.name);
+                title.setTextColor(Color.WHITE);
+                title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                title.setTextSize(TypedValue.COMPLEX_UNIT_PX, 34f * Math.min(textScale, 1.30f));
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                textCol.addView(title);
 
-            addView(content, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                TextView sub = new TextView(ctx);
+                sub.setText(app.subtitle != null && !app.subtitle.isEmpty() ? app.subtitle : "Web App");
+                sub.setTextColor(theme.subtitle);
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, 20f * Math.min(textScale, 1.26f));
+                sub.setSingleLine(true);
+                sub.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sLp.setMargins(0, 7, 0, 0);
+                textCol.addView(sub, sLp);
+
+                row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                addView(row, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            } else {
+                LinearLayout content = new LinearLayout(ctx);
+                content.setOrientation(LinearLayout.VERTICAL);
+                content.setGravity(Gravity.CENTER_VERTICAL | Gravity.START);
+                if (fullHeight) {
+                    content.setPadding(44, 42, 42, 38);
+                } else if (largeTile) {
+                    content.setPadding(34, 28, 28, 24);
+                } else {
+                    content.setPadding(28, 26, 24, 22);
+                }
+
+                int iconPx;
+                float titlePx;
+                float subPx;
+                if (fullHeight) {
+                    boolean singleHero = cardW >= 1000;
+                    iconPx = singleHero
+                        ? (textScale > 1.3f ? 128 : (textScale > 1.1f ? 140 : 152))
+                        : (textScale > 1.3f ? 112 : (textScale > 1.1f ? 122 : 132));
+                    titlePx = (singleHero ? 44f : 38f) * Math.min(textScale, 1.26f);
+                    subPx = (singleHero ? 24f : 22f) * Math.min(textScale, 1.24f);
+                } else if (largeTile) {
+                    iconPx = textScale > 1.3f ? 86 : (textScale > 1.1f ? 95 : 104);
+                    titlePx = 31f * Math.min(textScale, 1.34f);
+                    subPx = 19f * Math.min(textScale, 1.30f);
+                } else {
+                    iconPx = textScale > 1.3f ? 78 : (textScale > 1.1f ? 86 : 92);
+                    titlePx = 27f * textScale;
+                    subPx = 17f * textScale;
+                }
+
+                AppIconView iconView = new AppIconView(ctx, app, monoIcons);
+                content.addView(iconView, new LinearLayout.LayoutParams(iconPx, iconPx));
+                content.addView(new View(ctx), new LinearLayout.LayoutParams(1, 0, 1f));
+
+                TextView title = new TextView(ctx);
+                title.setText(app.name);
+                title.setTextColor(Color.WHITE);
+                title.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+                title.setTextSize(TypedValue.COMPLEX_UNIT_PX, titlePx);
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                content.addView(title);
+
+                TextView sub = new TextView(ctx);
+                sub.setText(app.subtitle != null && !app.subtitle.isEmpty() ? app.subtitle : "Web App");
+                sub.setTextColor(theme.subtitle);
+                sub.setTextSize(TypedValue.COMPLEX_UNIT_PX, subPx);
+                sub.setSingleLine(true);
+                sub.setEllipsize(TextUtils.TruncateAt.END);
+                LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                sLp.setMargins(0, fullHeight ? 8 : 5, 0, 0);
+                content.addView(sub, sLp);
+
+                addView(content, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+            }
         }
 
         void setFocusedHover(boolean focused, boolean smooth) {
@@ -3121,7 +3377,7 @@ public final class CarLauncherView extends FrameLayout {
             float w = getWidth();
             float h = getHeight();
             if (w <= 0 || h <= 0) return;
-            float rad = 20f;
+            float rad = cornerRad;
             cardRect.set(2f, 2f, w - 2f, h - 2f);
             ensureShaders(w, h);
 
@@ -3142,6 +3398,143 @@ public final class CarLauncherView extends FrameLayout {
             p.setStrokeWidth(focusedHover ? 3f : 1.2f);
             c.drawRoundRect(cardRect, rad, rad, p);
             super.onDraw(c);
+        }
+    }
+
+    /**
+     * Live miniature 1920x720 cockpit preview shown inside Cockpit Menu -> Home & Layout -> App Panels.
+     * Renders the exact CockpitLogic Fixed or Adaptive slot geometry for the currently visible apps.
+     */
+    private static final class AppPanelPreviewView extends View {
+        private final ThemeSpec theme;
+        private final int layoutMode;
+        private final boolean heroRight;
+        private final List<AppItem> visibleApps;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+
+        AppPanelPreviewView(Context ctx, ThemeSpec theme, int layoutMode, boolean heroRight, List<AppItem> visibleApps) {
+            super(ctx);
+            this.theme = theme;
+            this.layoutMode = CockpitLogic.normalizeLayoutMode(layoutMode);
+            this.heroRight = heroRight;
+            this.visibleApps = visibleApps != null ? visibleApps : new ArrayList<AppItem>();
+            stroke.setStyle(Paint.Style.STROKE);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            // Outer container card
+            fill.setColor(0xFF0E1420);
+            rf.set(1f, 1f, w - 1f, h - 1f);
+            c.drawRoundRect(rf, 16f, 16f, fill);
+            stroke.setColor(withAlpha(theme.accent, 0x55));
+            stroke.setStrokeWidth(1.5f);
+            c.drawRoundRect(rf, 16f, 16f, stroke);
+
+            // Header bar inside preview
+            int total = visibleApps.size();
+            int pages = CockpitLogic.pageCount(total, layoutMode);
+            int onPage0 = CockpitLogic.pageAppCount(total, 0, layoutMode);
+            String modeLabel = layoutMode == CockpitLogic.LAYOUT_ADAPTIVE ? "ADAPTIVE" : "FIXED 4\u00D72";
+            String summary;
+            if (total == 0) {
+                summary = modeLabel + "  \u00B7  0 APPS  \u00B7  EMPTY STATE";
+            } else if (pages > 1) {
+                summary = modeLabel + "  \u00B7  " + total + " APPS  \u00B7  PAGE 1/" + pages
+                    + " (" + onPage0 + " ON PAGE 1)";
+            } else {
+                summary = modeLabel + "  \u00B7  " + total + (total == 1 ? " APP" : " APPS");
+            }
+            txt.setColor(blendColor(theme.accent, Color.WHITE, 0.50f));
+            txt.setTextSize(14f);
+            txt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            txt.setTextAlign(Paint.Align.LEFT);
+            c.drawText("LIVE PREVIEW  \u00B7  " + summary, 18f, 24f, txt);
+
+            // Miniature 1920x720 cockpit frame centered below header
+            float padX = 18f, topY = 36f, botPad = 14f;
+            float availH = Math.max(40f, h - topY - botPad);
+            float availW = Math.max(120f, w - padX * 2f);
+            float frameW = Math.min(availW, availH * (1920f / 720f));
+            float frameH = frameW * (720f / 1920f);
+            float fx = (w - frameW) * 0.5f;
+            float fy = topY + (availH - frameH) * 0.5f;
+
+            fill.setColor(0xFF070A10);
+            rf.set(fx, fy, fx + frameW, fy + frameH);
+            c.drawRoundRect(rf, 10f, 10f, fill);
+            stroke.setColor(0x30FFFFFF);
+            stroke.setStrokeWidth(1f);
+            c.drawRoundRect(rf, 10f, 10f, stroke);
+
+            float heroW = frameW * (468f / 1920f);
+            float divW = 1.5f;
+            float heroX = heroRight ? (fx + frameW - heroW) : fx;
+            float stageBoxX = heroRight ? fx : (fx + heroW + divW);
+            float stageBoxW = frameW - heroW - divW;
+
+            // Miniature Hero Panel (Clock + Now Playing silhouette)
+            fill.setColor(0x16FFFFFF);
+            rf.set(heroX + 6f, fy + 8f, heroX + heroW - 6f, fy + frameH - 8f);
+            c.drawRoundRect(rf, 6f, 6f, fill);
+            fill.setColor(0x55FFFFFF);
+            rf.set(heroX + 14f, fy + 20f, heroX + heroW * 0.68f, fy + 34f);
+            c.drawRoundRect(rf, 4f, 4f, fill);
+            fill.setColor(withAlpha(theme.accent, 0x88));
+            rf.set(heroX + 14f, fy + 42f, heroX + heroW * 0.45f, fy + 48f);
+            c.drawRoundRect(rf, 3f, 3f, fill);
+            fill.setColor(0x28FFFFFF);
+            rf.set(heroX + 12f, fy + frameH - 36f, heroX + heroW - 12f, fy + frameH - 14f);
+            c.drawRoundRect(rf, 5f, 5f, fill);
+
+            // Stage panel area inside frame
+            float sPad = 10f;
+            int sx = Math.round(stageBoxX + sPad);
+            int sy = Math.round(fy + 10f);
+            int sw = Math.max(40, Math.round(stageBoxW - sPad * 2f));
+            int sh = Math.max(30, Math.round(frameH - 20f));
+            int sGap = 5;
+
+            if (total == 0) {
+                fill.setColor(0x14FFFFFF);
+                rf.set(sx, sy, sx + sw, sy + sh);
+                c.drawRoundRect(rf, 8f, 8f, fill);
+                stroke.setColor(0x30FFFFFF);
+                c.drawRoundRect(rf, 8f, 8f, stroke);
+                txt.setColor(0xFF94A3B8);
+                txt.setTextSize(13f);
+                txt.setTextAlign(Paint.Align.CENTER);
+                c.drawText("Empty State  \u00B7  Manage Apps", sx + sw * 0.5f, sy + sh * 0.5f + 5f, txt);
+                return;
+            }
+
+            CockpitLogic.PanelSlot[] slots = (layoutMode == CockpitLogic.LAYOUT_ADAPTIVE)
+                ? CockpitLogic.adaptiveSlots(onPage0, sw, sh, sGap)
+                : CockpitLogic.fixedSlots(onPage0, sw, sh, sGap);
+
+            txt.setTextAlign(Paint.Align.CENTER);
+            txt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            for (int i = 0; i < slots.length; i++) {
+                CockpitLogic.PanelSlot s = slots[i];
+                rf.set(sx + s.x, sy + s.y, sx + s.x + s.width, sy + s.y + s.height);
+                fill.setColor(s.expanded ? withAlpha(theme.accent, 0x3A) : withAlpha(theme.accent, 0x22));
+                c.drawRoundRect(rf, 6f, 6f, fill);
+                stroke.setColor(s.expanded ? withAlpha(theme.accent, 0xDD) : 0x44FFFFFF);
+                stroke.setStrokeWidth(s.expanded ? 1.5f : 1f);
+                c.drawRoundRect(rf, 6f, 6f, stroke);
+
+                String label = visibleApps.get(i).name;
+                if (label.length() > 12 && s.width < 88) label = label.substring(0, 10) + "\u2026";
+                txt.setColor(Color.WHITE);
+                txt.setTextSize(s.height > 70 ? 13f : 11f);
+                c.drawText(label, rf.centerX(), rf.centerY() + 4f, txt);
+            }
         }
     }
 
