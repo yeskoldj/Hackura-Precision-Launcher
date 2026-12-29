@@ -293,14 +293,40 @@ public final class CarLauncherView extends FrameLayout {
     private String syncedWelcomeCar = "";
     private int syncedWelcomeRev;
 
-    /** Style whose animation has to be asked from the phone, or 0. */
-    int missingWelcome() {
-        return syncedWelcome == CockpitLogic.WELCOME_OFF || syncedWelcomeCar.isEmpty()
-            || WelcomeStore.has(getContext(), syncedWelcome, syncedWelcomeCar, syncedWelcomeRev) ? 0 : syncedWelcome;
+    /** Effective welcome style (local in-car choice if set, else synced/cached phone preference). */
+    int welcomeMode() {
+        if (prefs.contains(key("welcome_mode"))) {
+            return CockpitLogic.normalizeWelcome(setting("welcome_mode", syncedWelcome));
+        }
+        return CockpitLogic.normalizeWelcome(syncedWelcome);
     }
 
-    /** The welcome animation if this is a new trip, or null. It counts as played only when its first frame shows. */
-    WelcomeLayer welcomeIfDue(boolean moving) {
+    /** Lightweight cached check usable before any View is inflated (e.g. cold boot / ignition wake with no phone). */
+    static boolean hasWelcomeEnabledCached(Context c) {
+        if (c == null) return false;
+        try {
+            SharedPreferences sp = c.getApplicationContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            int d = sp.getInt("driver", 0);
+            String localKey = CockpitLogic.key(d, "welcome_mode");
+            if (sp.contains(localKey)) {
+                return CockpitLogic.normalizeWelcome(sp.getInt(localKey, CockpitLogic.WELCOME_PRECISION)) != CockpitLogic.WELCOME_OFF;
+            }
+            return CockpitLogic.normalizeWelcome(sp.getInt("welcome_cached_mode", CockpitLogic.WELCOME_PRECISION)) != CockpitLogic.WELCOME_OFF;
+        } catch (Exception e) {
+            return true;
+        }
+    }
+
+    /** Style whose animation has to be asked from the phone, or 0. */
+    int missingWelcome() {
+        int mode = welcomeMode();
+        return mode == CockpitLogic.WELCOME_OFF || syncedWelcomeCar.isEmpty()
+            || WelcomeStore.has(getContext(), mode, syncedWelcomeCar, syncedWelcomeRev) ? 0 : mode;
+    }
+
+    /** The welcome animation if this is a genuine new ignition cycle, or null. Counts as played on first frame. */
+    WelcomeLayer welcomeIfDue(boolean moving, final Runnable onDoneCallback) {
+        int mode = welcomeMode();
         String id = "";
         try {
             java.io.BufferedReader in = new java.io.BufferedReader(new java.io.FileReader("/proc/sys/kernel/random/boot_id"));
@@ -309,24 +335,34 @@ public final class CarLauncherView extends FrameLayout {
         final String boot = id == null ? "" : id;
         String playedBoot = prefs.getString("welcome_boot", "");
         long now = android.os.SystemClock.elapsedRealtime(), playedAt = boot.equals(playedBoot) ? prefs.getLong("welcome_at", 0L) : 0L;
-        // Either clock may stop while the car is off, so the longer pause counts
         long pause = Math.max(now - playedAt, System.currentTimeMillis() - prefs.getLong("welcome_wall", 0L));
-        boolean due = CockpitLogic.welcomeDue(syncedWelcome, boot, playedBoot, playedAt, CarStart.at(), pause, moving);
-        Log.i(TAG, "WELCOME due=" + due + " mode=" + syncedWelcome + " pauseSeconds=" + pause / 1000 + " moving=" + moving + " by=" + CarStart.reason());
+        boolean due = CockpitLogic.welcomeDue(mode, boot, playedBoot, playedAt, CarStart.at(), pause, moving);
+        Log.i(TAG, "WELCOME due=" + due + " mode=" + mode + " car=" + (syncedWelcomeCar.isEmpty() ? "rdx-builtin" : syncedWelcomeCar)
+            + " moving=" + moving + " by=" + CarStart.reason());
         if (!due) {
-            welcomeNote(syncedWelcome == CockpitLogic.WELCOME_OFF ? "off on the phone" : moving ? "skipped, car moving" : "skipped, played " + pause / 1000 + " s before");
+            welcomeNote(mode == CockpitLogic.WELCOME_OFF ? "off" : moving ? "skipped, car moving" : "already played this ignition cycle");
             return null;
         }
-        welcomeNote("asked, no picture yet");
-        // A car that has not arrived yet shows the RDX
-        WelcomePack pack = syncedWelcomeCar.isEmpty() || missingWelcome() != 0 ? null : WelcomeStore.load(getContext(), syncedWelcome);
-        return new WelcomeLayer(getContext(), syncedWelcome, pack, ownerName(), theme.accent) {
+        welcomeNote("starting (" + CarStart.reason() + ")");
+        // First-time installs (no vehicle model/color selected yet) play the vehicle-neutral Hackura Precision intro.
+        // Once a vehicle & color is selected and cached in WelcomeStore, play that personalized 3D pack automatically.
+        WelcomePack pack = null;
+        if (!syncedWelcomeCar.isEmpty()) {
+            WelcomePack cached = WelcomeStore.load(getContext(), mode);
+            if (cached != null && cached.id.equals(syncedWelcomeCar)) {
+                pack = cached;
+            }
+        }
+        return new WelcomeLayer(getContext(), mode, pack, ownerName(), theme.accent) {
             @Override void onFirstFrame() {
                 prefs.edit().putString("welcome_boot", boot).putLong("welcome_at", android.os.SystemClock.elapsedRealtime())
                     .putLong("welcome_wall", System.currentTimeMillis()).apply();
-                welcomeNote("played");
+                welcomeNote("played (" + CarStart.reason() + ")");
             }
             @Override void onFailed(String why) { welcomeNote("failed, " + why); }
+            @Override void onDone(String why) {
+                if (onDoneCallback != null) post(onDoneCallback);
+            }
         };
     }
 
@@ -863,6 +899,11 @@ public final class CarLauncherView extends FrameLayout {
             for (int i = 0; i < 3; i++) driverNames[i] = "";
         }
         if (sp != null) {
+            if (syncedWelcomeCar.isEmpty()) {
+                syncedWelcome = CockpitLogic.normalizeWelcome(sp.getInt("welcome_cached_mode", syncedWelcome));
+                syncedWelcomeCar = sp.getString("welcome_cached_car", "");
+                syncedWelcomeRev = sp.getInt("welcome_cached_rev", 0);
+            }
             String localTheme = sp.getString(key(KEY_LOCAL_THEME), null);
             if (localTheme != null && !localTheme.isEmpty()) theme = themeForId(localTheme);
             if (sp.contains(key(KEY_LOCAL_BOOT_LAUNCHER))) {
@@ -894,6 +935,11 @@ public final class CarLauncherView extends FrameLayout {
             syncedWelcome = CockpitLogic.normalizeWelcome(obj.optInt("welcomeAnim", CockpitLogic.WELCOME_PRECISION));
             syncedWelcomeCar = obj.optString("welcomeCar", "");
             syncedWelcomeRev = obj.optInt("welcomeRev", 0);
+            prefs.edit()
+                .putInt("welcome_cached_mode", syncedWelcome)
+                .putString("welcome_cached_car", syncedWelcomeCar)
+                .putInt("welcome_cached_rev", syncedWelcomeRev)
+                .apply();
             int latest = obj.optInt("vehicleLatest", 0); // from the phone, which sees the published releases
             if (latest > 0) prefs.edit().putInt("vehicle_latest", latest).apply();
             JSONArray names = obj.optJSONArray("driverNames");
@@ -2498,6 +2544,7 @@ public final class CarLauncherView extends FrameLayout {
             }
             subHeader(panel, "ANIMATIONS");
             optionsH(panel, 62, "Entrance", "entrance", entranceMode(), "Instant", "Fade", "Glide", "Zoom", "Cascade", "Horizon");
+            optionsH(panel, 60, "Welcome", "welcome_mode", welcomeMode(), "Off", "Precision", "Sport");
             break;
 
         case 1: // 2. Home & Layout (Clock, Layout, Driver)

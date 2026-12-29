@@ -16,6 +16,7 @@ public final class PersistentBootService extends Service {
     private static final long[] CHECKS_MS = {0, 20000, 60000, 120000, 300000};
     private Handler handler;
     private boolean helperStarted;
+    private boolean welcomeTriggered;
 
     /** Coalesces rapid boot triggers while still allowing re-checks after ACC sleep/wake if the process survives. */
     private static boolean requested;
@@ -54,8 +55,27 @@ public final class PersistentBootService extends Service {
         Log.i(TAG, "PERSIST_CHECK " + result);
         if (on && !helperStarted) {
             helperStarted = true;
+            CarStart.watch(this);
             startService(new Intent(this, UsbHelperService.class));
             Log.i(TAG, "PERSIST_HELPER_STARTED");
+            if (!welcomeTriggered && CarLauncherView.hasWelcomeEnabledCached(this)
+                    && AaOverlayService.getInstance() == null) {
+                welcomeTriggered = true;
+                // Brief 4.5s grace period so Honda boot finishes cleanly before independent welcome launches
+                handler.postDelayed(new Runnable() {
+                    @Override public void run() {
+                        if (AaOverlayService.getInstance() == null && CarLauncherView.hasWelcomeEnabledCached(PersistentBootService.this)) {
+                            try {
+                                startService(new Intent(PersistentBootService.this, AaOverlayService.class)
+                                    .setAction(AaOverlayService.ACTION_IGNITION_WELCOME));
+                                Log.i(TAG, "PERSIST_IGNITION_WELCOME_LAUNCHED");
+                            } catch (RuntimeException e) {
+                                Log.w(TAG, "PERSIST_IGNITION_WELCOME_FAIL " + e.getClass().getSimpleName());
+                            }
+                        }
+                    }
+                }, 4500L);
+            }
         }
         if (last) { requested = false; Log.i(TAG, "PERSIST_BOOT_DONE a11y=" + on); stopSelf(); }
     }

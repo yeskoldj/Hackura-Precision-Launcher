@@ -54,6 +54,16 @@ public final class PermissionClickService extends AccessibilityService {
         // Hard security guard: NEVER automate or click Android PackageInstaller confirmation.
         if (VehicleOtaManager.PACKAGE_INSTALLER_PKG.equals(pkg)) return;
 
+        // OEM safety-critical display priority (reverse camera, multi-view camera, OEM warnings/disclaimers):
+        // immediately yield any active welcome animation so safety displays are never obstructed.
+        if (CockpitLogic.isOemPriorityPackage(pkg)) {
+            AaOverlayService.onOemPriorityWindow(pkg);
+            return;
+        }
+        if (!pkg.isEmpty() && !getPackageName().equals(pkg)) {
+            AaOverlayService.onNonPriorityWindow();
+        }
+
         if (DETECTOR_PKG.equals(pkg) && AppSettings.feature(this, AppSettings.AUTO_DISMISS)) {
             Log.i(TAG, "DETECTOR_WINDOW class=" + cls);
             handler.removeCallbacks(detectorRetry);

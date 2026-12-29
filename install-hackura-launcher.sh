@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hackura Precision Edition (0.9-T400-mirror47 + Hackura Launcher v5.6.21) - Linux & macOS Installer
+# Hackura Precision Edition (0.9-T400-mirror48 + Hackura Launcher v5.6.22) - Linux & macOS Installer
 # Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 # Core Hackura by bustinjon: https://github.com/bustinjon/RDX-ReverseEngineering-public
 # Precision Launcher, Hackura Launcher & CLI Installers by: Yeremi Rosa (@yeskoldj)
@@ -13,8 +13,8 @@ PHONE_DIR="$ROOT_DIR/phone-app"
 PHONE_APK="$PHONE_DIR/HackuraLauncher.apk"
 PHONE_BUILD="$PHONE_DIR/build-phone-app.sh"
 PHONE_PKG="com.ysk.hackuracast"
-VEH_LABEL="0.9-T400-mirror47"
-PHONE_LABEL="v5.6.21"
+VEH_LABEL="0.9-T400-mirror48"
+PHONE_LABEL="v5.6.22"
 OS_NAME="$(uname -s 2>/dev/null || echo Linux)"
 
 find_adb() {

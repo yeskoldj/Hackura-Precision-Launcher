@@ -271,20 +271,54 @@ final class CockpitLogic {
     static long welcomeGreetingAt(int style) { return style == WELCOME_SPORT ? 3700L : 1800L; }
     static long welcomeLeaveAt(int style) { return style == WELCOME_SPORT ? 4636L : 2664L; }
 
-    /** Off for less than this is not a new start. */
+    /** Off for less than this is not a new ignition cycle. */
     static final long WELCOME_MIN_OFF_MS = 15000L;
 
-    /** A new connection this long after the last animation counts as a new trip. */
+    /** Coalesce simultaneous boot / sleep / screen / OEM LCD wake signals into a single ignition cycle. */
+    static final long WELCOME_COALESCE_MS = 10000L;
+
+    /** Retained constant for legacy callers; ordinary reconnect pauses must NOT replay without an ignition cycle. */
     static final long WELCOME_REPEAT_MS = 300000L;
 
+    static boolean isGenuineIgnitionOff(long offMs) {
+        return offMs >= WELCOME_MIN_OFF_MS;
+    }
+
     /**
-     * Asked each time Android Auto connects, and when the car wakes up. The head unit does not tell apps about the
-     * ignition, so any one of these is enough: another boot, a wake-up after the last animation, or a long pause.
+     * True once per genuine vehicle ignition cycle:
+     * - A new cold boot (kernel boot_id changed), OR
+     * - A genuine ignition wake-up recorded by CarStart (deep sleep, screen-off >=15s, or OEM LCD off->on >=15s)
+     *   whose timestamp is newer than the last played animation.
+     * Ordinary AA/Wi-Fi reconnections or app switches (even after 5+ minutes of continuous driving) NEVER replay.
      */
     static boolean welcomeDue(int mode, String boot, String playedBoot, long playedAt, long startedAt, long pauseMs, boolean moving) {
         if (mode == WELCOME_OFF || moving) return false;
         boolean otherBoot = boot != null && !boot.isEmpty() && !boot.equals(playedBoot);
-        return otherBoot || startedAt > playedAt || pauseMs >= WELCOME_REPEAT_MS;
+        if (otherBoot) return true;
+        return startedAt > 0L && startedAt > playedAt;
+    }
+
+    /** True when an existing live overlay can be upgraded in-place on aa.overlay.VIDEO without tearing down WelcomeLayer. */
+    static boolean shouldUpgradeOverlayInPlace(boolean hasContainer, boolean testMode, boolean destroyed) {
+        return hasContainer && !testMode && !destroyed;
+    }
+
+    /**
+     * Detects Honda/Acura priority vehicle safety & camera windows (reverse camera, multi-view camera,
+     * system warnings, OEM disclaimers) that must NEVER be obstructed by the welcome animation.
+     */
+    static boolean isOemPriorityPackage(String pkg) {
+        if (pkg == null || pkg.isEmpty()) return false;
+        String p = pkg.toLowerCase(java.util.Locale.US);
+        return p.contains("rearcamera")
+            || p.contains("rearview")
+            || p.contains("multiviewcamera")
+            || p.contains("camera") && p.startsWith("com.honda.")
+            || p.contains("backupcam")
+            || p.equals("com.honda.disclaimer")
+            || p.equals("com.honda.safety")
+            || p.contains("systemwarning")
+            || p.contains("emergency");
     }
 
     static int normalizeClockStyle(int mode) {

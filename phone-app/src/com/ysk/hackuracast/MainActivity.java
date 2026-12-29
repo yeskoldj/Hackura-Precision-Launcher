@@ -1356,10 +1356,12 @@ public final class MainActivity extends Activity {
         paintWelcomeBtns.run();
         panel.addView(welcomeRow, marginBottom(14));
 
-        // Modern OEM Paint Swatch Welcome Car Picker (replaces old gray RadioButtons!)
+        // Modern OEM Paint Swatch Welcome Car Picker (starts vehicle-neutral until driver picks their Acura model & color)
         WelcomeCars.Car currentCar = WelcomeCars.find(this, catalogState.welcomeCar);
-        final String[] pickedCar = new String[] { currentCar == null ? "" : currentCar.id };
-        final java.util.List<WelcomeCars.Car> cars = WelcomeCars.list(this);
+        final String[] pickedCar = new String[] { currentCar == null ? WelcomeCars.NEUTRAL_ID : currentCar.id };
+        final java.util.List<WelcomeCars.Car> cars = new java.util.ArrayList<WelcomeCars.Car>();
+        cars.add(new WelcomeCars.Car(WelcomeCars.NEUTRAL_ID, "Hackura Precision (Vehicle-Neutral)", 0));
+        cars.addAll(WelcomeCars.list(this));
         if (!cars.isEmpty()) {
             panel.addView(makeText("Welcome car & OEM color", 13.5f, PrecisionUi.TEXT_PRIMARY, true), marginBottom(8));
             final LinearLayout[] carRows = new LinearLayout[cars.size()];
@@ -1386,7 +1388,7 @@ public final class MainActivity extends Activity {
                 crow.setClickable(true);
 
                 View swatch = new View(this);
-                int swatchColor = PrecisionUi.paintSwatchForCarId(car.id);
+                int swatchColor = car.id.isEmpty() ? PrecisionUi.ACCENT_CYAN : PrecisionUi.paintSwatchForCarId(car.id);
                 swatch.setBackground(makeRounded(swatchColor, dp(9), 0x66FFFFFF, dp(1)));
                 LinearLayout.LayoutParams swLp = new LinearLayout.LayoutParams(dp(18), dp(18));
                 swLp.rightMargin = dp(12);
@@ -1404,7 +1406,7 @@ public final class MainActivity extends Activity {
                 panel.addView(crow, marginBottom(6));
             }
             paintCars.run();
-            panel.addView(makeText("Streams once to your Acura and plays on the next start (mirror" + WelcomeCars.MIN_VEHICLE + "+).", 11.5f, TEXT_MUTED, false), marginBottom(14));
+            panel.addView(makeText("Starts vehicle-neutral on first install. Pick your Acura model & color to cache its personalized 3D animation locally on the car (mirror" + WelcomeCars.MIN_VEHICLE + "+).", 11.5f, TEXT_MUTED, false), marginBottom(14));
         }
 
         panel.addView(makeText("Launcher entrance animation", 13.5f, PrecisionUi.TEXT_PRIMARY, true), marginBottom(8));

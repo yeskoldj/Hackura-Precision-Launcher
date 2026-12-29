@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 47;
+    static final int LATEST_VEHICLE = 48;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -55,6 +55,13 @@ final class WhatsNew {
 
     /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "independent_welcome",
+            "Independent Cinematic Welcome",
+            "Plays once per genuine vehicle ignition cycle across wired AA, wireless AA, dongles, Bluetooth-only, or zero phone connected — starting with a vehicle-neutral Hackura Precision intro until you choose your Acura model & color.",
+            "Choose Off, Precision, or Sport in Cockpit Menu -> Appearance -> Animations, or pick your Acura model & OEM color in Phone Settings -> Welcome Car to cache its 3D intro locally.",
+            "Cockpit Menu -> Appearance -> Welcome  |  Phone App -> Settings -> Welcome Car",
+            "gauge", "both", 48, "5.6.22", false),
         new Highlight(
             "perf_telemetry_suite",
             "Native Sport Performance Timers",
@@ -149,6 +156,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(48, "both", "Decoupled the welcome animation from Android Auto and launcher visibility: upgrades aa.overlay.VIDEO in-place without interrupting playback, adds Honda OEM LCD ignition detection, prevents false replays on AA/Wi-Fi reconnects, yields immediately to reverse camera & OEM safety screens, and defaults first-time installs to a vehicle-neutral Hackura Precision intro."),
         new MinorFix(47, "both", "Fixed Full Tour freeze on Android 5.1.1 / PowerVR SGX544 (4-rect scrim + non-focus-stealing overlay + deferred mount), added selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and theme-synced Now Playing progress bar, hardened Wi-Fi OTA busy-lock & GitHub ETag 304 caching, and brought Linux/macOS installer parity."),
         new MinorFix(46, "both", "Vehicle OTA now automatically pauses Hackura Wireless AA when tapping Install (plus a 1-tap Pause Wireless AA button in System -> Updates so the car reconnects to your hotspot) and automatically restores Wireless AA after installation completes."),
         new MinorFix(44, "vehicle", "Now Playing MID v2.1 polish: replaced steppy character-shifting on Honda's static OEM top line with clean 3.5s Song Title <-> Artist alternation (word-safe trimming), paired with enlarged 98x98 Media Only artwork and spacious stacked 72x72 artwork + full-width Digital Speed."),
@@ -181,6 +189,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.22", "48",
+            "48|Independent Ignition-Based Cinematic Welcome: plays once per genuine vehicle ignition cycle across wired AA, built-in Wireless AA, dongles, Bluetooth-only, or no phone connected; Android Auto initializes silently in the background without interrupting playback and transitions smoothly to your configured startup screen (Precision Launcher or Android Auto); preserves manual skip and reverse camera / OEM safety priority.",
+            "48|Vehicle-Neutral First-Time Welcome: first-time installations play a premium vehicle-neutral Hackura Precision cinematic intro until you choose your Acura model & OEM color in Phone Settings \u2192 Welcome Car, which then automatically replaces and caches your personalized 3D animation locally for future startups."},
         {"5.6.21", "47",
             "47|Native Sport Performance Timers & Full Tour Freeze Fix: adds real GPS 0\u201330, 0\u201360/0\u2013100, 1/8 mi, 1/4 mi + trap speed, 60\u20130 braking distance, and directional Peak G Hold (Lat/Accel/Brake) inside Sport View; adds selectable Volume HUD styles (Precision Pill / Compact Slim / Bottom Bar) and a theme-synced Now Playing progress bar; fixes Full Tour freeze while Wireless AA is connected (SGX544-safe 4-rect scrim + focus-safe dismiss); auto-cleans installed staged OTA APKs.",
             "|OTA Reliability & Linux/macOS Installer Parity: fixes stuck otaBusy lock on mid-transfer disconnect with a 30s watchdog & temp APK cleanup, adds GitHub Releases ETag / 304 caching to prevent rate limits, and upgrades install-hackura-launcher.sh with Universal Zero-OEM fast path and interactive phone recovery."},

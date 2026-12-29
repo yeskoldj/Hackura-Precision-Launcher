@@ -90,8 +90,9 @@ public class CheckCockpit {
         expect(CockpitLogic.normalizeEntrance(-1)==2 && CockpitLogic.normalizeEntrance(0)==0 && CockpitLogic.normalizeEntrance(5)==5 && CockpitLogic.normalizeEntrance(9)==2);
         expect(CockpitLogic.welcomeClip(1).equals("welcome_rdx_precision") && CockpitLogic.welcomeClip(2).equals("welcome_rdx_sport") && CockpitLogic.welcomeClip(9).equals("welcome_rdx_precision"));
         expect(CockpitLogic.normalizeWelcome(7)==1 && CockpitLogic.normalizeWelcome(0)==0 && CockpitLogic.normalizeWelcome(2)==2);
-        // another boot, a wake-up or a long pause; never off, moving or right after the last one
-        expect(CockpitLogic.welcomeDue(1,"b","a",0,0,0,false) && CockpitLogic.welcomeDue(1,"b","b",9000,600000,60000,false) && CockpitLogic.welcomeDue(2,"b","b",9000,0,300000,false) && CockpitLogic.welcomeDue(1,"","",9000,0,300000,false));
+        // genuine ignition cycle only (cold boot or wake-up after last play); NEVER replays on ordinary 5+ min AA/Wi-Fi reconnects
+        expect(CockpitLogic.welcomeDue(1,"b","a",0,0,0,false) && CockpitLogic.welcomeDue(1,"b","b",9000,600000,60000,false));
+        expect(!CockpitLogic.welcomeDue(2,"b","b",9000,0,300000,false) && !CockpitLogic.welcomeDue(1,"","",9000,0,900000,false));
         expect(!CockpitLogic.welcomeDue(1,"b","b",9000,0,299999,false) && !CockpitLogic.welcomeDue(0,"b","a",0,0,900000,false) && !CockpitLogic.welcomeDue(1,"b","a",0,0,900000,true) && !CockpitLogic.welcomeDue(1,"","b",9000,0,1000,false));
         expect(CockpitLogic.nextScreen(0,true)==2 && CockpitLogic.nextScreen(2,true)==3 && CockpitLogic.nextScreen(3,true)==1 && CockpitLogic.nextScreen(1,true)==0);
         expect(CockpitLogic.nextScreen(0,false)==1 && CockpitLogic.nextScreen(1,false)==0 && CockpitLogic.nextScreen(2,false)==0 && CockpitLogic.nextScreen(3,false)==0);

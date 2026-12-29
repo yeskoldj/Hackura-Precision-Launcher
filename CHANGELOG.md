@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.22** | Update from the app | **Yes: mirror48 (1-Tap Wi-Fi OTA)** — Independent Ignition-Based Cinematic Welcome + Vehicle-Neutral first-time Hackura Precision intro |
 | **5.6.21** | Update from the app | **Yes: mirror47 (1-Tap Wi-Fi OTA)** — Full Tour SGX544 freeze fix, Native Sport Performance Timers (0-30 / 0-60 / 1/8 / 1/4 / 60-0 / Peak G), Volume HUD styles, Now Playing progress bar, OTA/ETag reliability fixes & Linux/macOS installer parity |
 | **5.6.20** | Update from the app | **Yes: mirror46 (1-Tap Wi-Fi OTA)** — Auto-pause Hackura Wireless AA during Vehicle OTA + 1-tap Pause Wireless AA |
 | **5.6.19** | Update from the app | **Yes: mirror45 (1-Tap Wi-Fi OTA)** — Live phone self-update progress + 3–5s installer guard + 2h update notifications |
@@ -35,6 +36,20 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.22 / Vehicle mirror48] - 2026-12-29
+
+### Added & Improved
+- **Independent Ignition-Based Cinematic Welcome (`AaOverlayService`, `WelcomeLayer`, `CarStart`, `CarLauncherView`, `PersistentBootService`, `PermissionClickService`, `CockpitLogic`):**
+  - Plays strictly **once per genuine vehicle ignition cycle** across wired AA, built-in Wireless AA, wireless dongles, Bluetooth-only, and zero-phone startups using cold boot, deep-sleep wake, `SCREEN_OFF/ON >= 15s`, and Honda OEM `com.honda.auto.LCD_STATUS_CHANGED` (with 10s wake coalescing).
+  - Eliminated false 5-minute replay during ordinary AA/Wi-Fi reconnections or app switching.
+  - Mounted `WelcomeLayer` directly on `AaOverlayService`'s root container and upgraded `aa.overlay.VIDEO` **in-place without teardown**, so Android Auto & Hands-Free Standby initialize silently underneath without interrupting or restarting the animation, transitioning smoothly to the configured startup screen (Precision Launcher or Android Auto) when finished.
+  - Preserves manual skip, moving-vehicle suppression, and immediate OEM safety/reverse camera priority (`com.honda.rearcamera`, `com.honda.multiviewcamera`, `com.honda.disclaimer`, `com.honda.safety`).
+  - Added in-car **Welcome** selector (`Off / Precision / Sport`) under `Cockpit Menu → Appearance → ANIMATIONS`.
+- **Vehicle-Neutral First-Time Welcome (`WelcomeLayer.NeutralPrecisionStage`, `WelcomeCars.java`, `MainActivity.java`):**
+  - First-time installations with no vehicle model/color selected yet display a premium, 60fps hardware-safe **Hackura Precision** vehicle-neutral intro (obsidian studio glow, horizon beam, geometric crest, and personalized greeting).
+  - Selecting an Acura RDX or TLX model & OEM color in Phone Settings → `Welcome Car` automatically streams and caches the personalized 3D animation locally on the head unit for all future startups.
+- Added full host regression suite (`tests/test-independent-welcome.py`).
 
 ## [Phone 5.6.21 / Vehicle mirror47] - 2026-12-29
 

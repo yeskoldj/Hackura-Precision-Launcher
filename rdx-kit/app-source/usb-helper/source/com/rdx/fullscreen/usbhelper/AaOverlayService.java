@@ -51,6 +51,7 @@ import android.widget.TextView;
 public final class AaOverlayService extends Service {
     private static final String TAG = "RDX.AAOVERLAY";
     static final String ACTION_LAUNCHER = "aa.overlay.LAUNCHER";
+    static final String ACTION_IGNITION_WELCOME = "aa.overlay.IGNITION_WELCOME";
 
     private static final int OVERLAY_W = 1920;
     private static final int OVERLAY_H = 720;
@@ -79,6 +80,11 @@ public final class AaOverlayService extends Service {
     private FrameLayout launcherLayer;
     private WelcomeLayer welcome;
     private boolean welcomeTouch, welcomeBack;
+    private volatile boolean oemPriorityActive;
+    private final Runnable clearOemPriority = new Runnable() {
+        @Override public void run() { oemPriorityActive = false; }
+    };
+    private boolean welcomeActive() { return welcome != null && welcome.active(); }
     private CarLauncherView launcherView;
     private View launcherCursorView;
     private TextView launcherToast;
@@ -246,6 +252,8 @@ public final class AaOverlayService extends Service {
         container.addView(mask, new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         mask.bringToFront();
+        if (welcomeActive()) welcome.bringToFront();
+        if (volumeHud != null) volumeHud.bringToFront();
         warmupMask = mask;
         Log.i(TAG, "WARMUP_MASK shown");
     }
@@ -253,8 +261,10 @@ public final class AaOverlayService extends Service {
         final View mask = warmupMask;
         if (mask == null) return;
         warmupMask = null;
-        if (isLauncherVisible() && launcherView != null) {
-            launcherView.playEntranceAnimation();
+        if (!welcomeActive()) {
+            if (isLauncherVisible() && launcherView != null) {
+                launcherView.playEntranceAnimation();
+            }
             playWelcome();
         }
         try {
@@ -617,6 +627,23 @@ public final class AaOverlayService extends Service {
             return START_NOT_STICKY;
         }
 
+        if (ACTION_IGNITION_WELCOME.equals(action)) {
+            if (oemPriorityActive) {
+                Log.i(TAG, "IGNITION_WELCOME skipped: OEM priority display active");
+                return START_NOT_STICKY;
+            }
+            if (container != null && !testMode && !destroyed) {
+                if (!homeToggle.minimized()) playWelcome();
+                return START_NOT_STICKY;
+            }
+            testMode = false;
+            standaloneLauncher = true;
+            videoEpoch = -1;
+            removeOverlay();
+            createOverlay();
+            return START_NOT_STICKY;
+        }
+
         if (ACTION_LAUNCHER.equals(action)) {
             if (container != null && !testMode) {
                 if (homeToggle.minimized()) onRestoreRequest("launcher");
@@ -633,6 +660,29 @@ public final class AaOverlayService extends Service {
 
         if ("aa.overlay.VIDEO".equals(action)) {
             int reqEpoch = intent != null ? intent.getIntExtra("epoch", 0) : 0;
+            if (CockpitLogic.shouldUpgradeOverlayInPlace(container != null, testMode, destroyed)) {
+                // Upgrade live overlay in-place so Android Auto connecting NEVER tears down or interrupts WelcomeLayer
+                standaloneLauncher = false;
+                if (captureNextSession) {
+                    captureNextSession = false;
+                    try { focusCapture = new FocusCapture(this, handler); }
+                    catch (RuntimeException error) { Log.w(TAG, "FOCUS_CAPTURE_UNAVAILABLE type=" + error.getClass().getSimpleName()); }
+                }
+                videoEpoch = reqEpoch;
+                boolean playingWelcome = welcomeActive();
+                if (!playingWelcome && launcherLayer != null && launcherView != null
+                        && !launcherView.shouldStartInLauncher() && mirrorLayer == null && !launcherView.isMenuOpen()) {
+                    launcherLayer.setVisibility(View.GONE);
+                }
+                if (playingWelcome) {
+                    welcome.bringToFront();
+                    if (volumeHud != null) volumeHud.bringToFront();
+                } else {
+                    playWelcome();
+                }
+                Log.i(TAG, "OVERLAY_UPGRADED_IN_PLACE epoch=" + reqEpoch + " welcomeActive=" + playingWelcome);
+                return START_NOT_STICKY;
+            }
             standaloneLauncher = false;
             testMode = false;
             videoEpoch = -1;
@@ -663,7 +713,7 @@ public final class AaOverlayService extends Service {
         container = new FrameLayout(this) {
             private boolean bZoneDeviceLogged;
             @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
-                if (!testMode && (isQuickSwitcherOpen() || mirrorLayer != null || isLauncherVisible())) return true;
+                if (!testMode && (welcomeActive() || isQuickSwitcherOpen() || mirrorLayer != null || isLauncherVisible())) return true;
                 return super.onInterceptTouchEvent(ev);
             }
             @Override public boolean dispatchKeyEvent(final KeyEvent event) {
@@ -930,6 +980,18 @@ public final class AaOverlayService extends Service {
         container.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
+                int act = event.getActionMasked();
+                if (!testMode && welcomeActive()) {
+                    if (act == MotionEvent.ACTION_DOWN) {
+                        welcomeTouch = true;
+                        endWelcome("touch");
+                    }
+                    return true;
+                }
+                if (welcomeTouch) {
+                    if (act == MotionEvent.ACTION_UP || act == MotionEvent.ACTION_CANCEL) welcomeTouch = false;
+                    return true;
+                }
                 if (!testMode && isQuickSwitcherOpen()) return handleQuickSwitcherTouch(event);
                 if (mirrorLayer != null) return handleMirrorTouch(event);
                 if (isLauncherVisible()) return handleLauncherTouch(event);
@@ -1316,6 +1378,7 @@ public final class AaOverlayService extends Service {
 
     /** Hide AA without ending it: transparent, not touchable, not focusable; small AA button shown. */
     private void minimizeOverlay() {
+        endWelcome("minimized");
         if (container == null || overlayParams == null) return;
         handler.removeCallbacks(windowSidePanelHoldFire);
         windowSidePanel.reset();
@@ -1785,10 +1848,56 @@ public final class AaOverlayService extends Service {
         return true;
     }
 
-    /** The car woke up with Android Auto still connected: no new connection will ask for the animation. */
-    static void onCarStart() {
+    /** Genuine vehicle ignition cycle detected by CarStart (works with or without phone/AA connected). */
+    static void onCarStart(final Context c) {
         final AaOverlayService s = instance;
-        if (s != null && s.handler != null) s.handler.postDelayed(new Runnable() { public void run() { s.playWelcome(); } }, 1500);
+        if (s != null && s.handler != null && !s.destroyed) {
+            s.handler.postDelayed(new Runnable() { public void run() { s.playWelcome(); } }, 1200L);
+            return;
+        }
+        if (c != null && CarLauncherView.hasWelcomeEnabledCached(c)) {
+            try {
+                c.getApplicationContext().startService(
+                    new Intent(c.getApplicationContext(), AaOverlayService.class).setAction(ACTION_IGNITION_WELCOME));
+            } catch (RuntimeException e) {
+                Log.w(TAG, "IGNITION_WELCOME_START_FAIL " + e.getClass().getSimpleName());
+            }
+        }
+    }
+
+    /** Immediately clears WelcomeLayer when screen or OEM LCD turns off. */
+    static void onScreenOff(final String why) {
+        final AaOverlayService s = instance;
+        if (s != null && s.handler != null) {
+            s.handler.post(new Runnable() { public void run() { s.endWelcome(why); } });
+        }
+    }
+
+    /** Reverse camera / OEM priority safety window: immediately yields display and suppresses welcome. */
+    static void onOemPriorityWindow(final String pkg) {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() {
+                s.oemPriorityActive = true;
+                s.handler.removeCallbacks(s.clearOemPriority);
+                s.handler.postDelayed(s.clearOemPriority, 12000L);
+                if (s.endWelcome("oem-priority:" + pkg)) {
+                    Log.i(TAG, "WELCOME_YIELDED_OEM pkg=" + pkg);
+                }
+            }
+        });
+    }
+
+    static void onNonPriorityWindow() {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null || !s.oemPriorityActive) return;
+        s.handler.post(new Runnable() {
+            @Override public void run() {
+                s.handler.removeCallbacks(s.clearOemPriority);
+                s.oemPriorityActive = false;
+            }
+        });
     }
 
     private boolean carMoving() {
@@ -1799,21 +1908,59 @@ public final class AaOverlayService extends Service {
         } catch (RuntimeException e) { return false; }
     }
 
-    /** Once per trip. Anything the driver does ends it. */
+    /**
+     * Independent once-per-ignition cinematic welcome animation mounted directly on container
+     * (above both Android Auto TextureView and Precision Launcher) so it works regardless of
+     * startup target or phone connection mode and never interrupts background AA initialization.
+     */
     private void playWelcome() {
-        if (destroyed || launcherView == null || (welcome != null && welcome.active())) return;
-        if (!isLauncherVisible()) {
-            if (warmupMask == null) launcherView.welcomeNote("skipped, launcher not on screen");
+        if (destroyed || container == null || testMode || launcherView == null || welcomeActive()) return;
+        if (homeToggle.minimized() || oemPriorityActive) {
+            launcherView.welcomeNote(oemPriorityActive ? "yielded to OEM safety/camera" : "skipped, minimized");
             return;
         }
         try {
-            welcome = launcherView.welcomeIfDue(carMoving());
-            if (welcome != null) launcherLayer.addView(welcome, new FrameLayout.LayoutParams(-1, -1));
+            welcome = launcherView.welcomeIfDue(carMoving(), new Runnable() {
+                @Override public void run() { onWelcomeCompleted(); }
+            });
+            if (welcome != null) {
+                container.addView(welcome, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+                welcome.bringToFront();
+                if (volumeHud != null) volumeHud.bringToFront();
+            }
         } catch (RuntimeException e) {
             Log.w(TAG, "WELCOME skipped", e);
             endWelcome("error");
         }
     }
+
+    /** Smoothly transitions to the configured startup screen (Precision Launcher or Android Auto) after welcome ends. */
+    private void onWelcomeCompleted() {
+        if (destroyed || container == null || launcherLayer == null || launcherView == null) return;
+        welcome = null;
+        if (mirrorLayer != null || homeToggle.minimized()) return;
+        boolean wantLauncher = standaloneLauncher || launcherView.shouldStartInLauncher();
+        if (wantLauncher) {
+            if (launcherLayer.getVisibility() != View.VISIBLE) {
+                launcherLayer.setAlpha(1f);
+                launcherLayer.setVisibility(View.VISIBLE);
+                launcherLayer.bringToFront();
+                launcherView.playEntranceAnimation();
+            }
+            if (volumeHud != null) volumeHud.bringToFront();
+        } else {
+            // Startup = Android Auto: reveal live fullscreen Android Auto initialized underneath
+            launcherLayer.setVisibility(View.GONE);
+        }
+        // Now that the cinematic welcome has finished, allow Smart Resume to restore any active session cleanly
+        if (mirrorReceiver != null && mirrorReceiver.isPhoneConnected()) {
+            handler.postDelayed(new Runnable() {
+                @Override public void run() { maybeApplySmartResume(); }
+            }, 350L);
+        }
+    }
+
     private boolean endWelcome(String why) {
         WelcomeLayer w = welcome;
         welcome = null;
@@ -1935,18 +2082,20 @@ public final class AaOverlayService extends Service {
         launcherToast = toast;
 
 
+        final CarLauncherView animTarget = lv;
         if (layer.getVisibility() == View.VISIBLE) {
             layer.bringToFront();
-            final CarLauncherView animTarget = lv;
-            layer.post(new Runnable() {
-                @Override public void run() {
-                    if (warmupMask == null && launcherView == animTarget && isLauncherVisible()) {
-                        animTarget.playEntranceAnimation();
-                        playWelcome();
-                    }
-                }
-            });
         }
+        layer.post(new Runnable() {
+            @Override public void run() {
+                if (destroyed || launcherView != animTarget) return;
+                if (warmupMask == null && isLauncherVisible()) {
+                    animTarget.playEntranceAnimation();
+                }
+                // Play independent ignition welcome regardless of whether Startup is Launcher or Android Auto
+                playWelcome();
+            }
+        });
         Log.i(TAG, "LAUNCHER_READY visible=" + (layer.getVisibility() == View.VISIBLE));
     }
 
@@ -2001,7 +2150,6 @@ public final class AaOverlayService extends Service {
     }
 
     private void hideLauncherLayer() {
-        endWelcome("launcher hidden");
         if (launcherView != null) { launcherView.closeMenuImmediate(); launcherView.onCursorHide(); }
         if (launcherLayer != null) {
             launcherLayer.animate().cancel();
@@ -2226,7 +2374,7 @@ public final class AaOverlayService extends Service {
     private void maybeApplySmartResume() {
         try {
             if (launcherView == null || mirrorReceiver == null) return;
-            if (launcherView.isMenuOpen() || isQuickSwitcherOpen()) return;
+            if (welcomeActive() || launcherView.isMenuOpen() || isQuickSwitcherOpen()) return;
             SmartResumeLogic.Snapshot snap = SmartResumeLogic.parse(launcherView.loadSmartResumeSnapshot());
             boolean phoneOk = mirrorReceiver.isPhoneConnected();
             SmartResumeLogic.Decision d = SmartResumeLogic.resolve(

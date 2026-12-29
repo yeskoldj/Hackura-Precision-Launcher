@@ -1,7 +1,19 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 47,
+  "latestVehiclePublished": 48,
   "highlights": [
+    {
+      "id": "independent_welcome",
+      "title": "Independent Cinematic Welcome",
+      "summary": "Plays once per genuine vehicle ignition cycle across wired AA, wireless AA, dongles, Bluetooth-only, or zero phone connected — starting with a vehicle-neutral Hackura Precision intro until you choose your Acura model & color.",
+      "howTo": "Choose Off, Precision, or Sport in Cockpit Menu -> Appearance -> Animations, or pick your Acura model & OEM color in Phone Settings -> Welcome Car to cache its 3D intro locally.",
+      "settingsPath": "Cockpit Menu -> Appearance -> Welcome  |  Phone App -> Settings -> Welcome Car",
+      "icon": "gauge",
+      "scope": "both",
+      "minVehicle": 48,
+      "minPhone": "5.6.22",
+      "controlChange": false
+    },
     {
       "id": "perf_telemetry_suite",
       "title": "Native Sport Performance Timers",
@@ -160,6 +172,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 48,
+      "scope": "both",
+      "text": "Decoupled the welcome animation from Android Auto and launcher visibility: upgrades aa.overlay.VIDEO in-place without interrupting playback, adds Honda OEM LCD ignition detection, prevents false replays on AA/Wi-Fi reconnects, yields immediately to reverse camera & OEM safety screens, and defaults first-time installs to a vehicle-neutral Hackura Precision intro."
+    },
     {
       "minVehicle": 47,
       "scope": "both",

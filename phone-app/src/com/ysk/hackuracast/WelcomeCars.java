@@ -14,8 +14,8 @@ final class WelcomeCars {
     /** First vehicle version that accepts animations from the phone. */
     static final int MIN_VEHICLE = 21;
 
-    /** Used until the driver picks a car. */
-    private static final String DEFAULT = "rdxs";
+    /** Empty ID selects the premium vehicle-neutral Hackura Precision animation on first-time installs. */
+    static final String NEUTRAL_ID = "";
 
     static final class Car {
         final String id, name;
@@ -35,8 +35,10 @@ final class WelcomeCars {
         return cars;
     }
 
+    /** Returns null when id is empty so first-time installs stay vehicle-neutral until the driver picks a model/color. */
     static Car find(Context c, String id) {
-        String wanted = id == null || id.isEmpty() ? DEFAULT : id;
+        if (id == null || id.trim().isEmpty()) return null;
+        String wanted = id.trim();
         for (Car car : list(c)) if (car.id.equals(wanted)) return car;
         return null;
     }
