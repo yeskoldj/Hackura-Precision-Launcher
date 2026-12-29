@@ -199,6 +199,7 @@ public final class CarLauncherView extends FrameLayout {
     private TextView menuBtn;
     private TextView quickThemeBtn;
     private TextView sportShortcutBtn;
+    private TextView updateReadyPill;
 
     private TextView stageHeaderLabel;
     private LinearLayout pageNavRow;
@@ -673,26 +674,68 @@ public final class CarLauncherView extends FrameLayout {
 
     public void applySyncedJson(String json) {
         if (json == null || json.trim().isEmpty()) return;
-        if (parseConfigJson(json)) {
-            try {
-                SharedPreferences sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-                JSONObject previous = new JSONObject(sp.getString(KEY_CONFIG_JSON, "{}"));
-                JSONObject incoming = new JSONObject(json);
-                SharedPreferences.Editor edit = sp.edit().putString(KEY_CONFIG_JSON, json);
+        try {
+            SharedPreferences sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+            JSONObject incoming = new JSONObject(json);
+            String incomingId = incoming.optString("driverId", "").trim();
+            if (!incomingId.isEmpty()) {
+                String[] bound = new String[] {
+                    sp.getString("driver_bind_0", ""),
+                    sp.getString("driver_bind_1", ""),
+                    sp.getString("driver_bind_2", "")
+                };
+                int resolved = CockpitLogic.resolveDriverSlot(bound, incomingId, driver);
+                SharedPreferences.Editor bEd = sp.edit().putInt("driver", resolved);
+                for (int bi = 0; bi < 3; bi++) {
+                    if (bound[bi] != null && !bound[bi].isEmpty()) bEd.putString("driver_bind_" + bi, bound[bi]);
+                }
+                bEd.apply();
+                if (resolved != driver) {
+                    driver = resolved;
+                    currentStagePage = 0;
+                    Log.i(TAG, "DRIVER_AUTO_SWITCH slot=" + driver);
+                }
+            }
+            if (parseConfigJson(json)) {
+                String cfgKey = key(KEY_CONFIG_JSON);
+                JSONObject previous = new JSONObject(sp.getString(cfgKey, "{}"));
+                SharedPreferences.Editor edit = sp.edit().putString(cfgKey, json);
+                String activeName = CockpitLogic.ownerName(driverNames);
+                if (!activeName.isEmpty()) edit.putString("driver_label_" + driver, activeName);
                 if (!previous.optString("theme", "acura_precision").equals(incoming.optString("theme", "acura_precision")))
                     edit.remove(key(KEY_LOCAL_THEME));
                 if (previous.optBoolean("startInLauncher", true) != startInLauncher)
                     edit.remove(key(KEY_LOCAL_BOOT_LAUNCHER));
-                if (previous.optInt("entranceAnim", 2) != incoming.optInt("entranceAnim", 2)) {
-                    for (int di = 0; di < 3; di++) edit.remove(CockpitLogic.key(di, "entrance"));
-                }
+                if (previous.optInt("entranceAnim", 2) != incoming.optInt("entranceAnim", 2))
+                    edit.remove(key("entrance"));
                 edit.apply();
                 loadSavedConfig();
-            } catch (Exception ignored) { }
-            applyThemeAndApps();
-            if(isMenuOpen()) refreshMenuContent();
-            Log.i(TAG, "LAUNCHER_SYNCED theme=" + theme.id + " apps=" + apps.size() + " startInLauncher=" + startInLauncher);
-        }
+                applyThemeAndApps();
+                if (isMenuOpen()) refreshMenuContent();
+                Log.i(TAG, "LAUNCHER_SYNCED driver=" + driver + " theme=" + theme.id + " apps=" + apps.size());
+            }
+        } catch (Exception ignored) { }
+    }
+
+    private void switchDriverProfile(int nextSlot) {
+        int clamped = Math.max(0, Math.min(2, nextSlot));
+        if (clamped == driver) return;
+        driver = clamped;
+        currentStagePage = 0;
+        prefs.edit().putInt("driver", driver).apply();
+        loadSavedConfig();
+        applyThemeAndApps();
+        listener.onCastGain(castGain());
+        listener.onSplitChanged();
+        refreshMenuContent();
+        Log.i(TAG, "DRIVER_MANUAL_SWITCH slot=" + driver);
+    }
+
+    private String driverSlotLabel(int slot) {
+        String saved = prefs.getString("driver_label_" + slot, "");
+        if (saved != null && !saved.trim().isEmpty()) return (slot + 1) + " \u00B7 " + saved.trim();
+        if (slot == driver && !ownerName().isEmpty()) return (slot + 1) + " \u00B7 " + ownerName();
+        return "Driver " + (slot + 1);
     }
 
     public void teardown() {
@@ -765,10 +808,11 @@ public final class CarLauncherView extends FrameLayout {
         String saved = null;
         try {
             sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-            saved = sp.getString(KEY_CONFIG_JSON, null);
+            saved = sp.getString(key(KEY_CONFIG_JSON), null);
         } catch (Exception ignored) { }
         if (saved == null || !parseConfigJson(saved)) {
             loadDefaultApps();
+            for (int i = 0; i < 3; i++) driverNames[i] = "";
         }
         if (sp != null) {
             String localTheme = sp.getString(key(KEY_LOCAL_THEME), null);
@@ -1476,6 +1520,26 @@ public final class CarLauncherView extends FrameLayout {
         spBtnLp.setMargins(0, 0, 14, 0);
         stageHdr.addView(sportShortcutBtn, spBtnLp);
 
+        updateReadyPill = new TextView(getContext());
+        updateReadyPill.setTextColor(0xFFFDE68A);
+        updateReadyPill.setTypeface(null, Typeface.BOLD);
+        updateReadyPill.setTextSize(TypedValue.COMPLEX_UNIT_PX, 14f);
+        updateReadyPill.setSingleLine(true);
+        updateReadyPill.setGravity(Gravity.CENTER);
+        updateReadyPill.setPadding(16, 7, 16, 7);
+        updateReadyPill.setFocusable(true);
+        updateReadyPill.setVisibility(View.GONE);
+        updateReadyPill.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) {
+                section = 5;
+                openMenu();
+            }
+        });
+        LinearLayout.LayoutParams upLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        upLp.setMargins(0, 0, 14, 0);
+        stageHdr.addView(updateReadyPill, upLp);
+
         pageNavRow = new LinearLayout(getContext());
         pageNavRow.setOrientation(LinearLayout.HORIZONTAL);
         pageNavRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -1861,8 +1925,8 @@ public final class CarLauncherView extends FrameLayout {
     private final String[] sections = {"Appearance", "Home & Layout", "Cluster & Sport",
         "Apps & Media", "Controls", "System"};
     private final SharedPreferences prefs = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
-    /** Settings slot. One driver per phone now; whoever had picked slot 1 or 2 keeps those settings. */
-    private final int driver = Math.max(0, Math.min(2, prefs.getInt("driver", 0)));
+    /** Active driver profile slot (0..2); switches automatically per phone or manually in Home & Layout. */
+    private int driver = Math.max(0, Math.min(2, prefs.getInt("driver", 0)));
     private int section, appPage;
     private int confirmResetSection = -1;
     private CockpitDial dial;
@@ -2227,10 +2291,15 @@ public final class CarLauncherView extends FrameLayout {
             }
 
             subHeader(panel, "DRIVER");
-            LinearLayout drvRow = row(panel, 54);
-            cell(drvRow, "Driver Name", 21, Color.WHITE, 1.2f, null, false);
-            cell(drvRow, ownerName().isEmpty() ? "Not set  \u00B7  Set in Hackura Phone Settings" : ownerName(),
-                21, ownerName().isEmpty() ? 0xFF94A3B8 : Color.WHITE, 3.8f, null, false);
+            LinearLayout drvProfRow = row(panel, 60);
+            cell(drvProfRow, "Driver Profile", 21, Color.WHITE, 1.15f, null, false);
+            choice(drvProfRow, driverSlotLabel(0), "driver:0", driver == 0);
+            choice(drvProfRow, driverSlotLabel(1), "driver:1", driver == 1);
+            choice(drvProfRow, driverSlotLabel(2), "driver:2", driver == 2);
+            LinearLayout drvRow = row(panel, 50);
+            cell(drvRow, "Active Name", 20, Color.WHITE, 1.15f, null, false);
+            cell(drvRow, ownerName().isEmpty() ? "Set in Hackura Phone Settings (auto-assigns per phone)" : ownerName(),
+                20, ownerName().isEmpty() ? 0xFF94A3B8 : Color.WHITE, 3.85f, null, false);
             break;
 
         case 2: // 3. Cluster & Sport (Instrument Cluster, Navigation, Sport Cockpit)
@@ -2462,6 +2531,7 @@ public final class CarLauncherView extends FrameLayout {
                 "Connect Hackura Launcher in Standby first.";
             clockHandler.postDelayed(photoTimeout,120000);
         } else if ("section".equals(action)) { section = value; confirmResetSection = -1; }
+        else if ("driver".equals(action)) { switchDriverProfile(value); return; }
         else if ("refresh".equals(action)) { connectionNote = ""; updateNote = ""; }
         else if ("retry".equals(action)) {
             connectionNote=listener.onRetryCast();
@@ -3088,6 +3158,17 @@ public final class CarLauncherView extends FrameLayout {
         quickThemeBtn.setBackground(makeRounded(0x0EFFFFFF, 16f, 0x1CFFFFFF, 1));
         if (sportShortcutBtn != null) {
             sportShortcutBtn.setBackground(makeRounded(withAlpha(theme.accent, 0x28), 14f, withAlpha(theme.accent, 0x99), 1));
+        }
+        if (updateReadyPill != null) {
+            int latestVeh = prefs.getInt("vehicle_latest", 0);
+            int curVeh = installedVersion();
+            if (curVeh > 0 && latestVeh > curVeh) {
+                updateReadyPill.setText("Update mirror" + latestVeh + " ready");
+                updateReadyPill.setBackground(makeRounded(0x38F59E0B, 14f, 0xAAF59E0B, 1));
+                updateReadyPill.setVisibility(View.VISIBLE);
+            } else {
+                updateReadyPill.setVisibility(View.GONE);
+            }
         }
 
         updateClockAndNetwork();

@@ -334,7 +334,16 @@ public class CheckCockpit {
             verifySlotBoundsAndNoOverlap(fx, sw, sh);
         }
 
-        System.out.println("PASS catalog order, boundaries, profile keys, 3003 pad positions, custom names, 6 entrances, 7 clocks, 5 widgets, speed/compass, 3 text sizes, paging & adaptive app panels (0..13)");
+        // Multi-Driver automatic profile recognition (3 slots, preserves Driver 1, auto-assigns Drivers 2 & 3)
+        String[] bound = new String[] { "", "", "" };
+        expect(CockpitLogic.resolveDriverSlot(bound, "phone-uuid-A", 0) == 0 && "phone-uuid-A".equals(bound[0]));
+        expect(CockpitLogic.resolveDriverSlot(bound, "phone-uuid-B", 0) == 1 && "phone-uuid-B".equals(bound[1]));
+        expect(CockpitLogic.resolveDriverSlot(bound, "phone-uuid-A", 1) == 0);
+        expect(CockpitLogic.resolveDriverSlot(bound, "phone-uuid-C", 0) == 2 && "phone-uuid-C".equals(bound[2]));
+        expect(CockpitLogic.resolveDriverSlot(bound, "phone-uuid-D", 2) == 2); // full: safe no-overwrite
+        expect(CockpitLogic.resolveDriverSlot(bound, "", 1) == 1); // legacy phone without driverId
+
+        System.out.println("PASS catalog order, boundaries, profile keys, 3003 pad positions, custom names, 6 entrances, 7 clocks, 5 widgets, speed/compass, 3 text sizes, paging, multi-driver & adaptive app panels (0..13)");
     }
 }
 """

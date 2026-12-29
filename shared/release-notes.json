@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 35,
+  "latestVehiclePublished": 36,
   "highlights": [
     {
       "id": "quick_switcher",
@@ -22,6 +22,30 @@
       "settingsPath": "Cockpit Menu -> Home & Layout -> App Panels",
       "icon": "grid",
       "scope": "vehicle",
+      "minVehicle": 36,
+      "minPhone": "5.6.8",
+      "controlChange": false
+    },
+    {
+      "id": "multi_driver",
+      "title": "Multi-Driver Profiles",
+      "summary": "Up to 3 drivers share one Acura with separate names, themes, wallpapers, layouts, and visible apps.",
+      "howTo": "Install Hackura Launcher on each driver's phone; connecting Standby auto-loads their profile, or switch manually in Home & Layout.",
+      "settingsPath": "Cockpit Menu -> Home & Layout -> Driver",
+      "icon": "driver",
+      "scope": "both",
+      "minVehicle": 36,
+      "minPhone": "5.6.8",
+      "controlChange": false
+    },
+    {
+      "id": "smart_connect",
+      "title": "Smart Connectivity & Auto-Updates",
+      "summary": "Auto-discovers changed hotspot IPs, checks for updates daily with notifications, and diagnoses issues in Connection Doctor.",
+      "howTo": "Tap Connection Doctor on the phone app for live Bluetooth, Hotspot, VPN, port 5299, and battery checks.",
+      "settingsPath": "Phone App -> Connection Doctor  |  Updates",
+      "icon": "ota",
+      "scope": "both",
       "minVehicle": 36,
       "minPhone": "5.6.8",
       "controlChange": false
@@ -49,37 +73,13 @@
       "minVehicle": 28,
       "minPhone": "5.6",
       "controlChange": false
-    },
-    {
-      "id": "trackpad_scroll",
-      "title": "Trackpad Mode & Side-Edge Scroll",
-      "summary": "Use an optional laptop-style relative cursor and smooth right-edge scrolling across Android Auto and Car Apps.",
-      "howTo": "Slide anywhere on the touchpad to move the cursor and press to click, or keep Direct 1:1 mode as default.",
-      "settingsPath": "Cockpit Menu -> Controls -> Pointer Mode",
-      "icon": "touchpad",
-      "scope": "vehicle",
-      "minVehicle": 26,
-      "minPhone": "5.4",
-      "controlChange": true
-    },
-    {
-      "id": "split_screen",
-      "title": "Split Screen (AA + Car App)",
-      "summary": "Keep your streaming app visible beside Android Auto maps with full touchpad control on both sides.",
-      "howTo": "Tap Map in the video bar or press the side-panel button while a Car App is open to switch between Fullscreen and Split.",
-      "settingsPath": "Cockpit Menu -> Apps & Media -> Split Screen Size",
-      "icon": "split",
-      "scope": "both",
-      "minVehicle": 25,
-      "minPhone": "5.3",
-      "controlChange": false
     }
   ],
   "minorFixes": [
     {
       "minVehicle": 36,
       "scope": "both",
-      "text": "Redesigned What's New discovery cards (parked-only auto-show on the car) with full technical changelog kept separate."
+      "text": "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."
     },
     {
       "minVehicle": 0,
@@ -87,14 +87,14 @@
       "text": "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."
     },
     {
-      "minVehicle": 35,
-      "scope": "both",
-      "text": "Windows 1-click installer (install-hackura-launcher.cmd), live interactive install prompts, and verified Canadian RDX firmware 168 support."
+      "minVehicle": 36,
+      "scope": "vehicle",
+      "text": "Clearer legacy per-owner signing mismatch guidance in VehicleOtaManager plus subtle vehicle header badge when a newer OTA is ready."
     },
     {
       "minVehicle": 35,
-      "scope": "vehicle",
-      "text": "Auto-release overlay before PackageInstaller so Android's Install button responds on the first touchpad tap while parked."
+      "scope": "both",
+      "text": "Windows 1-click installer (install-hackura-launcher.cmd), live interactive Step 4 prompts, and Canadian RDX firmware 168 compatibility."
     }
   ]
 }

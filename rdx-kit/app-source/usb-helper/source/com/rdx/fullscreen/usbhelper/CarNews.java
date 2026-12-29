@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 35;
+    static final int LATEST_VEHICLE_PUBLISHED = 36;
 
     static final class Highlight {
         final String id;
@@ -72,6 +72,20 @@ final class CarNews {
             "Cockpit Menu -> Home & Layout -> App Panels",
             "grid", "vehicle", 36, "5.6.8", false),
         new Highlight(
+            "multi_driver",
+            "Multi-Driver Profiles",
+            "Up to 3 drivers share one Acura with separate names, themes, wallpapers, layouts, and visible apps.",
+            "Install Hackura Launcher on each driver's phone; connecting Standby auto-loads their profile, or switch manually in Home & Layout.",
+            "Cockpit Menu -> Home & Layout -> Driver",
+            "driver", "both", 36, "5.6.8", false),
+        new Highlight(
+            "smart_connect",
+            "Smart Connectivity & Auto-Updates",
+            "Auto-discovers changed hotspot IPs, checks for updates daily with notifications, and diagnoses issues in Connection Doctor.",
+            "Tap Connection Doctor on the phone app for live Bluetooth, Hotspot, VPN, port 5299, and battery checks.",
+            "Phone App -> Connection Doctor  |  Updates",
+            "ota", "both", 36, "5.6.8", false),
+        new Highlight(
             "wifi_ota",
             "1-Tap Wi-Fi Vehicle Updates",
             "Download official Universal Zero-OEM vehicle updates on your phone and install them on your Acura over Wi-Fi.",
@@ -85,33 +99,19 @@ final class CarNews {
             "Pick a MID gauge style and top line; Google Maps and Waze turn arrows automatically take priority during navigation.",
             "Cockpit Menu -> Cluster & Sport -> MID Gauge",
             "gauge", "vehicle", 28, "5.6", false),
-        new Highlight(
-            "trackpad_scroll",
-            "Trackpad Mode & Side-Edge Scroll",
-            "Use an optional laptop-style relative cursor and smooth right-edge scrolling across Android Auto and Car Apps.",
-            "Slide anywhere on the touchpad to move the cursor and press to click, or keep Direct 1:1 mode as default.",
-            "Cockpit Menu -> Controls -> Pointer Mode",
-            "touchpad", "vehicle", 26, "5.4", true),
-        new Highlight(
-            "split_screen",
-            "Split Screen (AA + Car App)",
-            "Keep your streaming app visible beside Android Auto maps with full touchpad control on both sides.",
-            "Tap Map in the video bar or press the side-panel button while a Car App is open to switch between Fullscreen and Split.",
-            "Cockpit Menu -> Apps & Media -> Split Screen Size",
-            "split", "both", 25, "5.3", false),
     };
 
     static final MinorFix[] MINOR_FIXES = {
-        new MinorFix(36, "both", "Redesigned What's New discovery cards (parked-only auto-show on the car) with full technical changelog kept separate."),
+        new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
         new MinorFix(0, "phone", "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."),
-        new MinorFix(35, "both", "Windows 1-click installer (install-hackura-launcher.cmd), live interactive install prompts, and verified Canadian RDX firmware 168 support."),
-        new MinorFix(35, "vehicle", "Auto-release overlay before PackageInstaller so Android's Install button responds on the first touchpad tap while parked."),
+        new MinorFix(36, "vehicle", "Clearer legacy per-owner signing mismatch guidance in VehicleOtaManager plus subtle vehicle header badge when a newer OTA is ready."),
+        new MinorFix(35, "both", "Windows 1-click installer (install-hackura-launcher.cmd), live interactive Step 4 prompts, and Canadian RDX firmware 168 compatibility."),
     };
 
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
-            "mirror36 (next): Quick Switcher Alt+Tab overlay (Direct Cycle / Quick Switcher / Hybrid hold on side-panel button), Adaptive App Panel Layout (0-6+ apps + live preview), and redesigned What's New.",
+            "mirror36: Adaptive App Panel Layout (0-6+ apps + live preview), Quick Switcher Alt+Tab overlay (Direct / Quick Switcher / Hybrid ~0.7s hold), Multi-Driver 3-profile auto-switching, vehicle update pill, and redesigned What's New.",
             "mirror35: Universal Zero-OEM vehicle APK (runtime OemAssetLoader, zero bundled OEM binaries), 1-tap GitHub Wi-Fi OTA, auto-release PackageInstaller overlay, and verified Canadian RDX inc168 profile.",
             "mirror33: Fullscreen 6-category Cockpit Menu, Precision Dark-Glass Hackura Settings, 2-tap Clean Uninstall, Native Sport Cockpit + 120x120 Sport MID, and standalone launcher boot.",
             "mirror32: Persistent owner signing key outside release ZIP with SHA-256 verification and non-consecutive upgrade safety.",

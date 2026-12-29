@@ -221,7 +221,15 @@ public final class MainActivity extends Activity {
         btRow.addView(carBtStatusView, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
         btRow.addView(linkBtBtn);
         heroCard.addView(btRow, marginBottom(10));
-        heroCard.addView(makeRowBtn("\u2699  Settings (Name, Animation & IP)", 0xFF1E293B, BORDER_SUBTLE, v -> connectionSettings()));
+        LinearLayout cfgRow = new LinearLayout(this);
+        cfgRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button settingsBtn = makeRowBtn("\u2699  Settings (Name & IP)", 0xFF1E293B, BORDER_SUBTLE, v -> connectionSettings());
+        Button doctorBtn = makeRowBtn("Connection Doctor", 0xFF132238, 0x5538BDF8, v -> openConnectionDoctor());
+        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1.15f);
+        sLp.setMargins(0, 0, dp(8), 0);
+        cfgRow.addView(settingsBtn, sLp);
+        cfgRow.addView(doctorBtn, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 0.95f));
+        heroCard.addView(cfgRow);
         root.addView(heroCard, marginBottom(16));
         root.addView(makeUpdateCard(), marginBottom(16));
 
@@ -1436,6 +1444,128 @@ public final class MainActivity extends Activity {
             dialog.dismiss();
             Toast.makeText(this, "Settings saved & synced", Toast.LENGTH_SHORT).show();
         });
+    }
+
+    /** Interactive Connection Doctor checking BT, Wi-Fi/Hotspot, VPN, vehicle IP/port 5299, battery, and Standby. */
+    private void openConnectionDoctor() {
+        final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        final String savedIp = receiverHost();
+        final int savedPort = parsedPort();
+        final String btMac = sp.getString("car_bt_mac", "");
+        final String btName = sp.getString("car_bt_name", "");
+
+        java.util.Set<String> wifiIps = phoneWifiAddresses();
+        boolean vpnActive = false;
+        android.net.ConnectivityManager cm = getSystemService(android.net.ConnectivityManager.class);
+        if (cm != null) {
+            for (android.net.Network n : cm.getAllNetworks()) {
+                android.net.NetworkCapabilities caps = cm.getNetworkCapabilities(n);
+                if (caps != null && caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) vpnActive = true;
+            }
+        }
+        android.os.PowerManager pm = (android.os.PowerManager) getSystemService(POWER_SERVICE);
+        boolean batteryUnrestricted = pm == null || pm.isIgnoringBatteryOptimizations(getPackageName());
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackgroundColor(BG_CARD);
+        panel.setPadding(dp(16), dp(14), dp(16), dp(10));
+
+        panel.addView(makeDoctorRow("Car Bluetooth", !btMac.isEmpty(),
+            !btMac.isEmpty() ? ("Linked: " + (btName.isEmpty() ? btMac : btName)) : "Not linked yet — tap Link Car BT for automatic connect"), marginBottom(8));
+        panel.addView(makeDoctorRow("Wi-Fi / Hotspot", !wifiIps.isEmpty(),
+            !wifiIps.isEmpty() ? ("Local IPv4: " + android.text.TextUtils.join(", ", wifiIps)) : "No active Wi-Fi or Hotspot IPv4 detected"), marginBottom(8));
+        panel.addView(makeDoctorRow("VPN Check", !vpnActive,
+            vpnActive ? "VPN active — enable 'Allow Local Network Access' if vehicle is unreachable" : "No VPN interference detected"), marginBottom(8));
+        panel.addView(makeDoctorRow("Battery Optimization", batteryUnrestricted,
+            batteryUnrestricted ? "Unrestricted (background auto-connect ready)" : "Restricted — Android may kill auto-connect; tap Fix Battery below"), marginBottom(8));
+
+        final TextView reachTitle = makeText("Vehicle Port " + savedIp + ":" + savedPort + "  \u00B7  Checking\u2026", 13, 0xFF93C5FD, true);
+        final TextView reachDetail = makeText("Testing TCP connection to Precision Launcher receiver\u2026", 12, TEXT_MUTED, false);
+        LinearLayout reachCard = new LinearLayout(this);
+        reachCard.setOrientation(LinearLayout.VERTICAL);
+        reachCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+        reachCard.setBackground(makeRounded(0xFF121826, dp(10), BORDER_SUBTLE, 1));
+        reachCard.addView(reachTitle);
+        reachCard.addView(reachDetail);
+        panel.addView(reachCard, marginBottom(10));
+
+        Button autoFindBtn = makeRowBtn("Auto-Find Vehicle on Wi-Fi / Hotspot", 0xFF0F2E22, 0x6622C55E, null);
+        panel.addView(autoFindBtn, marginBottom(8));
+        if (!batteryUnrestricted) {
+            panel.addView(makeRowBtn("Fix Battery Optimization (Set Unrestricted)", 0xFF3B240C, 0x88F59E0B, v -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS));
+                } catch (Exception e) {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                }
+            }), marginBottom(8));
+        }
+
+        panel.addView(makeText("Quick checklist: 1) Turn on Mobile Hotspot  2) Connect Acura Wi-Fi to hotspot  3) Disable factory AA for this phone on Acura  4) Tap Connect Standby.", 12, TEXT_MUTED, false));
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(panel);
+        final AlertDialog dlg = new AlertDialog.Builder(this)
+            .setTitle("Connection Doctor")
+            .setView(sv)
+            .setPositiveButton("Done", null)
+            .show();
+
+        // Live TCP reachability probe
+        new Thread(() -> {
+            boolean ok = false;
+            String err = "";
+            try (java.net.Socket s = new java.net.Socket()) {
+                s.connect(new java.net.InetSocketAddress(savedIp, savedPort), 2500);
+                ok = true;
+            } catch (Exception e) {
+                err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
+            }
+            final boolean reachable = ok;
+            final String detail = reachable
+                ? "Vehicle receiver responded on " + savedIp + ":" + savedPort + " (ready for Standby & OTA)."
+                : "Could not reach " + savedIp + ":" + savedPort + " (" + err + "). Tap Auto-Find if your hotspot IP changed.";
+            runOnUiThread(() -> {
+                if (!dlg.isShowing() || isDestroyed()) return;
+                reachTitle.setText(reachable ? "\u2713  Vehicle Receiver Reachable" : "\u2717  Vehicle Receiver Unreachable");
+                reachTitle.setTextColor(reachable ? 0xFF4ADE80 : 0xFFF87171);
+                reachDetail.setText(detail);
+            });
+        }, "Hackura-DoctorProbe").start();
+
+        autoFindBtn.setOnClickListener(v -> {
+            autoFindBtn.setEnabled(false);
+            autoFindBtn.setText("Scanning Wi-Fi & Hotspot\u2026");
+            new Thread(() -> {
+                String found = CastService.discoverVehicleIp(this);
+                runOnUiThread(() -> {
+                    if (!dlg.isShowing() || isDestroyed()) return;
+                    autoFindBtn.setEnabled(true);
+                    if (found != null) {
+                        sp.edit().putString("host", found).putInt("port", 5299).apply();
+                        autoFindBtn.setText("Found & Saved: " + found);
+                        reachTitle.setText("\u2713  Vehicle Found at " + found);
+                        reachTitle.setTextColor(0xFF4ADE80);
+                        reachDetail.setText("Saved new IP " + found + ":5299 automatically. Standby will connect to this address.");
+                    } else {
+                        autoFindBtn.setText("No vehicle found — Retry Scan");
+                    }
+                });
+            }, "Hackura-DoctorFind").start();
+        });
+    }
+
+    private View makeDoctorRow(String label, boolean ok, String detail) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.VERTICAL);
+        row.setPadding(dp(12), dp(9), dp(12), dp(9));
+        row.setBackground(makeRounded(0xFF121826, dp(10), ok ? 0x4422C55E : 0x66F59E0B, 1));
+        TextView h = makeText((ok ? "\u2713  " : "!  ") + label, 13, ok ? 0xFF4ADE80 : 0xFFFBBF24, true);
+        TextView d = makeText(detail, 12, 0xFFCBD5E1, false);
+        row.addView(h);
+        row.addView(d);
+        return row;
     }
 
     private static boolean validReceiver(String ip) {

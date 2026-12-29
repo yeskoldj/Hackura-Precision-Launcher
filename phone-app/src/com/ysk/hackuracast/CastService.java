@@ -376,6 +376,7 @@ public final class CastService extends Service {
      * and wakes VirtualDisplay + H.264 encoder ONLY when the user taps an app on the vehicle launcher.
      */
     private void runStandbyLoop() {
+        int consecutiveFailures = 0;
         while (!stopping && isCurrentSession()) {
             boolean connected = false;
             try {
@@ -385,6 +386,7 @@ public final class CastService extends Service {
                 Socket s = connectOverLocalWifi(cfgHost, cfgPort);
                 if (stopping || !isCurrentSession()) { closeQuietly(s); break; }
                 connected = true;
+                consecutiveFailures = 0;
                 detectDeadLink(s);
                 acquireWakeLock();
                 socket = s;
@@ -402,6 +404,7 @@ public final class CastService extends Service {
                 }
 
                 sendLauncherConfig();
+                AppUpdater.checkOncePerDay(this);
                 activeMode = MODE_STANDBY;
                 updateNotification("Vehicle connected (Hands-Free Standby — tap any app in car)");
                 broadcastState(true, MODE_STANDBY, "Vehicle connected — Hands-Free Ready! Tap any app on car Launcher.");
@@ -410,8 +413,24 @@ public final class CastService extends Service {
                 runControlLoopBlocking(s, true);
             } catch (Exception e) {
                 if (stopping || !isCurrentSession()) break;
-                Log.w(TAG, "Standby connect/loop retry: " + e.getMessage());
-                broadcastState(true, MODE_STANDBY, "Standby: vehicle unreachable. Check Cockpit Menu and Settings.");
+                consecutiveFailures++;
+                Log.w(TAG, "Standby connect/loop retry #" + consecutiveFailures + ": " + e.getMessage());
+                if (consecutiveFailures >= 2 && (consecutiveFailures % 2 == 0)) {
+                    broadcastState(true, MODE_STANDBY, "Searching Wi-Fi / Hotspot for vehicle IP\u2026");
+                    String discovered = discoverVehicleIp(this);
+                    if (discovered != null && !discovered.isEmpty()) {
+                        if (!discovered.equals(cfgHost)) {
+                            Log.i(TAG, "AUTO_DISCOVERY_RECOVERED old=" + cfgHost + " new=" + discovered);
+                            cfgHost = discovered;
+                            getSharedPreferences("hackura_cast_prefs", MODE_PRIVATE).edit()
+                                .putString("host", discovered).putInt("port", 5299).apply();
+                        }
+                        consecutiveFailures = 0;
+                        broadcastState(true, MODE_STANDBY, "Found vehicle at " + discovered + " — connecting\u2026");
+                        continue;
+                    }
+                }
+                broadcastState(true, MODE_STANDBY, "Standby: vehicle unreachable at " + cfgHost + ". Open Connection Doctor.");
             } finally {
                 if (isCurrentSession()) {
                     pauseBrowserStream(false, false);
@@ -1069,6 +1088,105 @@ public final class CastService extends Service {
             otaStatus = "Vehicle transfer failed: " + e.getMessage();
             broadcastState(isRunning, activeMode, lastStatus);
         }
+    }
+
+    /** Automatically discovers the Acura Hackura receiver over Wi-Fi, Hotspot (swlan/ap), or Wi-Fi Direct (p2p). */
+    static String discoverVehicleIp(Context ctx) {
+        if (ctx == null) return null;
+        byte[] query;
+        try { query = "HKMR_DISCOVER|2".getBytes("UTF-8"); } catch (Exception e) { return null; }
+        ConnectivityManager cm = (ConnectivityManager) ctx.getApplicationContext().getSystemService(Context.CONNECTIVITY_SERVICE);
+        if (cm != null) {
+            Network[] nets = cm.getAllNetworks();
+            if (nets != null) {
+                for (Network network : nets) {
+                    NetworkCapabilities caps = cm.getNetworkCapabilities(network);
+                    if (caps == null || !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
+                            || caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) continue;
+                    try (java.net.DatagramSocket sock = new java.net.DatagramSocket()) {
+                        network.bindSocket(sock);
+                        sock.setBroadcast(true);
+                        sock.setSoTimeout(900);
+                        sock.send(new java.net.DatagramPacket(query, query.length,
+                            InetAddress.getByName("255.255.255.255"), 5298));
+                        LinkProperties lp = cm.getLinkProperties(network);
+                        if (lp != null) {
+                            for (LinkAddress la : lp.getLinkAddresses()) {
+                                InetAddress bcast = subnetBroadcast(la.getAddress(), la.getPrefixLength());
+                                if (bcast != null) {
+                                    try { sock.send(new java.net.DatagramPacket(query, query.length, bcast, 5298)); }
+                                    catch (Exception ignored) { }
+                                }
+                            }
+                        }
+                        java.net.DatagramPacket reply = new java.net.DatagramPacket(new byte[256], 256);
+                        sock.receive(reply);
+                        String data = new String(reply.getData(), 0, reply.getLength(), "UTF-8");
+                        if (validDiscoveryReply(data, reply.getPort()) && reply.getAddress() instanceof Inet4Address) {
+                            return reply.getAddress().getHostAddress();
+                        }
+                    } catch (Exception ignored) { }
+                }
+            }
+        }
+        try {
+            java.util.Enumeration<NetworkInterface> ifaces = NetworkInterface.getNetworkInterfaces();
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                NetworkInterface ni = ifaces.nextElement();
+                String n = ni.getName();
+                if (!(n.startsWith("wlan") || n.startsWith("p2p") || n.startsWith("swlan") || n.startsWith("ap"))
+                        || !ni.isUp() || ni.isLoopback()) continue;
+                for (java.net.InterfaceAddress ia : ni.getInterfaceAddresses()) {
+                    if (!(ia.getAddress() instanceof Inet4Address)) continue;
+                    try (java.net.DatagramSocket sock = new java.net.DatagramSocket(new InetSocketAddress(ia.getAddress(), 0))) {
+                        sock.setBroadcast(true);
+                        sock.setSoTimeout(800);
+                        InetAddress bcast = ia.getBroadcast();
+                        if (bcast != null) {
+                            sock.send(new java.net.DatagramPacket(query, query.length, bcast, 5298));
+                        }
+                        if (ia.getAddress().getHostAddress().startsWith("192.168.49.")) {
+                            sock.send(new java.net.DatagramPacket(query, query.length,
+                                InetAddress.getByName("192.168.49.1"), 5298));
+                        }
+                        java.net.DatagramPacket reply = new java.net.DatagramPacket(new byte[256], 256);
+                        sock.receive(reply);
+                        String data = new String(reply.getData(), 0, reply.getLength(), "UTF-8");
+                        if (validDiscoveryReply(data, reply.getPort()) && reply.getAddress() instanceof Inet4Address) {
+                            return reply.getAddress().getHostAddress();
+                        }
+                    } catch (Exception ignored) { }
+                }
+            }
+        } catch (Exception ignored) { }
+        return null;
+    }
+
+    static boolean validDiscoveryReply(String data, int port) {
+        if (data == null || port != 5298) return false;
+        String[] parts = data.split("[|]", -1);
+        if (parts.length != 4 || !"HKMR_HERE".equals(parts[0]) || !"5299".equals(parts[2])) return false;
+        if (!parts[3].matches("[a-zA-Z0-9 _.-]{1,48}")) return false;
+        String[] octs = parts[1].split("[.]", -1);
+        if (octs.length != 4) return false;
+        for (String o : octs) {
+            if (!o.matches("0|[1-9][0-9]{0,2}") || Integer.parseInt(o) > 255) return false;
+        }
+        int first = Integer.parseInt(octs[0]);
+        return first > 0 && first != 127 && first < 224;
+    }
+
+    private static InetAddress subnetBroadcast(InetAddress addr, int prefix) {
+        if (!(addr instanceof Inet4Address) || prefix < 1 || prefix > 30) return null;
+        byte[] ip = addr.getAddress();
+        int v = ((ip[0] & 0xFF) << 24) | ((ip[1] & 0xFF) << 16) | ((ip[2] & 0xFF) << 8) | (ip[3] & 0xFF);
+        int mask = -1 << (32 - prefix);
+        int b = v | ~mask;
+        try {
+            return InetAddress.getByAddress(new byte[] {
+                (byte) (b >>> 24), (byte) (b >>> 16), (byte) (b >>> 8), (byte) b
+            });
+        } catch (Exception e) { return null; }
     }
 
     private void sendLauncherConfig() {

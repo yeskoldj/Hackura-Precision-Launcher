@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.8** | Update from the app | **Yes: mirror36 (1-Tap Wi-Fi OTA)** — Quick Switcher, Adaptive App Layout, Multi-Driver Profiles, Smart Connectivity & Auto-Updates |
 | **5.6.7** | Update from the app | Nothing to do if you have **mirror35** (Windows 1-click installer + Canadian `incremental 168` compat) |
 | **5.6.6** | Update from the app | **Yes: mirror35 (Universal Zero-OEM)** — 1-tap GitHub OTA from phone after 1-time install |
 | **5.6.5** | Update from the app | **Yes: mirror33**, via Wi-Fi OTA (once enabled) or computer |
@@ -24,6 +25,23 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.8 / Vehicle mirror36] - 2026-12-28
+
+Delivers **Adaptive App Panel Layout**, **Quick Switcher (Alt+Tab)**, **Multi-Driver Profiles**, **Smart Connectivity + Connection Doctor**, **Smart Update Center**, and the **Redesigned What’s New** discovery experience across both vehicle and phone. Updates from `mirror35` install over Wi-Fi OTA in 1 tap from Hackura Launcher (no laptop needed).
+
+### Added
+- **Adaptive App Panel Layout (`Cockpit Menu → Home & Layout → App Panels`):** `Fixed` (classic 4×2, default) and `Adaptive` layout modes dynamically resizing panels across 0, 1, 2, 3, 4, 5, 6, and >6 paginated apps, individual ON/OFF visibility toggles for every app (hidden apps stay installed and keep settings), clean 0-app empty state with **Manage Apps** / **Restore Default Layout**, and live miniature preview inside Cockpit Menu.
+- **Quick Switcher / Alt+Tab Overlay (`Cockpit Menu → Controls → Side Panel Button`):** configurable `Direct Cycle` (default), `Quick Switcher` (short press), and `Hybrid` (short press cycles immediately; ~0.7s hold opens Quick Switcher) modes, dynamic deduplicated sessions (Fullscreen Android Auto, Precision Launcher, active Split Screen, up to 4 Warm Standby Car Browser apps), horizontal scrolling, parked-only preview thumbnails (Drive-Safe icon cards while moving), Direct & Trackpad pointer support, Back dismiss without switching, configurable inactivity timeout, and Live Preview.
+- **Multi-Driver Profiles (`Cockpit Menu → Home & Layout → Driver` & `docs/MULTI-DRIVER-GUIDE.md`):** up to 3 independent driver profiles with automatic per-phone recognition (`driverId`), manual switching, isolated themes/wallpapers/clocks/layouts/visible apps/units, and private per-phone Car Browser accounts.
+- **Smart Connectivity & Connection Doctor (`CastService`, `MainActivity`):** automatic UDP Wi-Fi/Hotspot vehicle IP discovery & stale-IP recovery in Standby after 2 failed retries, plus a 1-tap **Connection Doctor** diagnosing Bluetooth, Wi-Fi/Hotspot, VPN interference, TCP port `5299` reachability, and Android battery optimization (`Unrestricted`).
+- **Smart Update Center (`AppUpdater`, `UpdateCheckJobService`, `CarLauncherView`):** lightweight 24h `JobScheduler` background update checks, non-spam native Android update notifications (phone-only, vehicle-only, or combined), subtle vehicle header update pill (`Update mirrorXX ready`), accurate up-to-date messaging, and Developer/Tester-gated manual APK sideload under `Settings`.
+- **Redesigned What’s New (`shared/release-notes.json`, `CarNews`, `WhatsNew`):** synchronized versioned schema powering scannable feature discovery cards (summary, how to use, exact settings path, control-change badges, scope/requirement badges), parked-only vehicle auto-show once per update, and a separate Technical Changelog view.
+- **Consolidated Roadmap (`ROADMAP.md`):** unified roadmap tracking shipped features, upcoming milestones (`Smart Resume`, `Quick Actions`, `Cockpit Layout Presets`, native `$0` telemetry expansion, future OBD-II research), and community testing workflow.
+
+### Fixed
+- **Windows Step 4 Hidden `Continue?` Prompt (`install-hackura-launcher.ps1`):** streams interactive vehicle actions (`StageUniversal`, `Build`, `Install`) live without stdout buffering so `Continue? [y/N]` prompts never deadlock, and guards null Windows env vars (`USERPROFILE`/`LOCALAPPDATA`) on cross-platform `pwsh`.
+- **Legacy `owner-key` OTA Mismatch Guidance (`VehicleOtaManager.java`):** explains clearly how to run the one-time USB migration (`Y` at Step 3/4) to switch onto the Universal Zero-OEM OTA signing certificate.
 
 ## [Phone 5.6.7 / Vehicle mirror35] - 2026-12-28
 

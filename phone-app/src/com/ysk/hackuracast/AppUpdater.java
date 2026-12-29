@@ -87,12 +87,37 @@ final class AppUpdater {
     }
 
     static void checkOncePerDay(Context c) {
+        scheduleDailyCheck(c);
         SharedPreferences p = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
         if (Math.abs(System.currentTimeMillis() - p.getLong("checked", 0L)) > DAY_MS) check(c, false);
     }
 
+    /** Schedules an idempotent 24-hour JobScheduler check so updates are detected without opening the app. */
+    static void scheduleDailyCheck(Context context) {
+        try {
+            Context c = context.getApplicationContext();
+            android.app.job.JobScheduler js = (android.app.job.JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
+            if (js == null) return;
+            if (js.getPendingJob(UpdateCheckJobService.JOB_ID) != null) return;
+            android.content.ComponentName cn = new android.content.ComponentName(c, UpdateCheckJobService.class);
+            android.app.job.JobInfo info = new android.app.job.JobInfo.Builder(UpdateCheckJobService.JOB_ID, cn)
+                .setPeriodic(DAY_MS)
+                .setRequiredNetworkType(android.app.job.JobInfo.NETWORK_TYPE_ANY)
+                .setPersisted(true)
+                .build();
+            js.schedule(info);
+        } catch (Throwable ignored) { }
+    }
+
     static void check(final Context context, final boolean asked) {
-        if (busy) return;
+        checkAsync(context, asked, null);
+    }
+
+    static void checkAsync(final Context context, final boolean asked, final Runnable onDone) {
+        if (busy) {
+            if (onDone != null) onDone.run();
+            return;
+        }
         busy = true;
         final Context c = context.getApplicationContext();
         if (asked) say(c, "Checking GitHub\u2026");
@@ -115,12 +140,62 @@ final class AppUpdater {
                 int carVer = c.getSharedPreferences("hackura_cast_prefs", Context.MODE_PRIVATE).getInt("car_version", 0);
                 busy = false;
                 say(c, formatCheckStatus(available, vFound, carVer, asked));
+                notifyIfUpdateAvailable(c, available, vFound, carVer);
             } catch (Exception e) {
                 Log.w(TAG, "CHECK_ERR " + e);
                 busy = false;
                 say(c, asked ? "Could not reach GitHub. Check your internet connection." : "");
+            } finally {
+                if (onDone != null) onDone.run();
             }
         } }, "Hackura-update-check").start();
+    }
+
+    /** Posts a single non-spam Android notification when a newer phone or vehicle update is found. */
+    private static void notifyIfUpdateAvailable(Context c, Release phoneUpd, VehicleRelease vehRel, int carVer) {
+        boolean hasPhone = phoneUpd != null;
+        boolean hasVeh = vehRel != null && carVer > 0 && vehRel.mirrorVersion > carVer;
+        if (!hasPhone && !hasVeh) return;
+        String key = (hasPhone ? phoneUpd.version : "-") + "/m" + (hasVeh ? vehRel.mirrorVersion : 0);
+        SharedPreferences p = c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE);
+        if (key.equals(p.getString("notified_key", ""))) return;
+        try {
+            android.app.NotificationManager nm = (android.app.NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE);
+            if (nm == null) return;
+            String chId = "hackura_updates";
+            if (Build.VERSION.SDK_INT >= 26) {
+                android.app.NotificationChannel ch = new android.app.NotificationChannel(
+                    chId, "Hackura Updates", android.app.NotificationManager.IMPORTANCE_DEFAULT);
+                ch.setDescription("Alerts when a new Hackura Launcher or Acura vehicle update is published.");
+                nm.createNotificationChannel(ch);
+            }
+            String title;
+            String text;
+            if (hasPhone && hasVeh) {
+                title = "Hackura Update Ready: v" + phoneUpd.version + " & mirror" + vehRel.mirrorVersion;
+                text = "Tap to update your phone app and send vehicle mirror" + vehRel.mirrorVersion + " over Wi-Fi.";
+            } else if (hasPhone) {
+                title = "Hackura Phone Update Ready: v" + phoneUpd.version;
+                text = "Phone app update available. Tap to review What's New and install.";
+            } else {
+                title = "Acura Vehicle Update Ready: mirror" + vehRel.mirrorVersion;
+                text = "Connect Hands-Free Standby and tap Download & Update Vehicle (no laptop needed).";
+            }
+            Intent open = new Intent(c, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT | (Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE : 0);
+            PendingIntent pi = PendingIntent.getActivity(c, 4043, open, flags);
+            android.app.Notification.Builder b = Build.VERSION.SDK_INT >= 26
+                ? new android.app.Notification.Builder(c, chId)
+                : new android.app.Notification.Builder(c);
+            b.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(title)
+                .setContentText(text)
+                .setStyle(new android.app.Notification.BigTextStyle().bigText(text))
+                .setAutoCancel(true)
+                .setContentIntent(pi);
+            nm.notify(4043, b.build());
+            p.edit().putString("notified_key", key).apply();
+        } catch (Throwable ignored) { }
     }
 
     /** Formats the update-check status line, comparing the vehicle release against the car's installed mirror version. */

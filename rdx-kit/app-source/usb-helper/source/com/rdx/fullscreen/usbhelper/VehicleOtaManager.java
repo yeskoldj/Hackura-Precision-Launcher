@@ -198,7 +198,7 @@ public final class VehicleOtaManager {
         String normCandCert = normHex(candCertSha256);
         if (normInstCert.length() == 0 || normCandCert.length() == 0 || !normInstCert.equals(normCandCert)) {
             return new ValidationResult(false, "ERR_SIGNER_MISMATCH",
-                "Signing certificate mismatch (would fail in-place update): installed=" + normInstCert + " candidate=" + normCandCert,
+                "Signing certificate mismatch (would fail in-place update — if upgrading from an older per-owner build, run the laptop installer once and press Y to switch to Universal Zero-OEM): installed=" + normInstCert + " candidate=" + normCandCert,
                 normActual, normCandCert, candVersionCode, candVersionName);
         }
         if (candMinSdk > 0 && candMinSdk > deviceSdkInt) {

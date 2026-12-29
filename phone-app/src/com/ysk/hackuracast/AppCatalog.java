@@ -134,11 +134,23 @@ public final class AppCatalog {
         } catch (Exception ignored) { }
     }
 
+    /** Stable per-phone UUID so the vehicle automatically recognizes each driver's profile. */
+    public static String phoneDriverId(Context ctx) {
+        SharedPreferences sp = ctx.getSharedPreferences("hackura_cast_prefs", Context.MODE_PRIVATE);
+        String id = sp.getString("phone_driver_id", "");
+        if (id == null || id.trim().isEmpty()) {
+            id = java.util.UUID.randomUUID().toString();
+            sp.edit().putString("phone_driver_id", id).apply();
+        }
+        return id;
+    }
+
     /** Produces the compact JSON payload sent to the RDX CarLauncherView (enabled apps in exact order). */
     public static String toRdxSyncJson(Context ctx) {
         State st = load(ctx);
         try {
             JSONObject obj = new JSONObject();
+            obj.put("driverId", phoneDriverId(ctx));
             obj.put("theme", st.themeId);
             obj.put("startInLauncher", st.startInLauncher);
             obj.put("vehicleLatest", AppUpdater.latestVehicle(ctx));

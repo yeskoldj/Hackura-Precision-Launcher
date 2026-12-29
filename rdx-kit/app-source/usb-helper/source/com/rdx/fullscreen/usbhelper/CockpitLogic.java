@@ -14,6 +14,32 @@ final class CockpitLogic {
         return driver == 0 ? name : "driver" + driver + "." + name;
     }
 
+    /**
+     * Automatic multi-driver profile recognition (slots 0..2):
+     * - Existing bound phoneId always resolves back to its exact slot.
+     * - First phone binds to currentDriver if unbound (preserves single-driver users 100%).
+     * - Second/third authorized phone auto-claims the next free slot without overwriting Driver 1.
+     */
+    static int resolveDriverSlot(String[] boundIds, String incomingId, int currentDriver) {
+        int cur = Math.max(0, Math.min(2, currentDriver));
+        if (boundIds == null || boundIds.length < 3 || incomingId == null || incomingId.trim().isEmpty()) return cur;
+        String id = incomingId.trim();
+        for (int i = 0; i < 3; i++) {
+            if (id.equals(boundIds[i])) return i;
+        }
+        if (boundIds[cur] == null || boundIds[cur].isEmpty()) {
+            boundIds[cur] = id;
+            return cur;
+        }
+        for (int i = 0; i < 3; i++) {
+            if (boundIds[i] == null || boundIds[i].isEmpty()) {
+                boundIds[i] = id;
+                return i;
+            }
+        }
+        return cur;
+    }
+
     static List<String> arrange(List<String> catalog, List<String> saved, Set<String> favorites) {
         List<String> merged = new ArrayList<String>();
         for (String id : saved) if (catalog.contains(id) && !merged.contains(id)) merged.add(id);

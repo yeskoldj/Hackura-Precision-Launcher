@@ -1,0 +1,51 @@
+# Hackura Precision Launcher — Consolidated Development Roadmap
+
+This document tracks shipped releases, active roadmap milestones, known issues, and community testing priorities for **Hackura Precision Launcher** (Acura RDX 2019–2021 & TLX 2021–2023, DENSO `gen1CBD_HS`, Android 5.1.1 API 22).
+
+## Release & Community Testing Workflow
+- **Official Releases (`GitHub Releases` + 1-Tap Wi-Fi OTA):** Published automatically once all host regression suites, API 22 checks, APK builds, and production signing verification pass.
+- **Hotfixes:** Confirmed community bugs are addressed rapidly through incremental hotfix releases without breaking settings persistence or OTA continuity.
+- **Compatibility Policy:** Every firmware profile in `rdx-kit/installer/compat-profiles.json` is explicit (no wildcards). Canadian RDX `incremental 168` is verified for vehicle install & OTA continuity; full long-term community telemetry continues to be monitored.
+- **Safeguards:** Zero new global parked-only restrictions on existing supported features; existing OEM priority interfaces (reverse camera, OEM warnings, Diagnostics combo) and the operator responsibility notice are always preserved.
+
+---
+
+## Shipped & Completed
+
+### `v5.6.8-mirror36`
+- **Adaptive App Panel Layout:** Fixed (4×2 default) & Adaptive (0, 1, 2, 3, 4, 5, 6, >6 paginated) layouts with individual ON/OFF visibility toggles, clean 0-app empty state, Restore Default, and Cockpit Menu Live Preview.
+- **Quick Switcher (Alt+Tab):** Configurable Side Panel Button (`Direct Cycle`, `Quick Switcher`, `Hybrid` short-cycle + ~0.7s hold), dynamic deduplicated sessions (AA, Launcher, active Split Screen, up to 4 Warm Standby apps), Direct & Trackpad support, Back dismiss, configurable timeout, and Live Preview.
+- **Redesigned What's New:** Shared versioned schema (`shared/release-notes.json`) across vehicle & phone with concise feature cards, control/gesture highlights, exact navigation paths, parked-only vehicle auto-show, and separate Technical Changelog.
+- **Smart Connectivity & Connection Doctor:** Automatic UDP Wi-Fi/Hotspot vehicle discovery & stale-IP recovery in Standby, plus 1-tap Connection Doctor (Bluetooth, Wi-Fi/Hotspot, VPN check, TCP 5299 probe, Battery Unrestricted check).
+- **Smart Update Center:** 24h `JobScheduler` automatic update checks, non-spam native mobile notifications (clearly indicating phone/vehicle/combined updates), vehicle header update pill, accurate up-to-date status, and Developer/Tester-gated manual APK sideload.
+- **Multi-Driver Profiles (Up to 3 Drivers):** Automatic driver recognition via per-phone `driverId` + manual profile switching in `Cockpit Menu → Home & Layout → Driver`, isolated per-driver config/theme/wallpaper/layout/apps, plus [docs/MULTI-DRIVER-GUIDE.md](docs/MULTI-DRIVER-GUIDE.md).
+
+### `v5.6.7-mirror35` & Earlier
+- Universal Zero-OEM Vehicle APK (`OemAssetLoader`, zero bundled OEM binaries), 1-Tap GitHub Phone-to-Car Wi-Fi OTA, Canadian RDX `inc168` profile, Windows 1-click `.cmd` installer with PS 5.1/7+ ADB recovery and live interactive Step 4 prompts, Fullscreen 6-Category Cockpit Menu, Native Sport Cockpit & 120×120 OEM Cluster MID gauges, Trackpad mode & right-edge scroll, Split Screen (Coolwalk + AA 18.3 Cielo + Light Mode).
+
+---
+
+## Upcoming Coordinated Releases
+
+### Next Milestone — `v5.6.9 / mirror37` (Smart Resume, Quick Actions & Layout Presets)
+- **Smart Resume:** Restore the previous compatible cockpit session (Launcher / AA / active Car App / Split Screen) cleanly across reconnections and restarts while preserving Warm Standby apps without unnecessary reloads.
+- **Quick Actions:** Compact customizable shortcut bar for Connectivity status, Reconnect, Layout mode, Brightness, App Switcher, and Update status (without duplicating existing controls).
+- **Cockpit Layout Presets:** `Minimal`, `Standard`, `Full`, and `Custom` presets integrated with Adaptive App Layout and per-driver profiles.
+- **Linux / macOS Installer Parity:** Bring interactive phone recovery (`[R/S/C]`) to `install-hackura-launcher.sh`.
+
+### Milestone — `v5.7.0 / mirror38` (Native $0 Sport Cockpit & Cluster MID Expansion)
+*Strict rule: never display estimated or unsupported values as genuine OEM data.*
+- **Performance Telemetry Suite:** `0–30`, `0–60`, `0–100 km/h`, `1/8 mi`, `1/4 mi`, braking distance, and **Peak G-Force Hold** (using verified `com.honda.auto.autovcs.g_forces` + GPS).
+- **Visual Speed Limit & Route Weather:** Native speed-limit sign rendering in the 120×120 MID (from verified OEM nav info) + phone-synced exterior weather widget for Launcher & MID top line.
+- **Native Climate & Additional OEM Investigation:** Audit remaining unprotected Honda/Acura broadcasts (`com.honda.auto.*`) on `gen1CBD_HS` for genuine read-only climate/vehicle state.
+
+### Future Research Only — Bluetooth OBD-II Integration
+*Research-only phase: no hardware purchase or app dependencies until adapter testing begins.*
+- Target architecture: read-only ELM327 / OBDLink Bluetooth provider feeding the existing `TelemetryBus` (RPM, shift indicator, Turbo Boost PSI for 2.0T/3.0T, Coolant/Oil/IAT temperatures, battery voltage, throttle %, read-only DTC viewer in Sport View).
+
+---
+
+## Known Issues & Limitations
+- **Legacy `owner-key` → Universal Zero-OEM Migration:** Cars running pre-`mirror35` per-owner signed builds require one final USB laptop install (press `Y` at Step 3/4) to switch signing certificates; all subsequent releases update over Wi-Fi OTA with 1 tap.
+- **Single-Touch Hardware Pad:** The Acura True Touchpad Interface reports a single contact point; multi-touch gestures are unsupported by hardware.
+- **Factory Acura OTA:** Owners must disable Acura factory Auto Download (`System Updates → MENU → Auto Download OFF`) to prevent OEM updates from modifying `/system`.

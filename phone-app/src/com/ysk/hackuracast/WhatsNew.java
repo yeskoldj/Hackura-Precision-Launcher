@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 35;
+    static final int LATEST_VEHICLE = 36;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -70,6 +70,20 @@ final class WhatsNew {
             "Cockpit Menu -> Home & Layout -> App Panels",
             "grid", "vehicle", 36, "5.6.8", false),
         new Highlight(
+            "multi_driver",
+            "Multi-Driver Profiles",
+            "Up to 3 drivers share one Acura with separate names, themes, wallpapers, layouts, and visible apps.",
+            "Install Hackura Launcher on each driver's phone; connecting Standby auto-loads their profile, or switch manually in Home & Layout.",
+            "Cockpit Menu -> Home & Layout -> Driver",
+            "driver", "both", 36, "5.6.8", false),
+        new Highlight(
+            "smart_connect",
+            "Smart Connectivity & Auto-Updates",
+            "Auto-discovers changed hotspot IPs, checks for updates daily with notifications, and diagnoses issues in Connection Doctor.",
+            "Tap Connection Doctor on the phone app for live Bluetooth, Hotspot, VPN, port 5299, and battery checks.",
+            "Phone App -> Connection Doctor  |  Updates",
+            "ota", "both", 36, "5.6.8", false),
+        new Highlight(
             "wifi_ota",
             "1-Tap Wi-Fi Vehicle Updates",
             "Download official Universal Zero-OEM vehicle updates on your phone and install them on your Acura over Wi-Fi.",
@@ -83,27 +97,13 @@ final class WhatsNew {
             "Pick a MID gauge style and top line; Google Maps and Waze turn arrows automatically take priority during navigation.",
             "Cockpit Menu -> Cluster & Sport -> MID Gauge",
             "gauge", "vehicle", 28, "5.6", false),
-        new Highlight(
-            "trackpad_scroll",
-            "Trackpad Mode & Side-Edge Scroll",
-            "Use an optional laptop-style relative cursor and smooth right-edge scrolling across Android Auto and Car Apps.",
-            "Slide anywhere on the touchpad to move the cursor and press to click, or keep Direct 1:1 mode as default.",
-            "Cockpit Menu -> Controls -> Pointer Mode",
-            "touchpad", "vehicle", 26, "5.4", true),
-        new Highlight(
-            "split_screen",
-            "Split Screen (AA + Car App)",
-            "Keep your streaming app visible beside Android Auto maps with full touchpad control on both sides.",
-            "Tap Map in the video bar or press the side-panel button while a Car App is open to switch between Fullscreen and Split.",
-            "Cockpit Menu -> Apps & Media -> Split Screen Size",
-            "split", "both", 25, "5.3", false),
     };
 
     static final MinorFix[] MINOR_FIXES = {
-        new MinorFix(36, "both", "Redesigned What's New discovery cards (parked-only auto-show on the car) with full technical changelog kept separate."),
+        new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
         new MinorFix(0, "phone", "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."),
-        new MinorFix(35, "both", "Windows 1-click installer (install-hackura-launcher.cmd), live interactive install prompts, and verified Canadian RDX firmware 168 support."),
-        new MinorFix(35, "vehicle", "Auto-release overlay before PackageInstaller so Android's Install button responds on the first touchpad tap while parked."),
+        new MinorFix(36, "vehicle", "Clearer legacy per-owner signing mismatch guidance in VehicleOtaManager plus subtle vehicle header badge when a newer OTA is ready."),
+        new MinorFix(35, "both", "Windows 1-click installer (install-hackura-launcher.cmd), live interactive Step 4 prompts, and Canadian RDX firmware 168 compatibility."),
     };
 
     /** Returns only highlights published or already present on the connected car (never advertises unavailable features). */
@@ -125,6 +125,11 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.8", "36",
+            "36|Quick Switcher (Alt+Tab): switch between Android Auto, Precision Launcher, Split Screen, and warm apps from one horizontal overlay with Direct Cycle, Quick Switcher, and Hybrid (~0.7s hold) side-panel modes (Cockpit Menu \u2192 Controls \u2192 Side Panel Button).",
+            "36|Adaptive App Panel Layout: hide unused apps with ON/OFF toggles and dynamically resize remaining panels across 0\u20136+ apps with live preview (Cockpit Menu \u2192 Home & Layout \u2192 App Panels).",
+            "36|Multi-Driver Profiles: up to 3 drivers share one Acura with automatic per-phone recognition, isolated themes/wallpapers/layouts/apps, and manual profile switching (Cockpit Menu \u2192 Home & Layout \u2192 Driver).",
+            "|Smart Connectivity & Connection Doctor: automatic Wi-Fi/Hotspot vehicle discovery on stale IP, live Bluetooth/Hotspot/VPN/port 5299/battery diagnostics, daily background update notifications, and redesigned What\u2019s New discovery cards."},
         {"5.6.7", "",
             "|Windows 1-Click Installer (`install-hackura-launcher.cmd`): double-click guided install with automatic process-scoped ExecutionPolicy, PS 5.1/7+ ADB daemon stderr safety, automatic phone connection recovery (Retry / Skip / Cancel without reinstalling the car), and diagnostic logs.",
             "|Confirmed Acura RDX Canada firmware (`incremental 168`) compatibility profile on the single official OTA channel, plus updated Acura factory OTA prevention & connectivity documentation. Vehicle stays on mirror35."},
@@ -210,6 +215,9 @@ final class WhatsNew {
         {"", "Themes and wallpaper", "Choose the color of the launcher here and send your own photo as wallpaper."},
         {"16", "Cockpit Menu", "In the car: clock design, panel side, icon style, app order, touchpad and audio."},
         {"", "Screen Mirror", "Shows the whole phone screen in the car, for apps that only exist on the phone."},
+        {"36", "Quick Switcher (Alt+Tab)", "Switch between Android Auto, Precision Launcher, Split Screen, and up to 4 Warm Standby apps from one overlay (Cockpit Menu \u2192 Controls \u2192 Side Panel Button)."},
+        {"36", "Adaptive App Layout", "Hide unused apps and dynamically resize remaining panels (1\u20136+ apps) with live preview in Cockpit Menu \u2192 Home & Layout \u2192 App Panels."},
+        {"36", "Multi-Driver Profiles", "Up to 3 drivers share one Acura with automatic per-phone profile loading, separate themes/wallpapers/layouts, and private Car Browser logins."},
         {"35", "1-Tap GitHub Vehicle OTA", "Download official Universal Zero-OEM vehicle updates directly from GitHub in this app and install on your Acura over Wi-Fi \u2014 never need a laptop again."},
         {"33", "Phone Wi-Fi Vehicle Updates", "Send signed vehicle updates from this app over Wi-Fi and install from Cockpit Menu \u2192 System \u2192 Updates \u2014 no laptop needed after initial setup."},
         {"33", "Native Sport Cockpit & G-Meter", "Live OEM G-Force radar, IDS Drive Mode theme sync, automatic Day/Night, fullscreen Sport View, and sharp 120\u00D7120 Sport MID gauges."},
