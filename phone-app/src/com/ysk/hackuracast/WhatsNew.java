@@ -5,8 +5,123 @@ package com.ysk.hackuracast;
  * "22|text" needs vehicle mirror22 or newer; "|text" works with any vehicle version.
  */
 final class WhatsNew {
+    /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
+    static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
     static final int LATEST_VEHICLE = 35;
+
+    static final class Highlight {
+        final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
+        final int minVehicle;
+        final boolean controlChange;
+
+        Highlight(String id, String title, String summary, String howTo, String settingsPath,
+                  String icon, String scope, int minVehicle, String minPhone, boolean controlChange) {
+            this.id = id;
+            this.title = title;
+            this.summary = summary;
+            this.howTo = howTo;
+            this.settingsPath = settingsPath;
+            this.icon = icon;
+            this.scope = scope;
+            this.minVehicle = minVehicle;
+            this.minPhone = minPhone;
+            this.controlChange = controlChange;
+        }
+
+        String availabilityBadge(int carVer) {
+            if (minVehicle > 0 && carVer > 0 && carVer < minVehicle) {
+                return "NEEDS VEHICLE MIRROR" + minVehicle;
+            }
+            if ("both".equals(scope)) return "VEHICLE + PHONE";
+            if ("phone".equals(scope)) return "PHONE APP";
+            return "VEHICLE";
+        }
+
+        boolean needsVehicleUpgrade(int carVer) {
+            return minVehicle > 0 && carVer > 0 && carVer < minVehicle;
+        }
+    }
+
+    static final class MinorFix {
+        final int minVehicle;
+        final String scope, text;
+        MinorFix(int minVehicle, String scope, String text) {
+            this.minVehicle = minVehicle;
+            this.scope = scope;
+            this.text = text;
+        }
+    }
+
+    /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
+    static final Highlight[] HIGHLIGHTS = {
+        new Highlight(
+            "quick_switcher",
+            "Quick Switcher",
+            "Switch between Android Auto, Precision Launcher, Split Screen, and warm apps from one Alt+Tab overlay.",
+            "In Hybrid mode, press the side-panel button to cycle or hold (~0.7s) to open the switcher. Press again to advance or Back to close.",
+            "Cockpit Menu -> Controls -> Side Panel Button",
+            "switcher", "vehicle", 36, "5.6.8", true),
+        new Highlight(
+            "adaptive_layout",
+            "Adaptive Layout",
+            "Hide unused apps and automatically resize your remaining panels to fill the 1920x720 stage.",
+            "Switch Layout Mode to Adaptive, toggle any app ON/OFF, and check the live preview before leaving the menu.",
+            "Cockpit Menu -> Home & Layout -> App Panels",
+            "grid", "vehicle", 36, "5.6.8", false),
+        new Highlight(
+            "wifi_ota",
+            "1-Tap Wi-Fi Vehicle Updates",
+            "Download official Universal Zero-OEM vehicle updates on your phone and install them on your Acura over Wi-Fi.",
+            "Connect in Hands-Free Standby, tap Download & Update Vehicle in the phone app, then tap Install while parked.",
+            "Phone App -> Updates  |  Cockpit Menu -> System -> Updates",
+            "ota", "both", 35, "5.6.6", false),
+        new Highlight(
+            "cluster_mid",
+            "OEM Cluster MID & Sport View",
+            "Show live digital speed, Sport Arc, 0-60 Timer, or turn-by-turn nav arrows directly inside the Acura speedometer MID.",
+            "Pick a MID gauge style and top line; Google Maps and Waze turn arrows automatically take priority during navigation.",
+            "Cockpit Menu -> Cluster & Sport -> MID Gauge",
+            "gauge", "vehicle", 28, "5.6", false),
+        new Highlight(
+            "trackpad_scroll",
+            "Trackpad Mode & Side-Edge Scroll",
+            "Use an optional laptop-style relative cursor and smooth right-edge scrolling across Android Auto and Car Apps.",
+            "Slide anywhere on the touchpad to move the cursor and press to click, or keep Direct 1:1 mode as default.",
+            "Cockpit Menu -> Controls -> Pointer Mode",
+            "touchpad", "vehicle", 26, "5.4", true),
+        new Highlight(
+            "split_screen",
+            "Split Screen (AA + Car App)",
+            "Keep your streaming app visible beside Android Auto maps with full touchpad control on both sides.",
+            "Tap Map in the video bar or press the side-panel button while a Car App is open to switch between Fullscreen and Split.",
+            "Cockpit Menu -> Apps & Media -> Split Screen Size",
+            "split", "both", 25, "5.3", false),
+    };
+
+    static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(36, "both", "Redesigned What's New discovery cards (parked-only auto-show on the car) with full technical changelog kept separate."),
+        new MinorFix(0, "phone", "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."),
+        new MinorFix(35, "both", "Windows 1-click installer (install-hackura-launcher.cmd), live interactive install prompts, and verified Canadian RDX firmware 168 support."),
+        new MinorFix(35, "vehicle", "Auto-release overlay before PackageInstaller so Android's Install button responds on the first touchpad tap while parked."),
+    };
+
+    /** Returns only highlights published or already present on the connected car (never advertises unavailable features). */
+    static java.util.List<Highlight> visibleHighlights(int car) {
+        java.util.List<Highlight> out = new java.util.ArrayList<Highlight>();
+        for (Highlight h : HIGHLIGHTS) {
+            if (show(h.minVehicle, car)) out.add(h);
+        }
+        return out;
+    }
+
+    static java.util.List<MinorFix> visibleMinorFixes(int car) {
+        java.util.List<MinorFix> out = new java.util.ArrayList<MinorFix>();
+        for (MinorFix f : MINOR_FIXES) {
+            if (show(f.minVehicle, car)) out.add(f);
+        }
+        return out;
+    }
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {

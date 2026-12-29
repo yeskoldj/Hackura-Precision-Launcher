@@ -266,7 +266,9 @@ public final class CarLauncherView extends FrameLayout {
     /** Scrolls the active fullscreen Cockpit Menu or Hackura Settings pane via the Acura right-side scroll strip. */
     public void onSideStripScroll(int dy) {
         if (dy == 0) return;
-        if (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE && settingsView != null) {
+        if (newsOverlay != null && newsPanelScroll != null) {
+            newsPanelScroll.smoothScrollBy(0, dy);
+        } else if (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE && settingsView != null) {
             settingsView.scrollByDelta(dy);
         } else if (menuOverlay != null && menuOverlay.getVisibility() == View.VISIBLE && menuPanelScroll != null) {
             menuPanelScroll.smoothScrollBy(0, dy);
@@ -341,6 +343,26 @@ public final class CarLauncherView extends FrameLayout {
     /** 0 = Fixed (classic 4x2), 1 = Adaptive (dynamic 1..6 per page). */
     int layoutMode() {
         return CockpitLogic.normalizeLayoutMode(setting("layout_mode", CockpitLogic.LAYOUT_FIXED));
+    }
+
+    int sidePanelButtonMode() {
+        return QuickSwitcherLogic.normalizeMode(setting("side_btn_mode", QuickSwitcherLogic.MODE_DIRECT));
+    }
+
+    long quickSwitcherTimeoutMs() {
+        return QuickSwitcherLogic.timeoutMs(setting("switcher_timeout", QuickSwitcherLogic.TIMEOUT_8S));
+    }
+
+    boolean quickSwitcherThumbsEnabled() {
+        return setting("switcher_thumbs", 1) == 1;
+    }
+
+    int quickSwitcherOrderMode() {
+        return QuickSwitcherLogic.normalizeOrder(setting("switcher_order", QuickSwitcherLogic.ORDER_RECENT));
+    }
+
+    ThemeSpec currentTheme() {
+        return theme;
     }
 
     /** 0 = clock and music panel on the left, 1 = on the right (saved per driver). */
@@ -1517,6 +1539,7 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private FrameLayout newsOverlay;
+    private android.widget.ScrollView newsPanelScroll;
 
     private int installedVersion() {
         try {
@@ -1524,10 +1547,11 @@ public final class CarLauncherView extends FrameLayout {
         } catch (Exception e) { return 0; }
     }
 
-    /** Once per installed version. A first install sees it after accepting the safety notice. */
+    /** Auto-shows once after a successful update, ONLY while parked (never interrupts driving). */
     private void showWhatsNewAfterUpdate() {
         int now = installedVersion();
-        if (now == 0 || prefs.getInt("news_seen", 0) == now || !prefs.getBoolean(KEY_SAFETY_ACCEPTED, false)) return;
+        boolean moving = listener != null && listener.isVehicleMoving();
+        if (!CarNews.shouldAutoShow(now, prefs.getInt("news_seen", 0), prefs.getBoolean(KEY_SAFETY_ACCEPTED, false), moving)) return;
         openWhatsNew();
     }
 
@@ -1535,41 +1559,212 @@ public final class CarLauncherView extends FrameLayout {
         if (newsOverlay == null) return;
         removeView(newsOverlay);
         newsOverlay = null;
+        newsPanelScroll = null;
         prefs.edit().putInt("news_seen", installedVersion()).apply();
     }
 
     private void openWhatsNew() {
         if (newsOverlay != null) return;
         newsOverlay = new FrameLayout(getContext());
-        newsOverlay.setBackgroundColor(0xE004060B);
+        newsOverlay.setBackgroundColor(0xE804060B);
         newsOverlay.setClickable(true);
-        LinearLayout card = new LinearLayout(getContext());
+
+        final LinearLayout card = new LinearLayout(getContext());
         card.setOrientation(LinearLayout.VERTICAL);
-        card.setPadding(48, 38, 48, 36);
-        card.setBackground(makeRounded(0xFC0C111C, 28f, withAlpha(theme.accent, 0x88), 2));
-        float ns = Math.min(1.15f, menuTextScale());
-        final TextView title = newsText("", 32f * ns, Color.WHITE, true);
-        card.addView(title);
-        final TextView body = newsText("", 24f * ns, 0xFFCBD5E1, false);
-        body.setLineSpacing(ns > 1.05f ? 6f : 10f, 1f);
-        body.setPadding(0, 22, 0, 22);
-        card.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-        LinearLayout buttons = new LinearLayout(getContext());
-        final int[] page = {0};
-        final TextView back = newsButton(buttons, "Previous"), next = newsButton(buttons, "Next"), ok = newsButton(buttons, "Got it");
-        final Runnable paint = new Runnable() { @Override public void run() {
-            title.setText(CarNews.title(page[0], installedVersion()) + "   " + (page[0] + 1) + "/" + CarNews.PAGES.length);
-            body.setText(CarNews.body(page[0]));
-            back.setAlpha(page[0] == 0 ? .35f : 1f);
-            next.setAlpha(page[0] == CarNews.PAGES.length - 1 ? .35f : 1f);
-        }};
-        back.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { page[0] = CarNews.page(page[0] - 1); paint.run(); } });
-        next.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { page[0] = CarNews.page(page[0] + 1); paint.run(); } });
-        ok.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { closeWhatsNew(); } });
-        paint.run();
-        card.addView(buttons);
-        newsOverlay.addView(card, new FrameLayout.LayoutParams(1360, 600, Gravity.CENTER));
+        card.setPadding(36, 26, 36, 26);
+        card.setBackground(makeRounded(0xFC0C111C, 26f, withAlpha(theme.accent, 0x88), 2));
+
+        final float ns = Math.min(1.16f, menuTextScale());
+        final int ver = installedVersion();
+
+        // Top Header: Title + Tabs (Highlights | Technical Changelog) + Got it
+        LinearLayout hdr = new LinearLayout(getContext());
+        hdr.setOrientation(LinearLayout.HORIZONTAL);
+        hdr.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView title = newsText("What\u2019s New" + (ver > 0 ? "  \u00B7  mirror" + ver : ""), 28f * ns, Color.WHITE, true);
+        hdr.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        final TextView tabHighlights = newsTabPill("Highlights", ns);
+        final TextView tabChangelog = newsTabPill("Technical Changelog", ns);
+        LinearLayout.LayoutParams tcLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tcLp.setMargins(12, 0, 0, 0);
+        hdr.addView(tabHighlights);
+        hdr.addView(tabChangelog, tcLp);
+
+        TextView okBtn = newsText("Got it", 20f * ns, Color.WHITE, true);
+        okBtn.setGravity(Gravity.CENTER);
+        okBtn.setPadding(28, 12, 28, 12);
+        okBtn.setBackground(makeRounded(withAlpha(theme.accent, 0x44), 14f, withAlpha(theme.accent, 0xEE), 2));
+        okBtn.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { closeWhatsNew(); } });
+        LinearLayout.LayoutParams okLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        okLp.setMargins(18, 0, 0, 0);
+        hdr.addView(okBtn, okLp);
+
+        LinearLayout.LayoutParams hdrLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        hdrLp.setMargins(0, 0, 0, 18);
+        card.addView(hdr, hdrLp);
+
+        // Scrollable content body
+        final android.widget.ScrollView scroller = new android.widget.ScrollView(getContext());
+        scroller.setVerticalScrollBarEnabled(false);
+        scroller.setFillViewport(true);
+        newsPanelScroll = scroller;
+        final LinearLayout body = new LinearLayout(getContext());
+        body.setOrientation(LinearLayout.VERTICAL);
+        scroller.addView(body);
+        card.addView(scroller, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        final int[] tab = {0}; // 0 = Feature Discovery Highlights, 1 = Full Technical Changelog
+        final Runnable renderTab = new Runnable() {
+            @Override public void run() {
+                body.removeAllViews();
+                scroller.scrollTo(0, 0);
+                boolean hi = (tab[0] == 0);
+                tabHighlights.setBackground(makeRounded(hi ? withAlpha(theme.accent, 0x38) : 0x14FFFFFF, 14f,
+                    hi ? withAlpha(theme.accent, 0xDD) : 0x22FFFFFF, hi ? 2 : 1));
+                tabHighlights.setTextColor(hi ? Color.WHITE : 0xFF94A3B8);
+                tabChangelog.setBackground(makeRounded(!hi ? withAlpha(theme.accent, 0x38) : 0x14FFFFFF, 14f,
+                    !hi ? withAlpha(theme.accent, 0xDD) : 0x22FFFFFF, !hi ? 2 : 1));
+                tabChangelog.setTextColor(!hi ? Color.WHITE : 0xFF94A3B8);
+
+                if (hi) {
+                    List<CarNews.Highlight> cards = CarNews.highlightsForVehicle(ver);
+                    for (int i = 0; i < cards.size(); i += 2) {
+                        LinearLayout row = new LinearLayout(getContext());
+                        row.setOrientation(LinearLayout.HORIZONTAL);
+                        row.addView(buildNewsFeatureCard(cards.get(i), ns),
+                            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                        View spacer = new View(getContext());
+                        row.addView(spacer, new LinearLayout.LayoutParams(16, 1));
+                        if (i + 1 < cards.size()) {
+                            row.addView(buildNewsFeatureCard(cards.get(i + 1), ns),
+                                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+                        } else {
+                            row.addView(new View(getContext()), new LinearLayout.LayoutParams(0, 1, 1f));
+                        }
+                        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        rLp.setMargins(0, 0, 0, 14);
+                        body.addView(row, rLp);
+                    }
+                    List<CarNews.MinorFix> fixes = CarNews.minorFixesForVehicle(ver);
+                    if (!fixes.isEmpty()) {
+                        LinearLayout fixBox = new LinearLayout(getContext());
+                        fixBox.setOrientation(LinearLayout.VERTICAL);
+                        fixBox.setPadding(22, 16, 22, 16);
+                        fixBox.setBackground(makeRounded(0xFF101622, 16f, 0x20FFFFFF, 1));
+                        TextView fHdr = newsText("MINOR IMPROVEMENTS & FIXES", 14f * ns, blendColor(theme.accent, Color.WHITE, 0.45f), true);
+                        fHdr.setLetterSpacing(0.12f);
+                        fixBox.addView(fHdr);
+                        StringBuilder sb = new StringBuilder();
+                        for (int i = 0; i < fixes.size(); i++) {
+                            if (i > 0) sb.append('\n');
+                            sb.append("\u2022  ").append(fixes.get(i).text);
+                        }
+                        TextView fBody = newsText(sb.toString(), 17f * ns, 0xFFCBD5E1, false);
+                        fBody.setLineSpacing(5f, 1f);
+                        LinearLayout.LayoutParams fbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        fbLp.setMargins(0, 8, 0, 0);
+                        fixBox.addView(fBody, fbLp);
+                        body.addView(fixBox, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+                    }
+                } else {
+                    for (int p = 0; p < CarNews.PAGES.length; p++) {
+                        LinearLayout sec = new LinearLayout(getContext());
+                        sec.setOrientation(LinearLayout.VERTICAL);
+                        sec.setPadding(24, 18, 24, 18);
+                        sec.setBackground(makeRounded(0xFF101622, 16f, 0x22FFFFFF, 1));
+                        sec.addView(newsText(CarNews.title(p, ver), 20f * ns, Color.WHITE, true));
+                        TextView tb = newsText(CarNews.body(p), 17.5f * ns, 0xFFCBD5E1, false);
+                        tb.setLineSpacing(6f, 1f);
+                        LinearLayout.LayoutParams tbLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        tbLp.setMargins(0, 10, 0, 0);
+                        sec.addView(tb, tbLp);
+                        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                        sLp.setMargins(0, 0, 0, 14);
+                        body.addView(sec, sLp);
+                    }
+                }
+            }
+        };
+
+        tabHighlights.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { tab[0] = 0; renderTab.run(); } });
+        tabChangelog.setOnClickListener(new OnClickListener() { @Override public void onClick(View v) { tab[0] = 1; renderTab.run(); } });
+        renderTab.run();
+
+        newsOverlay.addView(card, new FrameLayout.LayoutParams(1640, 624, Gravity.CENTER));
         addView(newsOverlay, new FrameLayout.LayoutParams(-1, -1));
+    }
+
+    private TextView newsTabPill(String label, float ns) {
+        TextView t = newsText(label, 18f * ns, Color.WHITE, true);
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(22, 11, 22, 11);
+        t.setClickable(true);
+        t.setFocusable(true);
+        return t;
+    }
+
+    private View buildNewsFeatureCard(CarNews.Highlight h, float ns) {
+        LinearLayout box = new LinearLayout(getContext());
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(22, 18, 22, 18);
+        int border = h.controlChange ? withAlpha(theme.accent, 0xAA) : 0x26FFFFFF;
+        box.setBackground(makeRounded(h.controlChange ? withAlpha(theme.accent, 0x16) : 0xFF111724, 18f, border, h.controlChange ? 2 : 1));
+
+        LinearLayout top = new LinearLayout(getContext());
+        top.setOrientation(LinearLayout.HORIZONTAL);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+
+        TextView icon = newsText(newsIconGlyph(h.icon), 18f, Color.WHITE, true);
+        icon.setGravity(Gravity.CENTER);
+        icon.setBackground(makeRounded(withAlpha(theme.accent, 0x38), 10f, withAlpha(theme.accent, 0xAA), 1));
+        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(40, 40);
+        iLp.setMargins(0, 0, 12, 0);
+        top.addView(icon, iLp);
+
+        TextView name = newsText(h.title, 21f * ns, Color.WHITE, true);
+        name.setSingleLine(true);
+        name.setEllipsize(TextUtils.TruncateAt.END);
+        top.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView badge = newsText(h.controlChange ? "CONTROL  \u00B7  " + h.scopeBadge() : h.scopeBadge(),
+            12f * ns, h.controlChange ? Color.WHITE : 0xFFCBD5E1, true);
+        badge.setPadding(10, 4, 10, 4);
+        badge.setBackground(makeRounded(h.controlChange ? withAlpha(theme.accent, 0x55) : 0x18FFFFFF, 8f, 0, 0));
+        top.addView(badge, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        box.addView(top);
+
+        TextView sum = newsText(h.summary, 17f * ns, 0xFFE2E8F0, false);
+        sum.setLineSpacing(3f, 1f);
+        LinearLayout.LayoutParams sumLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sumLp.setMargins(0, 10, 0, 6);
+        box.addView(sum, sumLp);
+
+        TextView how = newsText("How to use: " + h.howTo, 15.5f * ns, 0xFF94A3B8, false);
+        how.setLineSpacing(3f, 1f);
+        LinearLayout.LayoutParams howLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        howLp.setMargins(0, 0, 0, 10);
+        box.addView(how, howLp);
+
+        if (h.settingsPath != null && !h.settingsPath.isEmpty()) {
+            TextView path = newsText(h.settingsPath.replace("->", "\u2192"), 14.5f * ns, blendColor(theme.accent, Color.WHITE, 0.55f), true);
+            path.setPadding(12, 6, 12, 6);
+            path.setBackground(makeRounded(0x16FFFFFF, 10f, 0x22FFFFFF, 1));
+            box.addView(path, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        return box;
+    }
+
+    private static String newsIconGlyph(String icon) {
+        if ("switcher".equals(icon)) return "\u21C4";
+        if ("grid".equals(icon)) return "\u25A6";
+        if ("ota".equals(icon)) return "\u2193";
+        if ("gauge".equals(icon)) return "\u25CE";
+        if ("touchpad".equals(icon)) return "\u25C9";
+        if ("split".equals(icon)) return "\u25EB";
+        return "\u2605";
     }
 
     private TextView newsButton(LinearLayout row, String label) {
@@ -2101,11 +2296,46 @@ public final class CarLauncherView extends FrameLayout {
             optionsH(panel, 60, "Stream Audio", "gain", setting("gain", 4), "Mute", "25%", "50%", "75%", "100%");
             break;
 
-        case 4: // 5. Controls (Touchpad - dedicated for future TouchBridge, gestures & physical buttons)
+        case 4: // 5. Controls (Touchpad + Side Panel Button / Quick Switcher)
+            subHeader(panel, "SIDE PANEL BUTTON");
+            int curBtnMode = sidePanelButtonMode();
+            LinearLayout sbRow = row(panel, 64);
+            cell(sbRow, "Button Mode", 21, Color.WHITE, 1.15f, null, false);
+            choice(sbRow, "Direct Cycle", "side_btn_mode:0", curBtnMode == QuickSwitcherLogic.MODE_DIRECT);
+            choice(sbRow, "Quick Switcher", "side_btn_mode:1", curBtnMode == QuickSwitcherLogic.MODE_QUICK_SWITCHER);
+            choice(sbRow, "Hybrid", "side_btn_mode:2", curBtnMode == QuickSwitcherLogic.MODE_HYBRID);
+            cell(sbRow, "Restore Defaults", 19, 0xFFCBD5E1, 1.15f, "switcher_reset", false);
+
+            optionsH(panel, 60, "Overlay Timeout", "switcher_timeout",
+                QuickSwitcherLogic.normalizeTimeoutChoice(setting("switcher_timeout", QuickSwitcherLogic.TIMEOUT_8S)),
+                "Off", "5 s", "8 s", "12 s", "20 s");
+
+            LinearLayout swOptRow = row(panel, 60);
+            cell(swOptRow, "Previews (Parked)", 20, Color.WHITE, 1.2f, null, false);
+            choice(swOptRow, "Off", "switcher_thumbs:0", !quickSwitcherThumbsEnabled());
+            choice(swOptRow, "On", "switcher_thumbs:1", quickSwitcherThumbsEnabled());
+            cell(swOptRow, "App Order", 20, Color.WHITE, 0.95f, null, false);
+            choice(swOptRow, "Recent", "switcher_order:0", quickSwitcherOrderMode() == QuickSwitcherLogic.ORDER_RECENT);
+            choice(swOptRow, "Fixed", "switcher_order:1", quickSwitcherOrderMode() == QuickSwitcherLogic.ORDER_FIXED);
+
+            QuickSwitcherPreviewView qsPreview = new QuickSwitcherPreviewView(
+                getContext(), theme, curBtnMode, quickSwitcherThumbsEnabled(),
+                quickSwitcherOrderMode(), setting("switcher_timeout", QuickSwitcherLogic.TIMEOUT_8S));
+            LinearLayout.LayoutParams qsLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 168);
+            qsLp.setMargins(0, 6, 12, 10);
+            panel.addView(qsPreview, qsLp);
+
+            note(panel, curBtnMode == QuickSwitcherLogic.MODE_DIRECT
+                ? "Direct Cycle: short press cycles screens immediately; hold opens Hackura Settings."
+                : (curBtnMode == QuickSwitcherLogic.MODE_QUICK_SWITCHER
+                    ? "Quick Switcher: short press opens the switcher; press again to advance; Back closes."
+                    : "Hybrid: short press cycles screens; hold (~0.7s) opens Quick Switcher. Previews are parked-only."));
+
             subHeader(panel, "TOUCHPAD");
-            optionsH(panel, 68, "Pointer Mode", "pointer_mode", setting("pointer_mode", 0), "Direct", "Trackpad");
-            optionsH(panel, 68, "Pad Response", "response", setting("response", 1), "Precise", "Normal", "Fast");
-            optionsH(panel, 68, "Auto-hide Cursor", "cursor", setting("cursor", 1), "1.8 s", "3.5 s", "6 s");
+            optionsH(panel, 64, "Pointer Mode", "pointer_mode", setting("pointer_mode", 0), "Direct", "Trackpad");
+            optionsH(panel, 64, "Pad Response", "response", setting("response", 1), "Precise", "Normal", "Fast");
+            optionsH(panel, 64, "Auto-hide Cursor", "cursor", setting("cursor", 1), "1.8 s", "3.5 s", "6 s");
             note(panel, trackpadMode()
                 ? "Trackpad: slide anywhere on the pad to move; press anywhere to click."
                 : "Direct: each point on the pad maps 1:1 to the display.");
@@ -2247,6 +2477,10 @@ public final class CarLauncherView extends FrameLayout {
         } else if ("app_panels_reset".equals(action)) {
             edit.remove(key("layout_mode")).remove(key("hidden")).remove(key("order")).remove(key("favorites")).apply();
             currentStagePage = 0;
+            repaint=true;
+        } else if ("switcher_reset".equals(action)) {
+            edit.remove(key("side_btn_mode")).remove(key("switcher_timeout"))
+                .remove(key("switcher_thumbs")).remove(key("switcher_order")).apply();
             repaint=true;
         } else if ("star".equals(action) || "hide".equals(action) || "toggle_vis".equals(action) || "up".equals(action) || "down".equals(action)) {
             List<String> order=orderedIds();
@@ -3534,6 +3768,113 @@ public final class CarLauncherView extends FrameLayout {
                 txt.setColor(Color.WHITE);
                 txt.setTextSize(s.height > 70 ? 13f : 11f);
                 c.drawText(label, rf.centerX(), rf.centerY() + 4f, txt);
+            }
+        }
+    }
+
+    /**
+     * Live miniature Quick Switcher preview inside Cockpit Menu -> Controls -> Side Panel Button.
+     */
+    private static final class QuickSwitcherPreviewView extends View {
+        private final ThemeSpec theme;
+        private final int mode;
+        private final boolean thumbsOn;
+        private final int orderMode;
+        private final int timeoutChoice;
+        private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF rf = new RectF();
+
+        QuickSwitcherPreviewView(Context ctx, ThemeSpec theme, int mode, boolean thumbsOn, int orderMode, int timeoutChoice) {
+            super(ctx);
+            this.theme = theme;
+            this.mode = QuickSwitcherLogic.normalizeMode(mode);
+            this.thumbsOn = thumbsOn;
+            this.orderMode = QuickSwitcherLogic.normalizeOrder(orderMode);
+            this.timeoutChoice = QuickSwitcherLogic.normalizeTimeoutChoice(timeoutChoice);
+            stroke.setStyle(Paint.Style.STROKE);
+        }
+
+        @Override
+        protected void onDraw(Canvas c) {
+            float w = getWidth(), h = getHeight();
+            if (w <= 0 || h <= 0) return;
+
+            fill.setColor(0xFF0E1420);
+            rf.set(1f, 1f, w - 1f, h - 1f);
+            c.drawRoundRect(rf, 16f, 16f, fill);
+            stroke.setColor(withAlpha(theme.accent, 0x55));
+            stroke.setStrokeWidth(1.5f);
+            c.drawRoundRect(rf, 16f, 16f, stroke);
+
+            String modeTxt = mode == QuickSwitcherLogic.MODE_DIRECT ? "DIRECT CYCLE"
+                : (mode == QuickSwitcherLogic.MODE_QUICK_SWITCHER ? "QUICK SWITCHER (SHORT PRESS)" : "HYBRID (HOLD TO OPEN)");
+            long toMs = QuickSwitcherLogic.timeoutMs(timeoutChoice);
+            String toTxt = toMs == 0L ? "MANUAL CLOSE" : (toMs / 1000L) + "S AUTO-HIDE";
+            String ordTxt = orderMode == QuickSwitcherLogic.ORDER_RECENT ? "RECENT" : "FIXED";
+
+            txt.setTextAlign(Paint.Align.LEFT);
+            txt.setTypeface(Typeface.create("sans-serif-medium", Typeface.BOLD));
+            txt.setTextSize(13.5f);
+            txt.setColor(blendColor(theme.accent, Color.WHITE, 0.50f));
+            c.drawText("LIVE PREVIEW  \u00B7  " + modeTxt + "  \u00B7  " + ordTxt + "  \u00B7  " + toTxt, 18f, 24f, txt);
+
+            // Overlay bar preview centered below header
+            float barW = Math.min(w - 44f, 820f);
+            float barH = h - 48f;
+            float bx = (w - barW) * 0.5f;
+            float by = 34f;
+            fill.setColor(0xFF070A10);
+            rf.set(bx, by, bx + barW, by + barH);
+            c.drawRoundRect(rf, 14f, 14f, fill);
+            stroke.setColor(mode == QuickSwitcherLogic.MODE_DIRECT ? 0x26FFFFFF : withAlpha(theme.accent, 0x99));
+            stroke.setStrokeWidth(1.5f);
+            c.drawRoundRect(rf, 14f, 14f, stroke);
+
+            String[] cards = orderMode == QuickSwitcherLogic.ORDER_RECENT
+                ? new String[] { "Android Auto", "YouTube", "Precision", "Spotify" }
+                : new String[] { "Android Auto", "Precision", "Split Screen", "YouTube" };
+            int[] cols = orderMode == QuickSwitcherLogic.ORDER_RECENT
+                ? new int[] { 0xFF38BDF8, 0xFFEF4444, theme.accent, 0xFF22C55E }
+                : new int[] { 0xFF38BDF8, theme.accent, 0xFF22C55E, 0xFFEF4444 };
+            String[] tags = orderMode == QuickSwitcherLogic.ORDER_RECENT
+                ? new String[] { "ACTIVE", "WARM", "HOME", "WARM" }
+                : new String[] { "FULLSCREEN", "HOME", "AA + APP", "WARM" };
+
+            float gap = 12f;
+            float cPad = 14f;
+            float cw = (barW - cPad * 2f - gap * 3f) / 4f;
+            float ch = barH - 22f;
+            float cy = by + 11f;
+            int selIdx = 1; // Alt+Tab pre-selects previous item
+
+            for (int i = 0; i < 4; i++) {
+                float cx = bx + cPad + i * (cw + gap);
+                boolean sel = (i == selIdx) && (mode != QuickSwitcherLogic.MODE_DIRECT);
+                rf.set(cx, cy, cx + cw, cy + ch);
+                fill.setColor(sel ? withAlpha(theme.accent, 0x34) : 0xFF131926);
+                c.drawRoundRect(rf, 10f, 10f, fill);
+                stroke.setColor(sel ? theme.accent : 0x24FFFFFF);
+                stroke.setStrokeWidth(sel ? 2.2f : 1f);
+                c.drawRoundRect(rf, 10f, 10f, stroke);
+
+                if (thumbsOn) {
+                    fill.setColor(withAlpha(cols[i], 0x44));
+                    rf.set(cx + 8f, cy + 8f, cx + cw - 8f, cy + ch * 0.56f);
+                    c.drawRoundRect(rf, 6f, 6f, fill);
+                } else {
+                    fill.setColor(withAlpha(cols[i], 0xCC));
+                    rf.set(cx + 10f, cy + 10f, cx + 34f, cy + 34f);
+                    c.drawRoundRect(rf, 6f, 6f, fill);
+                }
+                txt.setTextAlign(Paint.Align.LEFT);
+                txt.setTextSize(10f);
+                txt.setColor(sel ? theme.accent : 0xFF94A3B8);
+                c.drawText(tags[i], cx + 10f, cy + ch - 24f, txt);
+                txt.setTextSize(13f);
+                txt.setColor(Color.WHITE);
+                c.drawText(cards[i], cx + 10f, cy + ch - 9f, txt);
             }
         }
     }

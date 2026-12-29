@@ -89,6 +89,12 @@ public final class AaOverlayService extends Service {
     /** The phone has a car app open, on screen or in the background. */
     private boolean carAppOpen;
     private TextureView mirrorTexture;
+    private final QuickSwitcherLogic.SessionTracker switcherSessions = new QuickSwitcherLogic.SessionTracker();
+    private final java.util.Map<String, Bitmap> switcherThumbs = new java.util.HashMap<String, Bitmap>();
+    private QuickSwitcherOverlayView quickSwitcherOverlay;
+    private final Runnable dismissQuickSwitcherTimeout = new Runnable() {
+        @Override public void run() { dismissQuickSwitcher(); }
+    };
     private Surface mirrorSurface;
     private TextView mirrorBadge;
     private View mirrorCursorView;
@@ -266,6 +272,13 @@ public final class AaOverlayService extends Service {
      * (the Hackura tile is refused while driving), T103 opens the phone assistant over a visible AA.
      * A long hold still opens Settings (openSettings).
      */
+    static long sidePanelLongMs() {
+        AaOverlayService s = instance;
+        if (s == null || s.container == null || s.testMode) return HomeToggle.SidePanel.LONG_MS;
+        int mode = s.launcherView != null ? s.launcherView.sidePanelButtonMode() : QuickSwitcherLogic.MODE_DIRECT;
+        return QuickSwitcherLogic.sidePanelLongMs(mode, true, s.homeToggle.minimized());
+    }
+
     static void onObservedSidePanel() {
         final AaOverlayService s = instance;
         if (s == null || s.container == null || s.testMode) return;
@@ -274,11 +287,39 @@ public final class AaOverlayService extends Service {
         if (!minimized && AaSessionService.flags().sideAssistant) { Log.i(TAG, "SIDE_PANEL_ASSISTANT sent=" + AaSessionService.sendAssistantLongPress()); return; }
         if (!minimized) {
             s.handler.post(new Runnable() {
-                @Override public void run() { s.toggleLauncherFromSidePanel(); }
+                @Override public void run() { s.handleSidePanelPress(false, s); }
             });
             return;
         }
         Log.i(TAG, "SIDE_PANEL_KEY ignored minimized=" + minimized);
+    }
+
+    static void onObservedSidePanelLong(final Context from) {
+        final AaOverlayService s = instance;
+        if (s == null || s.container == null || s.testMode) {
+            openSettings(from);
+            return;
+        }
+        s.handler.post(new Runnable() {
+            @Override public void run() { s.handleSidePanelPress(true, from); }
+        });
+    }
+
+    private void handleSidePanelPress(boolean isLong, Context from) {
+        if (container == null || testMode || destroyed) return;
+        int mode = launcherView != null ? launcherView.sidePanelButtonMode() : QuickSwitcherLogic.MODE_DIRECT;
+        int act = QuickSwitcherLogic.resolveSidePanel(mode, isLong, isQuickSwitcherOpen(), homeToggle.minimized());
+        Log.i(TAG, "SIDE_PANEL_ACT mode=" + mode + " long=" + isLong + " open=" + isQuickSwitcherOpen() + " act=" + act);
+        if (act == QuickSwitcherLogic.ACT_OPEN_SETTINGS) {
+            openSettings(from != null ? from : this);
+        } else if (act == QuickSwitcherLogic.ACT_OPEN_SWITCHER) {
+            openQuickSwitcher();
+        } else if (act == QuickSwitcherLogic.ACT_ADVANCE_SWITCHER) {
+            if (quickSwitcherOverlay != null) quickSwitcherOverlay.advanceSelection();
+            armQuickSwitcherTimeout();
+        } else if (act == QuickSwitcherLogic.ACT_DIRECT_CYCLE) {
+            toggleLauncherFromSidePanel();
+        }
     }
 
     /**
@@ -567,7 +608,7 @@ public final class AaOverlayService extends Service {
         container = new FrameLayout(this) {
             private boolean bZoneDeviceLogged;
             @Override public boolean onInterceptTouchEvent(MotionEvent ev) {
-                if (!testMode && (mirrorLayer != null || isLauncherVisible())) return true;
+                if (!testMode && (isQuickSwitcherOpen() || mirrorLayer != null || isLauncherVisible())) return true;
                 return super.onInterceptTouchEvent(ev);
             }
             @Override public boolean dispatchKeyEvent(final KeyEvent event) {
@@ -580,9 +621,32 @@ public final class AaOverlayService extends Service {
                 if (!testMode && !PermissionClickService.keysObserved) {
                     // Same rules as the accessibility path; observed, not consumed.
                     int panel = windowSidePanel.onKey(event.getKeyCode(), event.getAction(), event.getRepeatCount(),
-                        event.isCanceled(), event.getEventTime() - event.getDownTime());
+                        event.isCanceled(), event.getEventTime() - event.getDownTime(), sidePanelLongMs());
                     if (panel == HomeToggle.SidePanel.SHORT) onObservedSidePanel();
-                    else if (panel == HomeToggle.SidePanel.LONG) { Log.i(TAG, "SIDE_PANEL_LONG via window"); openSettings(AaOverlayService.this); }
+                    else if (panel == HomeToggle.SidePanel.LONG) { Log.i(TAG, "SIDE_PANEL_LONG via window"); onObservedSidePanelLong(AaOverlayService.this); }
+                }
+                if (!testMode && isQuickSwitcherOpen()) {
+                    int kc = event.getKeyCode();
+                    if (kc == KeyEvent.KEYCODE_BACK) {
+                        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()) dismissQuickSwitcher();
+                        return true;
+                    }
+                    if (kc == KeyEvent.KEYCODE_DPAD_CENTER || kc == KeyEvent.KEYCODE_ENTER || kc == 66) {
+                        if (event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled() && quickSwitcherOverlay != null) {
+                            quickSwitcherOverlay.confirmSelected();
+                        }
+                        return true;
+                    }
+                    if (kc == KeyEvent.KEYCODE_DPAD_RIGHT && event.getAction() == KeyEvent.ACTION_DOWN) {
+                        if (quickSwitcherOverlay != null) quickSwitcherOverlay.stepSelection(1);
+                        armQuickSwitcherTimeout();
+                        return true;
+                    }
+                    if (kc == KeyEvent.KEYCODE_DPAD_LEFT && event.getAction() == KeyEvent.ACTION_DOWN) {
+                        if (quickSwitcherOverlay != null) quickSwitcherOverlay.stepSelection(-1);
+                        armQuickSwitcherTimeout();
+                        return true;
+                    }
                 }
                 if(!testMode && (event.getKeyCode()==87 || event.getKeyCode()==88 || event.getKeyCode()==138 || event.getKeyCode()==139))
                     Log.i(TAG,"INPUT_MEDIA_RAW code="+event.getKeyCode()+" scan="+event.getScanCode()+" action="+event.getAction()+" repeat="+event.getRepeatCount()+" source="+event.getSource()+" device="+event.getDeviceId()+" canceled="+event.isCanceled()+" heldMs="+(event.getEventTime()-event.getDownTime()));
@@ -690,6 +754,9 @@ public final class AaOverlayService extends Service {
                 return super.dispatchKeyEvent(event);
             }
             @Override public boolean dispatchHoverEvent(MotionEvent event) {
+                if (!testMode && isQuickSwitcherOpen()) {
+                    return handleQuickSwitcherHover(event);
+                }
                 if (!testMode && mirrorLayer != null) {
                     return handleMirrorHover(event);
                 }
@@ -779,6 +846,7 @@ public final class AaOverlayService extends Service {
         container.setOnTouchListener(new View.OnTouchListener() {
             @Override
             public boolean onTouch(View v, MotionEvent event) {
+                if (!testMode && isQuickSwitcherOpen()) return handleQuickSwitcherTouch(event);
                 if (mirrorLayer != null) return handleMirrorTouch(event);
                 if (isLauncherVisible()) return handleLauncherTouch(event);
                 if(testMode)return handleTouch(event);
@@ -1161,6 +1229,7 @@ public final class AaOverlayService extends Service {
     /** Hide AA without ending it: transparent, not touchable, not focusable; small AA button shown. */
     private void minimizeOverlay() {
         if (container == null || overlayParams == null) return;
+        dismissQuickSwitcher();
         sendSelectTransition(selectPress.action(MotionEvent.ACTION_CANCEL), SystemClock.uptimeMillis());
         releaseAbsoluteTouch("minimize");
         mediaButtons.reset();
@@ -1538,11 +1607,14 @@ public final class AaOverlayService extends Service {
                     showLauncherToast("Connect your phone (USB or Wireless AA) to open Android Auto");
                     return;
                 }
+                switcherSessions.recordScreen("aa");
                 hideLauncherLayer();
             }
             @Override public void onSelectApp(CarLauncherView.AppItem app) {
                 if (mirrorReceiver != null && mirrorReceiver.isPhoneConnected()) {
                     splitMode = false; // always open a streaming app full screen on its own
+                    switcherSessions.recordAppOpened(new QuickSwitcherLogic.WarmApp(
+                        app.id, app.name, app.subtitle, app.url, app.icon, app.color));
                     showLauncherToast("Opening " + app.name + "...");
                     mirrorReceiver.sendOpenApp(app.url);
                 } else {
@@ -1633,6 +1705,7 @@ public final class AaOverlayService extends Service {
     }
 
     private void showLauncherLayer() {
+        switcherSessions.recordScreen("launcher");
         if (launcherLayer != null) {
             launcherLayer.animate().cancel();
             boolean wasHidden = launcherLayer.getVisibility() != View.VISIBLE;
@@ -1673,10 +1746,12 @@ public final class AaOverlayService extends Service {
         Log.i(TAG, "SIDE_PANEL " + now + " -> " + next);
         if (now == CockpitLogic.SCREEN_VIDEO && next == CockpitLogic.SCREEN_SPLIT) {
             splitMode = true;
+            switcherSessions.recordScreen("split");
             applySplit();
             return;
         }
         if (now == CockpitLogic.SCREEN_VIDEO || now == CockpitLogic.SCREEN_SPLIT) {
+            captureActiveAppThumbnail();
             splitMode = false;
             if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
             hideMirrorLayer();
@@ -1687,10 +1762,256 @@ public final class AaOverlayService extends Service {
             if (isLauncherVisible()) showLauncherToast("Back to your video...");
             mirrorReceiver.sendResumeApp();
         } else if (next == CockpitLogic.SCREEN_LAUNCHER) showLauncherLayer();
-        else hideLauncherLayer();
+        else {
+            switcherSessions.recordScreen("aa");
+            hideLauncherLayer();
+        }
+    }
+
+    private boolean isQuickSwitcherOpen() {
+        return quickSwitcherOverlay != null && quickSwitcherOverlay.getParent() != null;
+    }
+
+    private void armQuickSwitcherTimeout() {
+        handler.removeCallbacks(dismissQuickSwitcherTimeout);
+        long ms = launcherView != null ? launcherView.quickSwitcherTimeoutMs() : 8000L;
+        if (ms > 0L) handler.postDelayed(dismissQuickSwitcherTimeout, ms);
+    }
+
+    private void captureActiveAppThumbnail() {
+        if (carMoving() || mirrorTexture == null || !mirrorTexture.isAvailable()) return;
+        if (launcherView != null && !launcherView.quickSwitcherThumbsEnabled()) return;
+        String activeUrl = switcherSessions.activeAppUrl();
+        if (activeUrl == null || activeUrl.isEmpty()) return;
+        try {
+            Bitmap snap = mirrorTexture.getBitmap(240, 108);
+            if (snap != null) {
+                String k = QuickSwitcherLogic.appKey(activeUrl);
+                Bitmap prev = switcherThumbs.put(k, snap);
+                if (prev != null && !prev.isRecycled()) prev.recycle();
+            }
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void clearSwitcherThumbs() {
+        for (Bitmap b : switcherThumbs.values()) {
+            if (b != null && !b.isRecycled()) b.recycle();
+        }
+        switcherThumbs.clear();
+    }
+
+    private void openQuickSwitcher() {
+        if (container == null || testMode || destroyed) return;
+        if (isQuickSwitcherOpen()) {
+            quickSwitcherOverlay.advanceSelection();
+            armQuickSwitcherTimeout();
+            return;
+        }
+        captureActiveAppThumbnail();
+        boolean phoneOk = mirrorReceiver != null && mirrorReceiver.isPhoneConnected();
+        int now = mirrorLayer != null ? (splitMode ? CockpitLogic.SCREEN_SPLIT : CockpitLogic.SCREEN_VIDEO)
+            : isLauncherVisible() ? CockpitLogic.SCREEN_LAUNCHER : CockpitLogic.SCREEN_AUTO;
+        int orderMode = launcherView != null ? launcherView.quickSwitcherOrderMode() : QuickSwitcherLogic.ORDER_RECENT;
+        boolean thumbsOn = launcherView == null || launcherView.quickSwitcherThumbsEnabled();
+        float ts = launcherView != null ? launcherView.textScale() : 1.0f;
+        CarLauncherView.ThemeSpec activeTheme = launcherView != null ? launcherView.currentTheme() : CarLauncherView.themeForId("acura_precision");
+
+        java.util.List<QuickSwitcherLogic.SwitchItem> items = QuickSwitcherLogic.buildItems(
+            !standaloneLauncher, phoneOk, now, splitMode, switcherSessions.activeAppUrl(),
+            switcherSessions.warmAppsSnapshot(), switcherSessions.recentKeysSnapshot(), orderMode);
+        if (items.isEmpty()) return;
+        int initSel = QuickSwitcherLogic.initialSelection(items);
+
+        quickSwitcherOverlay = new QuickSwitcherOverlayView(
+            this, activeTheme, items, initSel, thumbsOn, carMoving(), switcherThumbs, ts,
+            new QuickSwitcherOverlayView.Listener() {
+                @Override public void onConfirm(QuickSwitcherLogic.SwitchItem item) {
+                    dismissQuickSwitcher();
+                    switchToQuickItem(item);
+                }
+                @Override public void onDismiss() {
+                    dismissQuickSwitcher();
+                }
+                @Override public void onUserInteraction() {
+                    armQuickSwitcherTimeout();
+                }
+            });
+        container.addView(quickSwitcherOverlay, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        quickSwitcherOverlay.bringToFront();
+        if (volumeHud != null) volumeHud.bringToFront();
+        armQuickSwitcherTimeout();
+        Log.i(TAG, "QUICK_SWITCHER_OPEN items=" + items.size() + " initSel=" + initSel);
+    }
+
+    private void dismissQuickSwitcher() {
+        handler.removeCallbacks(dismissQuickSwitcherTimeout);
+        if (quickSwitcherOverlay != null) {
+            if (container != null) {
+                try { container.removeView(quickSwitcherOverlay); } catch (Exception ignored) { }
+            }
+            quickSwitcherOverlay = null;
+        }
+    }
+
+    private void switchToQuickItem(QuickSwitcherLogic.SwitchItem item) {
+        if (item == null || container == null || testMode || destroyed) return;
+        Log.i(TAG, "QUICK_SWITCHER_SELECT kind=" + item.kind + " key=" + item.key);
+        if (item.kind == QuickSwitcherLogic.KIND_AA) {
+            if (standaloneLauncher) {
+                showLauncherToast("Connect your phone (USB or Wireless AA) to open Android Auto");
+                return;
+            }
+            if (mirrorLayer != null) {
+                captureActiveAppThumbnail();
+                splitMode = false;
+                if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
+                hideMirrorLayer();
+            }
+            switcherSessions.recordScreen("aa");
+            hideLauncherLayer();
+            return;
+        }
+        if (item.kind == QuickSwitcherLogic.KIND_LAUNCHER) {
+            if (mirrorLayer != null) {
+                captureActiveAppThumbnail();
+                splitMode = false;
+                if (mirrorReceiver != null) mirrorReceiver.sendReturnStandby();
+                hideMirrorLayer();
+            }
+            showLauncherLayer();
+            return;
+        }
+        if (item.kind == QuickSwitcherLogic.KIND_SPLIT) {
+            if (standaloneLauncher || mirrorReceiver == null || !mirrorReceiver.isPhoneConnected()) return;
+            switcherSessions.recordScreen("split");
+            if (mirrorLayer != null) {
+                if (!splitMode) { splitMode = true; applySplit(); }
+                return;
+            }
+            splitMode = true;
+            hideLauncherLayer();
+            mirrorReceiver.sendResumeApp();
+            return;
+        }
+        // Active or Warm Standby Car Browser app (reuses warmPool in RAM with zero reload!)
+        if (mirrorReceiver == null || !mirrorReceiver.isPhoneConnected()) {
+            showLauncherToast("Connect Hackura Launcher on your phone to resume apps");
+            return;
+        }
+        String curActive = switcherSessions.activeAppUrl();
+        if (mirrorLayer != null && curActive != null && QuickSwitcherLogic.appKey(curActive).equals(item.key)) {
+            if (splitMode) {
+                splitMode = false;
+                applySplit();
+            }
+            switcherSessions.recordScreen(item.key);
+            return;
+        }
+        captureActiveAppThumbnail();
+        splitMode = false;
+        switcherSessions.recordScreen(item.key);
+        if (isLauncherVisible()) showLauncherToast("Resuming " + item.title + "...");
+        mirrorReceiver.sendOpenApp(item.url);
+    }
+
+    private boolean handleQuickSwitcherHover(MotionEvent event) {
+        if (quickSwitcherOverlay == null) return true;
+        int a = event.getActionMasked();
+        if (a == MotionEvent.ACTION_HOVER_EXIT) {
+            mirrorScrollWheel.reset();
+            if (trackpadMode()) trackpad.lift();
+            return true;
+        }
+        if (ScrollStrip.isStrip(event.getX())) {
+            if (a == MotionEvent.ACTION_HOVER_ENTER) mirrorScrollWheel.reset();
+            int dy = mirrorScrollWheel.move(event.getY());
+            if (dy != 0) quickSwitcherOverlay.scrollStripBy(dy);
+            return true;
+        }
+        mirrorScrollWheel.reset();
+        if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
+            if (trackpadMode()) {
+                trackpad.bounds(OVERLAY_W, OVERLAY_H);
+                if (a == MotionEvent.ACTION_HOVER_ENTER) trackpad.lift();
+                trackpad.move(event.getX(), event.getY(), padResponse());
+                mirrorCursorX = trackpad.x();
+                mirrorCursorY = trackpad.y();
+            } else {
+                float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
+                float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
+                float px = launcherView != null ? launcherView.pad(nx) : nx;
+                float py = launcherView != null ? launcherView.pad(ny) : ny;
+                mirrorCursorX = px * OVERLAY_W;
+                mirrorCursorY = py * OVERLAY_H;
+                trackpad.setPosition(mirrorCursorX, mirrorCursorY);
+            }
+            quickSwitcherOverlay.updatePointer(mirrorCursorX, mirrorCursorY, true, false);
+            armQuickSwitcherTimeout();
+        }
+        return true;
+    }
+
+    private boolean handleQuickSwitcherTouch(MotionEvent event) {
+        if (quickSwitcherOverlay == null) return true;
+        int a = event.getActionMasked();
+        if (ScrollStrip.isStrip(event.getX())) {
+            if (a == MotionEvent.ACTION_DOWN) {
+                mirrorScrollWheel.reset();
+                mirrorScrollWheel.move(event.getY());
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                int dy = mirrorScrollWheel.move(event.getY());
+                if (dy != 0) quickSwitcherOverlay.scrollStripBy(dy);
+            } else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) {
+                mirrorScrollWheel.reset();
+            }
+            return true;
+        }
+        if (trackpadMode()) {
+            trackpad.bounds(OVERLAY_W, OVERLAY_H);
+            if (a == MotionEvent.ACTION_DOWN) trackpad.pressDown(event.getX(), event.getY());
+            else if (a == MotionEvent.ACTION_MOVE) trackpad.move(event.getX(), event.getY(), padResponse());
+            else if (a == MotionEvent.ACTION_UP || a == MotionEvent.ACTION_CANCEL) trackpad.pressUp();
+            mirrorCursorX = trackpad.x();
+            mirrorCursorY = trackpad.y();
+        } else {
+            float nx = Math.max(0f, Math.min(1f, event.getX() / TOUCHPAD_X_MAX));
+            float ny = Math.max(0f, Math.min(1f, event.getY() / TOUCHPAD_Y_MAX));
+            float px = launcherView != null ? launcherView.pad(nx) : nx;
+            float py = launcherView != null ? launcherView.pad(ny) : ny;
+            mirrorCursorX = px * OVERLAY_W;
+            mirrorCursorY = py * OVERLAY_H;
+            trackpad.setPosition(mirrorCursorX, mirrorCursorY);
+        }
+        boolean down = (a == MotionEvent.ACTION_DOWN || a == MotionEvent.ACTION_MOVE);
+        quickSwitcherOverlay.updatePointer(mirrorCursorX, mirrorCursorY, true, down);
+        armQuickSwitcherTimeout();
+        if (a == MotionEvent.ACTION_UP) {
+            int hit = quickSwitcherOverlay.cardIndexAt(mirrorCursorX, mirrorCursorY);
+            if (hit >= 0) {
+                quickSwitcherOverlay.setSelectedIndex(hit);
+                quickSwitcherOverlay.confirmSelected();
+            } else if (!quickSwitcherOverlay.isPointInsideSheet(mirrorCursorX, mirrorCursorY)) {
+                dismissQuickSwitcher();
+            } else {
+                MotionEvent synth = MotionEvent.obtain(event.getDownTime(), event.getEventTime(), MotionEvent.ACTION_DOWN, mirrorCursorX, mirrorCursorY, 0);
+                MotionEvent synthUp = MotionEvent.obtain(event.getDownTime(), event.getEventTime(), MotionEvent.ACTION_UP, mirrorCursorX, mirrorCursorY, 0);
+                try {
+                    quickSwitcherOverlay.dispatchTouchEvent(synth);
+                    quickSwitcherOverlay.dispatchTouchEvent(synthUp);
+                } finally {
+                    synth.recycle();
+                    synthUp.recycle();
+                }
+            }
+        }
+        return true;
     }
 
     private void teardownLauncherLayer() {
+        dismissQuickSwitcher();
+        clearSwitcherThumbs();
+        switcherSessions.clearAll();
         endWelcome("teardown");
         handler.removeCallbacks(hideLauncherToast);
         launcherToast = null;
@@ -1805,6 +2126,9 @@ public final class AaOverlayService extends Service {
                         if (!connected) {
                             carAppOpen = false;
                             splitMode = false;
+                            switcherSessions.onPhoneDisconnected();
+                            clearSwitcherThumbs();
+                            if (isQuickSwitcherOpen()) dismissQuickSwitcher();
                             if (carMediaShowing) {
                                 carMediaShowing = false;
                                 carMediaSong = ""; carMediaArtist = ""; carMediaAlbum = "";

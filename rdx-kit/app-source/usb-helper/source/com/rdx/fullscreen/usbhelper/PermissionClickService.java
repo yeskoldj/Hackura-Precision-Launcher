@@ -369,9 +369,9 @@ public final class PermissionClickService extends AccessibilityService {
             AaOverlayService.onObservedHome();
         // Side-panel button (Guide, also part of the Diagnostics three-button shortcut): observed, not consumed.
         int panel = sidePanel.onKey(event.getKeyCode(), event.getAction(), event.getRepeatCount(), event.isCanceled(),
-            event.getEventTime() - event.getDownTime());
+            event.getEventTime() - event.getDownTime(), AaOverlayService.sidePanelLongMs());
         if (panel == HomeToggle.SidePanel.SHORT) AaOverlayService.onObservedSidePanel();
-        else if (panel == HomeToggle.SidePanel.LONG) AaOverlayService.openSettings(this);
+        else if (panel == HomeToggle.SidePanel.LONG) AaOverlayService.onObservedSidePanelLong(this);
         return false; // never consume: Honda keeps every button
     }
 

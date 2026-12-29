@@ -388,18 +388,85 @@ public final class MainActivity extends Activity {
         String now = AppUpdater.installed(this), seen = sp.getString("whats_new_seen", "");
         if (now.equals(seen)) return;
         sp.edit().putString("whats_new_seen", now).apply();
-        if (!sp.getBoolean("safety_disclaimer_v1_accepted", false)) return; // first install: showEverything() follows the notice
-        String notes = WhatsNew.since(seen.isEmpty() ? "4.6" : seen, now, carVersion()); // versions before 4.7 did not save it
+        if (!sp.getBoolean("safety_disclaimer_v1_accepted", false)) return;
+        String notes = WhatsNew.since(seen.isEmpty() ? "4.6" : seen, now, carVersion());
         if (notes.isEmpty()) return;
-        new AlertDialog.Builder(this).setTitle("What\u2019s new").setMessage(notes)
-            .setPositiveButton("OK", null)
-            .setNeutralButton("Everything it does", (d, w) -> showEverything()).show();
+        showWhatsNewDiscovery("What\u2019s New in v" + now);
     }
 
     private int carVersion() { return getSharedPreferences(PREFS, MODE_PRIVATE).getInt("car_version", 0); }
 
+    private void showWhatsNewDiscovery(String title) {
+        int car = carVersion();
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setBackgroundColor(BG_CARD);
+        body.setPadding(dp(16), dp(14), dp(16), dp(10));
+
+        TextView intro = makeText("Key features and how to activate them.", 13, TEXT_MUTED, false);
+        body.addView(intro, marginBottom(12));
+
+        java.util.List<WhatsNew.Highlight> highlights = WhatsNew.visibleHighlights(car);
+        for (WhatsNew.Highlight h : highlights) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(14), dp(12), dp(14), dp(12));
+            boolean needVeh = h.needsVehicleUpgrade(car);
+            int stroke = needVeh ? 0x99F59E0B : (h.controlChange ? 0xAAFF0033 : BORDER_SUBTLE);
+            int bg = h.controlChange ? 0xFF1A1016 : 0xFF121826;
+            card.setBackground(makeRounded(bg, dp(12), stroke, dp(1)));
+
+            LinearLayout head = new LinearLayout(this);
+            head.setOrientation(LinearLayout.HORIZONTAL);
+            head.setGravity(Gravity.CENTER_VERTICAL);
+
+            TextView name = makeText(h.title, 15, Color.WHITE, true);
+            head.addView(name, new LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView badge = makeText(h.availabilityBadge(car), 10, needVeh ? 0xFFFDE68A : (h.controlChange ? 0xFFFF8A9B : 0xFFCBD5E1), true);
+            badge.setPadding(dp(8), dp(3), dp(8), dp(3));
+            badge.setBackground(makeRounded(needVeh ? 0x33F59E0B : (h.controlChange ? 0x33FF0033 : 0x1AFFFFFF), dp(6), 0, 0));
+            head.addView(badge);
+            card.addView(head, marginBottom(6));
+
+            card.addView(makeText(h.summary, 13, 0xFFE2E8F0, false), marginBottom(4));
+            card.addView(makeText("How to use: " + h.howTo, 12, TEXT_MUTED, false), marginBottom(8));
+
+            if (h.settingsPath != null && !h.settingsPath.isEmpty()) {
+                TextView path = makeText(h.settingsPath.replace("->", "\u2192"), 11, 0xFF93C5FD, true);
+                path.setPadding(dp(8), dp(4), dp(8), dp(4));
+                path.setBackground(makeRounded(0x18FFFFFF, dp(6), 0, 0));
+                card.addView(path, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT));
+            }
+            body.addView(card, marginBottom(10));
+        }
+
+        java.util.List<WhatsNew.MinorFix> fixes = WhatsNew.visibleMinorFixes(car);
+        if (!fixes.isEmpty()) {
+            LinearLayout fixCard = new LinearLayout(this);
+            fixCard.setOrientation(LinearLayout.VERTICAL);
+            fixCard.setPadding(dp(12), dp(10), dp(12), dp(10));
+            fixCard.setBackground(makeRounded(0xFF0E1420, dp(10), BORDER_SUBTLE, dp(1)));
+            fixCard.addView(makeText("MINOR IMPROVEMENTS & FIXES", 11, 0xFF94A3B8, true), marginBottom(6));
+            StringBuilder sb = new StringBuilder();
+            for (int i = 0; i < fixes.size(); i++) {
+                if (i > 0) sb.append('\n');
+                sb.append("\u2022  ").append(fixes.get(i).text);
+            }
+            fixCard.addView(makeText(sb.toString(), 12, 0xFFCBD5E1, false));
+            body.addView(fixCard, marginBottom(6));
+        }
+
+        ScrollView sv = new ScrollView(this);
+        sv.addView(body);
+        new AlertDialog.Builder(this).setTitle(title).setView(sv)
+            .setPositiveButton("Got it", null)
+            .setNeutralButton("Technical Changelog", (d, w) -> showEverything())
+            .show();
+    }
+
     private void showEverything() {
-        showInfoDialog("Features and versions", WhatsNew.everything(AppUpdater.installed(this), carVersion()));
+        showInfoDialog("Technical Changelog & All Features", WhatsNew.everything(AppUpdater.installed(this), carVersion()));
     }
 
     /** Once per vehicle version: the phone is up to date but the vehicle is not. */
@@ -1497,7 +1564,8 @@ public final class MainActivity extends Activity {
         otaStatusLabel = makeText("", 12, 0xFF93C5FD, false);
         otaStatusLabel.setVisibility(View.GONE);
         card.addView(otaStatusLabel, marginBottom(8));
-        card.addView(makeRowBtn("Features and versions", 0xFF1E293B, BORDER_SUBTLE, v -> showEverything()));
+        card.addView(makeRowBtn("What\u2019s New & Feature Guide", 0xFF1E293B, BORDER_SUBTLE, v -> showWhatsNewDiscovery("What\u2019s New")), marginBottom(8));
+        card.addView(makeRowBtn("Technical Changelog", 0xFF151C28, BORDER_SUBTLE, v -> showEverything()));
         paintUpdate();
         return card;
     }

@@ -31,17 +31,23 @@ final class HomeToggle {
     }
 
     /**
-     * Side-panel (Guide) releases: LONG only when held alone >= LONG_MS (opens AA Settings). Every other
-     * non-canceled release is SHORT, the baseline restore, including during the Diagnostics shortcut.
+     * Side-panel (Guide) releases: LONG only when held alone >= longMs (opens Quick Switcher in Hybrid mode
+     * or AA Settings in Direct/Quick modes). Every other non-canceled release is SHORT with zero added delay,
+     * including during the Diagnostics three-button shortcut (where another key is held).
      */
     static final class SidePanel {
         static final int NONE = 0, SHORT = 1, LONG = 2;
         static final long LONG_MS = 1500;
+        static final long HYBRID_LONG_MS = 650;
         static final int GUIDE = 172;
         private final java.util.HashSet<Integer> down = new java.util.HashSet<Integer>();
         private boolean guideDown, otherSeen;
 
         int onKey(int code, int action, int repeat, boolean canceled, long heldMs) {
+            return onKey(code, action, repeat, canceled, heldMs, LONG_MS);
+        }
+
+        int onKey(int code, int action, int repeat, boolean canceled, long heldMs, long longMs) {
             if (code != GUIDE) {
                 if (action == 0) { down.add(code); if (guideDown) otherSeen = true; }
                 else if (action == 1) down.remove(code);
@@ -55,7 +61,8 @@ final class HomeToggle {
             boolean alone = guideDown && !otherSeen && down.isEmpty();
             guideDown = false;
             if (canceled) return NONE;
-            return alone && heldMs >= LONG_MS ? LONG : SHORT;
+            long threshold = longMs > 0 ? longMs : LONG_MS;
+            return alone && heldMs >= threshold ? LONG : SHORT;
         }
     }
 

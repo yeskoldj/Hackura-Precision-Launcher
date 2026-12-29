@@ -554,7 +554,7 @@ final class CockpitLogic {
             case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "layout_mode", "local_boot_launcher" };
             case 2: return new String[] { "cluster_mid", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed" };
             case 3: return new String[] { "order", "favorites", "hidden", "icons", "split_small", "gain" };
-            case 4: return new String[] { "pointer_mode", "response", "cursor" };
+            case 4: return new String[] { "pointer_mode", "response", "cursor", "side_btn_mode", "switcher_timeout", "switcher_thumbs", "switcher_order" };
             default: return new String[0];
         }
     }

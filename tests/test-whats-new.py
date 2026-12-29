@@ -97,4 +97,50 @@ main_act = (src / 'MainActivity.java').read_text()
 assert 'Send Local Vehicle APK' not in main_act, 'Manual APK sideload button must not sit on the front Updates card'
 assert 'confirmDeveloperVehicleApk(' in main_act and 'Manual Vehicle APK Sideload (Testers Only)' in main_act, \
     'Developer manual APK sideload must live inside Settings behind a confirmation dialog'
-print('PASS: what is new')
+assert 'showWhatsNewDiscovery(' in main_act and 'Technical Changelog' in main_act, \
+    'Phone What\'s New must provide structured feature discovery cards with separate Technical Changelog'
+
+# Verify shared/release-notes.json schema parity across Vehicle (CarNews.java) and Phone (WhatsNew.java)
+import json
+schema = json.loads((root / 'shared/release-notes.json').read_text(encoding='utf-8'))
+assert schema['schemaVersion'] == 1
+veh_news_src = (root / 'rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper/CarNews.java').read_text(encoding='utf-8')
+phone_news_src = (src / 'WhatsNew.java').read_text(encoding='utf-8')
+for h in schema['highlights']:
+    for field in ('id', 'title', 'summary', 'howTo', 'settingsPath'):
+        val = h[field]
+        assert f'"{val}"' in veh_news_src, f'CarNews.java out of sync with shared/release-notes.json for {h["id"]}.{field}'
+        assert f'"{val}"' in phone_news_src, f'WhatsNew.java out of sync with shared/release-notes.json for {h["id"]}.{field}'
+for mf in schema['minorFixes']:
+    assert f'"{mf["text"]}"' in veh_news_src, f'CarNews.java missing minor fix: {mf["text"]}'
+    assert f'"{mf["text"]}"' in phone_news_src, f'WhatsNew.java missing minor fix: {mf["text"]}'
+
+# Verify CarNews parked-only auto-show & version gating (never advertise unavailable mirror36 features on mirror35)
+with tempfile.TemporaryDirectory() as work2:
+    cn_test = Path(work2) / 'CheckCarNews.java'
+    cn_test.write_text("""
+package com.rdx.fullscreen.usbhelper;
+import java.util.*;
+public class CheckCarNews {
+    static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
+    public static void main(String[] args) {
+        // Parked-only auto-show once per update
+        expect(CarNews.shouldAutoShow(36, 35, true, false));
+        expect(!CarNews.shouldAutoShow(36, 35, true, true));  // moving -> NEVER auto-show!
+        expect(!CarNews.shouldAutoShow(36, 36, true, false)); // already seen -> never repeat!
+        expect(!CarNews.shouldAutoShow(36, 35, false, false)); // safety not accepted yet
+        // Version gating: mirror35 must NOT advertise mirror36 features; mirror36 leads with Quick Switcher & Adaptive Layout
+        List<CarNews.Highlight> m35 = CarNews.highlightsForVehicle(35);
+        for (CarNews.Highlight h : m35) expect(h.minVehicle <= 35);
+        List<CarNews.Highlight> m36 = CarNews.highlightsForVehicle(36);
+        expect(m36.size() == m35.size() + 2);
+        expect(m36.get(0).id.equals("quick_switcher") && m36.get(0).controlChange);
+        expect(m36.get(1).id.equals("adaptive_layout"));
+    }
+}
+""", encoding='utf-8')
+    subprocess.run([jdk / 'javac', '--release', '7', '-nowarn', '-d', work2,
+                    root / 'rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper/CarNews.java', cn_test], check=True)
+    subprocess.run([jdk / 'java', '-cp', work2, 'com.rdx.fullscreen.usbhelper.CheckCarNews'], check=True)
+
+print('PASS: what is new (phone + vehicle shared schema parity, parked-only auto-show & version gating)')

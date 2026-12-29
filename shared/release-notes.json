@@ -1,0 +1,100 @@
+{
+  "schemaVersion": 1,
+  "latestVehiclePublished": 35,
+  "highlights": [
+    {
+      "id": "quick_switcher",
+      "title": "Quick Switcher",
+      "summary": "Switch between Android Auto, Precision Launcher, Split Screen, and warm apps from one Alt+Tab overlay.",
+      "howTo": "In Hybrid mode, press the side-panel button to cycle or hold (~0.7s) to open the switcher. Press again to advance or Back to close.",
+      "settingsPath": "Cockpit Menu -> Controls -> Side Panel Button",
+      "icon": "switcher",
+      "scope": "vehicle",
+      "minVehicle": 36,
+      "minPhone": "5.6.8",
+      "controlChange": true
+    },
+    {
+      "id": "adaptive_layout",
+      "title": "Adaptive Layout",
+      "summary": "Hide unused apps and automatically resize your remaining panels to fill the 1920x720 stage.",
+      "howTo": "Switch Layout Mode to Adaptive, toggle any app ON/OFF, and check the live preview before leaving the menu.",
+      "settingsPath": "Cockpit Menu -> Home & Layout -> App Panels",
+      "icon": "grid",
+      "scope": "vehicle",
+      "minVehicle": 36,
+      "minPhone": "5.6.8",
+      "controlChange": false
+    },
+    {
+      "id": "wifi_ota",
+      "title": "1-Tap Wi-Fi Vehicle Updates",
+      "summary": "Download official Universal Zero-OEM vehicle updates on your phone and install them on your Acura over Wi-Fi.",
+      "howTo": "Connect in Hands-Free Standby, tap Download & Update Vehicle in the phone app, then tap Install while parked.",
+      "settingsPath": "Phone App -> Updates  |  Cockpit Menu -> System -> Updates",
+      "icon": "ota",
+      "scope": "both",
+      "minVehicle": 35,
+      "minPhone": "5.6.6",
+      "controlChange": false
+    },
+    {
+      "id": "cluster_mid",
+      "title": "OEM Cluster MID & Sport View",
+      "summary": "Show live digital speed, Sport Arc, 0-60 Timer, or turn-by-turn nav arrows directly inside the Acura speedometer MID.",
+      "howTo": "Pick a MID gauge style and top line; Google Maps and Waze turn arrows automatically take priority during navigation.",
+      "settingsPath": "Cockpit Menu -> Cluster & Sport -> MID Gauge",
+      "icon": "gauge",
+      "scope": "vehicle",
+      "minVehicle": 28,
+      "minPhone": "5.6",
+      "controlChange": false
+    },
+    {
+      "id": "trackpad_scroll",
+      "title": "Trackpad Mode & Side-Edge Scroll",
+      "summary": "Use an optional laptop-style relative cursor and smooth right-edge scrolling across Android Auto and Car Apps.",
+      "howTo": "Slide anywhere on the touchpad to move the cursor and press to click, or keep Direct 1:1 mode as default.",
+      "settingsPath": "Cockpit Menu -> Controls -> Pointer Mode",
+      "icon": "touchpad",
+      "scope": "vehicle",
+      "minVehicle": 26,
+      "minPhone": "5.4",
+      "controlChange": true
+    },
+    {
+      "id": "split_screen",
+      "title": "Split Screen (AA + Car App)",
+      "summary": "Keep your streaming app visible beside Android Auto maps with full touchpad control on both sides.",
+      "howTo": "Tap Map in the video bar or press the side-panel button while a Car App is open to switch between Fullscreen and Split.",
+      "settingsPath": "Cockpit Menu -> Apps & Media -> Split Screen Size",
+      "icon": "split",
+      "scope": "both",
+      "minVehicle": 25,
+      "minPhone": "5.3",
+      "controlChange": false
+    }
+  ],
+  "minorFixes": [
+    {
+      "minVehicle": 36,
+      "scope": "both",
+      "text": "Redesigned What's New discovery cards (parked-only auto-show on the car) with full technical changelog kept separate."
+    },
+    {
+      "minVehicle": 0,
+      "scope": "phone",
+      "text": "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."
+    },
+    {
+      "minVehicle": 35,
+      "scope": "both",
+      "text": "Windows 1-click installer (install-hackura-launcher.cmd), live interactive install prompts, and verified Canadian RDX firmware 168 support."
+    },
+    {
+      "minVehicle": 35,
+      "scope": "vehicle",
+      "text": "Auto-release overlay before PackageInstaller so Android's Install button responds on the first touchpad tap while parked."
+    }
+  ]
+}
