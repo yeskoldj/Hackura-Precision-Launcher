@@ -258,6 +258,9 @@ public final class CarBrowserPresentation extends Presentation {
 
     private long touchDownTime = 0L;
     private float lastTouchPx = -1f, lastTouchPy = -1f;
+    private float touchDownPx = -1f, touchDownPy = -1f;
+    private boolean touchMovedPastSlop = false;
+    private static final float TOUCH_CLICK_SLOP_PX = 20f;
 
     public CarBrowserPresentation(Context outerContext, Display display, int width, int height,
             String initialUrl, Callbacks callbacks) {
@@ -913,27 +916,46 @@ public final class CarBrowserPresentation extends Presentation {
         int h = root.getHeight() > 0 ? root.getHeight() : displayH;
         float px = (normX / 10000f) * w;
         float py = (normY / 10000f) * h;
-        lastTouchPx = px;
-        lastTouchPy = py;
         long now = SystemClock.uptimeMillis();
         int action;
         if (ctrlType == CastService.CTRL_TOUCH_DOWN) {
             touchDownTime = now;
+            touchDownPx = px;
+            touchDownPy = py;
+            touchMovedPastSlop = false;
+            lastTouchPx = px;
+            lastTouchPy = py;
             action = MotionEvent.ACTION_DOWN;
         } else if (ctrlType == CastService.CTRL_TOUCH_MOVE) {
-            if (touchDownTime == 0L) touchDownTime = now;
+            if (touchDownTime == 0L) return;
+            if (!touchMovedPastSlop) {
+                float dist = (float) Math.hypot(px - touchDownPx, py - touchDownPy);
+                if (dist < TOUCH_CLICK_SLOP_PX) return; // absorb micro-roll jitter so YouTube Play taps never cancel
+                touchMovedPastSlop = true;
+            }
+            lastTouchPx = px;
+            lastTouchPy = py;
             action = MotionEvent.ACTION_MOVE;
         } else {
-            if (touchDownTime == 0L) touchDownTime = now;
+            if (touchDownTime == 0L) return;
+            if (!touchMovedPastSlop) {
+                px = touchDownPx;
+                py = touchDownPy;
+            }
+            lastTouchPx = px;
+            lastTouchPy = py;
             action = MotionEvent.ACTION_UP;
         }
-        MotionEvent ev = MotionEvent.obtain(touchDownTime, now, action, px, py, 0);
+        MotionEvent ev = MotionEvent.obtain(touchDownTime, Math.max(now, touchDownTime), action, px, py, 0);
         try {
             root.dispatchTouchEvent(ev);
         } finally {
             ev.recycle();
         }
-        if (action == MotionEvent.ACTION_UP) touchDownTime = 0L;
+        if (action == MotionEvent.ACTION_UP) {
+            touchDownTime = 0L;
+            touchMovedPastSlop = false;
+        }
     }
 
     public void injectScroll(int dy) {

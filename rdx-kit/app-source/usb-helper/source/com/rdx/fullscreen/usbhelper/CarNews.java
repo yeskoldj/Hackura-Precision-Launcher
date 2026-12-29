@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 39;
+    static final int LATEST_VEHICLE_PUBLISHED = 40;
 
     static final class Highlight {
         final String id;
@@ -130,6 +130,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(40, "both", "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."),
         new MinorFix(39, "vehicle", "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."),
         new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
         new MinorFix(0, "phone", "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."),
@@ -140,6 +141,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror40: Added Steady Cursor click stabilization (150ms aim freeze + 50px drag threshold) to Car Browser / YouTube touchpad taps so Play/Pause clicks register on the first tap; enabled OEM Digital Speed MID gauge by default; auto-triggers USB AA launch from standalone Precision Launcher & HelperActivity; added clear Set as Main live-USB feedback in Hackura Settings.",
             "mirror39: Urgent hotfix — fixed Quick Actions Layout Preset ClassCastException crash (with automatic SharedPreferences self-heal on boot), consumed solitary Side-Panel button (KEYCODE_GUIDE) while Hackura is visible so Acura's stock 30% OEM sidebar never opens over Hackura (preserving 3-button Diagnostics & Honda Home), fixed instant ~0.65s hold-to-open Quick Switcher with Hybrid default, prevented standalone launcher side-panel minimize, and hardened AA + Wi-Fi OTA against launcher UI faults.",
             "mirror38: Smart Resume (auto-restores last compatible App / Split Screen / AA session on Standby reconnect with 12h staleness guard), customizable Quick Actions drawer (Connectivity, Layout Presets, Switcher, Brightness 100/80/60%, Smart Resume, Driver, Updates), and per-driver Cockpit Layout Presets (Minimal / Standard / Full / Custom).",
             "mirror37: Interactive Feature Tour (category-aware spotlight coach marks with Skip Category & Skip All, replay by category in Cockpit Menu -> System, parked-only auto-show), plus upgraded built-in True-3D Cinematic RDX welcome clips.",

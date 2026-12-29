@@ -521,7 +521,10 @@ public final class AaOverlayService extends Service {
 
     /** An AA overlay exists (session running, visible or minimized). */
     static boolean hasSession() { AaOverlayService s = instance; return s != null && s.container != null && !s.testMode; }
+    /** True when only the standalone Precision Launcher is open (no live AA video session yet). */
+    static boolean isStandaloneOnly() { AaOverlayService s = instance; return s != null && s.standaloneLauncher; }
     private final AbsoluteTouch absoluteTouch = new AbsoluteTouch();
+    private final AbsoluteTouch mirrorTouch = new AbsoluteTouch();
     private View touchCursor;
 
     /** Pressed cursor: the accent of the active launcher theme, racing red when no launcher is loaded. */
@@ -617,7 +620,9 @@ public final class AaOverlayService extends Service {
     }
 
     private void createOverlay() {
-        absoluteTouch.steady(AppSettings.feature(this, AppSettings.STEADY_CURSOR));
+        boolean steadyOn = AppSettings.feature(this, AppSettings.STEADY_CURSOR);
+        absoluteTouch.steady(steadyOn);
+        mirrorTouch.steady(steadyOn);
         Log.i(TAG, "Creating AA overlay " + OVERLAY_W + "x" + OVERLAY_H
             + " video=" + VIDEO_W + "x" + VIDEO_H + " testMode=" + testMode);
 
@@ -1287,6 +1292,7 @@ public final class AaOverlayService extends Service {
         dismissQuickSwitcher();
         sendSelectTransition(selectPress.action(MotionEvent.ACTION_CANCEL), SystemClock.uptimeMillis());
         releaseAbsoluteTouch("minimize");
+        mirrorTouch.reset();
         mediaButtons.reset();
         nightKeyDown = -1;
         backHold.reset();
@@ -1659,6 +1665,7 @@ public final class AaOverlayService extends Service {
             @Override public void onSplitChanged() { applySplit(); }
             @Override public void onSelectAndroidAuto() {
                 if (standaloneLauncher) {
+                    if (tryStartUsbAaFromLauncher()) return;
                     showLauncherToast("Connect your phone (USB or Wireless AA) to open Android Auto");
                     return;
                 }
@@ -1755,6 +1762,32 @@ public final class AaOverlayService extends Service {
         Log.i(TAG, "LAUNCHER_READY visible=" + (layer.getVisibility() == View.VISIBLE));
     }
 
+
+    private boolean tryStartUsbAaFromLauncher() {
+        try {
+            android.hardware.usb.UsbManager usb = (android.hardware.usb.UsbManager) getSystemService(USB_SERVICE);
+            if (usb == null) return false;
+            boolean found = false;
+            for (android.hardware.usb.UsbDevice d : usb.getDeviceList().values()) {
+                if (com.rdx.fullscreen.projection.UsbBulkTransport.isAllowedPhone(d)
+                        || UsbHelperService.isNonAoapPhone(d)
+                        || UsbHelperService.isKnownDongle(d)) {
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+            if (UsbHelperService.setupMode(this)) {
+                showLauncherToast("Device detected \u2014 open Cockpit Menu \u2192 About \u2192 Hackura Settings \u2192 Devices \u2192 Set as Main");
+                return true;
+            }
+            startService(new Intent(this, UsbHelperService.class).setAction(UsbHelperService.ACTION_LAUNCH));
+            showLauncherToast("Starting Android Auto...");
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
 
     private void showLauncherToast(String msg) {
         if (launcherToast == null) return;
@@ -2560,6 +2593,7 @@ public final class AaOverlayService extends Service {
         splitActive = on;
         if (!on || entered) splitAutoStep = 0;
         releaseAbsoluteTouch("split");
+        mirrorTouch.reset();
         if (mirrorCursorPressed && mirrorReceiver != null) {
             int[] at = mirrorNormCoords();
             mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, at[0], at[1]);
@@ -2730,7 +2764,11 @@ public final class AaOverlayService extends Service {
         }
         if (onAaSide(event)) { aaHover(event); return true; }
         if (a == MotionEvent.ACTION_HOVER_ENTER || a == MotionEvent.ACTION_HOVER_MOVE) {
-            updateMirrorCursorFromPad(rawX, rawY);
+            float ox = Math.max(0f, Math.min(1f, rawX / TOUCHPAD_X_MAX)) * OVERLAY_W;
+            float oy = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX)) * OVERLAY_H;
+            mirrorTouch.hover(ox, oy, event.getEventTime());
+            trackpad.setPosition(mirrorTouch.x(), mirrorTouch.y());
+            updateMirrorCursorFromOverlay(mirrorTouch.x(), mirrorTouch.y());
         }
         return true;
     }
@@ -2767,22 +2805,48 @@ public final class AaOverlayService extends Service {
             else if (a == MotionEvent.ACTION_MOVE) trackpad.move(rawX, rawY, padResponse());
             else if (lifted) trackpad.pressUp();
             updateMirrorCursorFromOverlay(trackpad.x(), trackpad.y());
-        } else {
-            updateMirrorCursorFromPad(rawX, rawY);
+            int[] norm = mirrorNormCoords();
+            if (a == MotionEvent.ACTION_DOWN) {
+                mirrorCursorPressed = true;
+                if (mirrorCursorView != null) mirrorCursorView.invalidate();
+                if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_DOWN, norm[0], norm[1]);
+            } else if (a == MotionEvent.ACTION_MOVE) {
+                if (trackpad.isDragging() && mirrorReceiver != null) {
+                    mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_MOVE, norm[0], norm[1]);
+                }
+            } else if (lifted) {
+                mirrorCursorPressed = false;
+                if (mirrorCursorView != null) mirrorCursorView.invalidate();
+                if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, norm[0], norm[1]);
+            }
+            return true;
+        }
+        // Direct mode: use Steady Cursor (150ms aim freeze + 50px drag threshold) so mechanical
+        // Acura touchpad presses register crisp 1-tap YouTube clicks instead of accidental drags.
+        float ox = Math.max(0f, Math.min(1f, rawX / TOUCHPAD_X_MAX)) * OVERLAY_W;
+        float oy = Math.max(0f, Math.min(1f, rawY / TOUCHPAD_Y_MAX)) * OVERLAY_H;
+        if (!mirrorTouch.hasPosition() || a == MotionEvent.ACTION_MOVE) {
+            mirrorTouch.hover(ox, oy, event.getEventTime());
+        }
+        int mapped = mirrorTouch.press(a, event.getEventTime());
+        if (mirrorTouch.hasPosition()) {
+            trackpad.setPosition(mirrorTouch.x(), mirrorTouch.y());
+            updateMirrorCursorFromOverlay(mirrorTouch.x(), mirrorTouch.y());
         }
         int[] norm = mirrorNormCoords();
-        if (a == MotionEvent.ACTION_DOWN) {
+        if (mapped == MotionEvent.ACTION_DOWN) {
             mirrorCursorPressed = true;
             if (mirrorCursorView != null) mirrorCursorView.invalidate();
             if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_DOWN, norm[0], norm[1]);
-        } else if (a == MotionEvent.ACTION_MOVE) {
-            if (!trackpadMode() || trackpad.isDragging()) {
-                if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_MOVE, norm[0], norm[1]);
-            }
-        } else if (lifted) {
+        } else if (mapped == MotionEvent.ACTION_MOVE) {
+            if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_MOVE, norm[0], norm[1]);
+        } else if (mapped == MotionEvent.ACTION_UP) {
             mirrorCursorPressed = false;
             if (mirrorCursorView != null) mirrorCursorView.invalidate();
             if (mirrorReceiver != null) mirrorReceiver.sendTouch(MirrorReceiver.CTRL_TOUCH_UP, norm[0], norm[1]);
+        } else if (lifted && mirrorCursorPressed) {
+            mirrorCursorPressed = false;
+            if (mirrorCursorView != null) mirrorCursorView.invalidate();
         }
         return true;
     }
@@ -2794,6 +2858,7 @@ public final class AaOverlayService extends Service {
 
     private void hideMirrorLayer() {
         padPressed = false;
+        mirrorTouch.reset();
         handler.removeCallbacks(hideMirrorBadge);
         handler.removeCallbacks(hideMirrorCursor);
         mirrorBadge = null;
@@ -2822,6 +2887,7 @@ public final class AaOverlayService extends Service {
         teardownLauncherLayer();
         releaseAbsoluteTouch("teardown");
         absoluteTouch.reset();
+        mirrorTouch.reset();
         touchCursor = null;
         if (homeReceiverRegistered) {
             try { unregisterReceiver(homeReceiver); } catch (IllegalArgumentException ignored) { }

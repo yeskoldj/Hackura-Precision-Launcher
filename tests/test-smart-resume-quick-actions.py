@@ -101,6 +101,12 @@ assert 'catch (ClassCastException corrupted)' in lv and 'REPAIRED_PREF_SET' in l
 aa = (veh_src / 'AaOverlayService.java').read_text()
 assert 'maybeApplySmartResume()' in aa and 'onOpenQuickSwitcher()' in aa
 assert 'LAUNCHER_INIT_FAILED' in aa, 'createOverlay must isolate launcher init from AA & MirrorReceiver OTA!'
+assert 'mirrorTouch.press(' in aa and 'tryStartUsbAaFromLauncher()' in aa, 'Car Browser steady-cursor click stabilization & standalone AA USB launch required!'
+cb = (root / 'phone-app/src/com/ysk/hackuracast/CarBrowserPresentation.java').read_text()
+assert 'TOUCH_CLICK_SLOP_PX' in cb and 'touchMovedPastSlop' in cb, 'Phone WebView click-slop guard required for crisp YouTube Play taps!'
+hs = (veh_src / 'HackuraSettingsView.java').read_text()
+assert 'deviceSetupNote' in hs, 'Set as Main must surface visible feedback when USB device is not live!'
+assert 'setting("cluster_mid", 1)' in lv, 'OEM Digital Speed MID should be enabled by default!'
 qa = (veh_src / 'QuickActionsOverlayView.java').read_text()
 assert 'Quick Actions' in qa and 'Customize' in qa
-print('PASS: Quick Actions, Smart Resume, Layout Presets UI & pref type-safety invariants verified')
+print('PASS: Quick Actions, Smart Resume, Layout Presets, YouTube touch stabilization & setup invariants verified')

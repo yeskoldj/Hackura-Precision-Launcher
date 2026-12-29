@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 39;
+    static final int LATEST_VEHICLE = 40;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -128,6 +128,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(40, "both", "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."),
         new MinorFix(39, "vehicle", "Hotfix: fixed Quick Actions Layout Preset crash (with automatic self-healing recovery), blocked Acura's OEM 30% sidebar while Hackura is active, and enabled instant hold-to-open Quick Switcher in Hybrid mode."),
         new MinorFix(36, "both", "Redesigned What's New discovery cards (auto-shows once while parked on the car) with full Technical Changelog kept separate."),
         new MinorFix(0, "phone", "Updates card accurately reports when both phone and vehicle are up to date, and moves manual APK sideload under Settings -> Developer / Tester."),
@@ -154,6 +155,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.14", "40",
+            "40|1-Tap YouTube Touchpad Stabilization & Smarter Defaults: added Steady Cursor (150ms aim freeze + drag deadzone) to YouTube / Car Browser taps plus 20px WebView click-slop protection so Play/Pause clicks land on the first tap; enabled OEM Digital Speed MID gauge by default; tapping Android Auto in standalone launcher auto-starts connected USB phones/SmartBox; added clear live-USB feedback when tapping Set as Main."},
         {"5.6.13", "",
             "|Precision OLED Phone Redesign: completely replaced legacy gray Android AlertDialogs, CheckBoxes, RadioButtons, and flat shadows with obsidian dark-glass modals, animated toggle switches, ripple pill buttons, OEM paint-swatch Welcome Car picker, and focus-reactive inputs — phone-only update (vehicle stays on mirror39)."},
         {"5.6.12", "39",

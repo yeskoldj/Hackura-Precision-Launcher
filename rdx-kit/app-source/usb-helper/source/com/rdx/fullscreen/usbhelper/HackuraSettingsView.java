@@ -67,6 +67,7 @@ final class HackuraSettingsView extends LinearLayout {
     private long clearMainArmedAt;
     private boolean dealerUninstallArmed;
     private long dealerUninstallArmedAt;
+    private String deviceSetupNote = "";
 
     HackuraSettingsView(Context context, boolean fullscreenOverlay, boolean noPhone, Runnable onClose) {
         super(context);
@@ -404,7 +405,7 @@ final class HackuraSettingsView extends LinearLayout {
             phone != null ? 0xFF22C55E : 0xFFF59E0B);
 
         if (phone == null && UsbHelperService.setupMode(ctx)) {
-            content.addView(infoBanner(SettingsActivity.SETUP_HINT), lpMatchWrap(0, 0, 0, 14));
+            content.addView(infoBanner(deviceSetupNote.isEmpty() ? SettingsActivity.SETUP_HINT : deviceSetupNote), lpMatchWrap(0, 0, 0, 14));
             addSubHeader(content, "DETECTED USB DEVICES");
             java.util.ArrayList<View> tiles = new java.util.ArrayList<View>();
             boolean first = true;
@@ -416,13 +417,28 @@ final class HackuraSettingsView extends LinearLayout {
                     "Serial: " + serial, "Set as Main", new OnClickListener() {
                         @Override public void onClick(View v) {
                             log("SETTINGS_MAIN_PHONE_CHOSEN");
+                            deviceSetupNote = "Setting Main Phone\u2026";
                             usbDevice(UsbHelperService.ACTION_SET_MAIN, serial);
+                            handler.postDelayed(new Runnable() {
+                                @Override public void run() {
+                                    String nowMain = ctx.getSharedPreferences("honda_phone_policy", Context.MODE_PRIVATE).getString("phoneSerial", null);
+                                    if (nowMain == null) {
+                                        deviceSetupNote = "Device not live on USB right now. Unplug & replug your phone/SmartBox (or restart the car if leaving ADB mode), then tap Refresh \u2192 Set as Main.";
+                                        Toast.makeText(ctx, "Unplug & replug phone/SmartBox, then tap Set as Main", Toast.LENGTH_LONG).show();
+                                        refresh();
+                                    } else {
+                                        deviceSetupNote = "";
+                                        Toast.makeText(ctx, "Main Phone configured!", Toast.LENGTH_SHORT).show();
+                                        refresh();
+                                    }
+                                }
+                            }, 600);
                         }
                     }));
                 first = false;
             }
             tiles.add(valueTile("Refresh USB List", "Scan connected devices again", "Refresh", new OnClickListener() {
-                @Override public void onClick(View v) { refresh(); }
+                @Override public void onClick(View v) { deviceSetupNote = ""; refresh(); }
             }));
             addTileGrid(content, 2, tiles.toArray(new View[0]));
         } else if (phone == null) {

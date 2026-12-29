@@ -2206,7 +2206,7 @@ public final class CarLauncherView extends FrameLayout {
     boolean trackpadMode() { return setting("pointer_mode", 0) == 1; }
     int textSizeMode() { return CockpitLogic.normalizeTextSize(setting("text_size", 0)); }
     int clusterMode() {
-        int m = setting("cluster_mid", 0);
+        int m = setting("cluster_mid", 1);
         if (m >= SportCockpitMidRenderer.MID_SPORT_G_SPEED && m <= SportCockpitMidRenderer.MID_IDS_PERF_BAR) return m;
         return CockpitLogic.normalizeClusterMode(m);
     }

@@ -25,7 +25,16 @@ public final class HelperActivity extends Activity {
         String did;
         if (AaOverlayService.hasSession()) {
             AaOverlayService.onRestoreRequest("hackura");
-            did = "restore";
+            if (AaOverlayService.isStandaloneOnly() && phonePlugged() && !UsbHelperService.setupMode(this)) {
+                try {
+                    startService(new Intent(this, UsbHelperService.class).setAction(UsbHelperService.ACTION_LAUNCH));
+                    did = "restore+launch";
+                } catch (RuntimeException e) {
+                    did = "restore";
+                }
+            } else {
+                did = "restore";
+            }
         } else if (phonePlugged()) {
             try {
                 // The helper shows "Starting…" or the reason it cannot start (T60: a silent refusal looked like a hang).

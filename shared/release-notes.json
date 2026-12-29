@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 39,
+  "latestVehiclePublished": 40,
   "highlights": [
     {
       "id": "quick_actions",
@@ -124,6 +124,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 40,
+      "scope": "both",
+      "text": "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."
+    },
     {
       "minVehicle": 39,
       "scope": "vehicle",
