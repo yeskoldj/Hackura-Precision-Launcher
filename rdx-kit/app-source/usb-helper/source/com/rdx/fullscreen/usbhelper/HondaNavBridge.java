@@ -150,6 +150,9 @@ final class HondaNavBridge {
     private int lastGaugeTripTenths = -1;
     private int lastGaugeAccent;
     private String lastMediaSig = "";
+    private String lastMarqueeKey = "";
+    private int mediaMarqueeTick = 0;
+    private long lastMarqueeStepAt = 0L;
     private long lastGaugePushAt;
     private final SimpleDateFormat fmt12 = new SimpleDateFormat("h:mm", Locale.US);
     private final SimpleDateFormat fmt24 = new SimpleDateFormat("HH:mm", Locale.US);
@@ -459,13 +462,25 @@ final class HondaNavBridge {
                 && NowPlayingMidRenderer.isOverOemSpeedLimit(TelemetryBus.get(), now, val, kmh);
             TelemetrySample ids = TelemetryBus.get().resolveReal(TelemetrySample.CH_IDS_MODE, now);
             int idsMode = (ids != null && ids.isUsable(now)) ? (int) Math.round(ids.value) : -1;
+
+            // Smoothly step-scroll long Song - Artist text on Honda's static OEM top text line (every 1.5s)
+            String fullMedia = NowPlayingMidLogic.fullMediaLine(track);
+            if (!fullMedia.equals(lastMarqueeKey)) {
+                lastMarqueeKey = fullMedia;
+                mediaMarqueeTick = 0;
+                lastMarqueeStepAt = now;
+            } else if (fullMedia.length() > NowPlayingMidLogic.STREET_WINDOW && now - lastMarqueeStepAt >= 1500L) {
+                mediaMarqueeTick++;
+                lastMarqueeStepAt = now;
+            }
+            top = NowPlayingMidLogic.formatStreetLine(track, npStyle, val, kmh, speedLimit, mediaMarqueeTick);
+
             String mediaSig = NowPlayingMidLogic.frameSignature(track, npStyle, val, kmh,
-                speedLimit, overLimit, accent, idsMode, now);
+                speedLimit, overLimit, accent, idsMode, now, top);
             boolean changed = force || mode != lastGaugeMode || !mediaSig.equals(lastMediaSig);
             if (!changed) return;
             if (!force && now - lastGaugePushAt < 600L) return;
             lastMediaSig = mediaSig;
-            top = NowPlayingMidLogic.formatStreetLine(track, npStyle, val, kmh, speedLimit);
             showTrip = false; // keep OEM MID clean for Now Playing text
             HondaNavProviderService.liveNowPlayingStyle = npStyle;
         } else {

@@ -20,6 +20,11 @@ final class NowPlayingMidLogic {
 
     /** Quantize progress bar to 5% steps (20 buckets) to prevent unnecessary MID redraws. */
     static final int PROGRESS_BUCKETS = 20;
+    /** Visible character window on Honda's native OEM MID top text line before truncation. */
+    static final int STREET_WINDOW = 16;
+    private static final int MARQUEE_STEP_CHARS = 3;
+    private static final int MARQUEE_HOLD_START = 2;
+    private static final int MARQUEE_HOLD_END = 2;
 
     private NowPlayingMidLogic() { }
 
@@ -195,17 +200,52 @@ final class NowPlayingMidLogic {
     }
 
     /**
-     * Formats the Honda OEM MID text line (Maneuver.setStreet) shown alongside the 120x120 bitmap.
-     * Kept concise for single-line instrument cluster readability.
+     * Full combined song + artist text for Honda's native OEM MID top line (above the 120x120 bitmap).
+     */
+    static String fullMediaLine(TrackInfo track) {
+        if (track == null || !track.active || track.song.isEmpty()) return "";
+        String artist = track.displayArtist();
+        if (!artist.isEmpty() && !artist.equalsIgnoreCase(track.song)) {
+            return track.song + " - " + artist;
+        }
+        return track.song;
+    }
+
+    /**
+     * Computes a readable, non-flickering marquee window of at most STREET_WINDOW characters for
+     * Honda's static OEM MID street line: holds at the start, advances smoothly by 3 chars per tick,
+     * holds at the end, then loops back to the start. Returns text unchanged if <= STREET_WINDOW.
+     */
+    static String marqueeWindow(String text, int tick) {
+        String c = clean(text);
+        if (c.length() <= STREET_WINDOW) return c;
+        int maxOffset = c.length() - STREET_WINDOW;
+        int moveSteps = (maxOffset + MARQUEE_STEP_CHARS - 1) / MARQUEE_STEP_CHARS;
+        int cycle = MARQUEE_HOLD_START + moveSteps + MARQUEE_HOLD_END;
+        int pos = ((tick % cycle) + cycle) % cycle;
+        int offset;
+        if (pos < MARQUEE_HOLD_START) {
+            offset = 0;
+        } else if (pos < MARQUEE_HOLD_START + moveSteps) {
+            offset = Math.min(maxOffset, (pos - MARQUEE_HOLD_START + 1) * MARQUEE_STEP_CHARS);
+        } else {
+            offset = maxOffset;
+        }
+        return c.substring(offset, offset + STREET_WINDOW);
+    }
+
+    /**
+     * Formats the Honda OEM MID top text line (Maneuver.setStreet) shown above the 120x120 bitmap.
      */
     static String formatStreetLine(TrackInfo track, int style, int speedVal, boolean kmh, int speedLimitVal) {
+        return formatStreetLine(track, style, speedVal, kmh, speedLimitVal, 0);
+    }
+
+    static String formatStreetLine(TrackInfo track, int style, int speedVal, boolean kmh, int speedLimitVal, int marqueeTick) {
         int s = normalizeStyle(style);
-        if (track != null && track.active && !track.song.isEmpty()) {
-            String artist = track.displayArtist();
-            if (!artist.isEmpty() && !artist.equalsIgnoreCase(track.song)) {
-                return trimText(track.song, 24) + " - " + trimText(artist, 15);
-            }
-            return trimText(track.song, 40);
+        String full = fullMediaLine(track);
+        if (!full.isEmpty()) {
+            return marqueeWindow(full, marqueeTick);
         }
         if (s == STYLE_MEDIA_ROAD && speedLimitVal > 0) {
             return "LIMIT " + speedLimitVal + (kmh ? " KM/H" : " MPH");
@@ -223,10 +263,15 @@ final class NowPlayingMidLogic {
      */
     static String frameSignature(TrackInfo track, int style, int speedVal, boolean kmh,
                                  int speedLimitVal, boolean overLimit, int accent, int idsMode, long nowMs) {
+        return frameSignature(track, style, speedVal, kmh, speedLimitVal, overLimit, accent, idsMode, nowMs, "");
+    }
+
+    static String frameSignature(TrackInfo track, int style, int speedVal, boolean kmh,
+                                 int speedLimitVal, boolean overLimit, int accent, int idsMode, long nowMs, String streetText) {
         int s = normalizeStyle(style);
         TrackInfo t = track != null ? track : TrackInfo.EMPTY;
         int bucket = t.progressBucket(nowMs);
-        StringBuilder sb = new StringBuilder(96);
+        StringBuilder sb = new StringBuilder(112);
         sb.append(s).append('|')
             .append(t.active ? 1 : 0).append('|')
             .append(t.state).append('|')
@@ -235,7 +280,8 @@ final class NowPlayingMidLogic {
             .append(t.artToken).append('|')
             .append(bucket).append('|')
             .append(accent).append('|')
-            .append(idsMode);
+            .append(idsMode).append('|')
+            .append(streetText == null ? "" : streetText);
         if (s == STYLE_MEDIA_SPEED) {
             sb.append('|').append(Math.max(0, speedVal)).append('|').append(kmh ? 1 : 0);
         } else if (s == STYLE_MEDIA_ROAD) {

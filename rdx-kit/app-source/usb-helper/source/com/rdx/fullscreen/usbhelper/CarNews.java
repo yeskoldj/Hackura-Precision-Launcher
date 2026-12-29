@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 42;
+    static final int LATEST_VEHICLE_PUBLISHED = 43;
 
     static final class Highlight {
         final String id;
@@ -144,6 +144,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(43, "vehicle", "Now Playing MID v2 layout polish: smooth marquee scrolling for long Song - Artist names on Honda's OEM top line, zero duplicate text inside the 120x120 graphic, giant 98x98 artwork in Media Only, and spacious stacked 72x72 artwork + bold full-width Digital Speed in Media + Speed."),
         new MinorFix(42, "both", "Added Car Browser album/video artwork extraction (Spotify, YouTube, YT Music, Plex) for both Precision Launcher and the 120x120 Now Playing MID, with per-driver persistence and anti-flicker progress throttling."),
         new MinorFix(41, "vehicle", "Emulator-verified fixes: cold-tap guard for YouTube/Car Browser touches (0% dropped clicks in 1,000-click test), What's New highlight cards height fix on Android 5.1.1, unclipped Quick Switcher header on 1-card views, crisp monochrome icons, and improved Android 15/16 / Samsung S26 Ultra in-app updater with Auto Blocker guidance."),
         new MinorFix(40, "both", "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."),
@@ -157,6 +158,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror43: Now Playing MID v2 — added smooth step-marquee scrolling on Honda's native top OEM text line for long Song - Artist titles (pauses at start/end, static when <= 16 chars), removed duplicate track text from inside the 120x120 graphic, enlarged Media Only album cover to 98x98, stacked Media + Speed to 72x72 artwork + giant full-width 35px Digital Speed, and enlarged Media + Road Info artwork & OEM speed limit sign.",
             "mirror42: Added selectable Now Playing MID mode (suggested by Jono) under Cockpit Menu -> Cluster & Sport with Media Only, Media + Speed, and Media + Road Info (verified OEM speed limit) styles; supports Android Auto and Car Browser apps (Spotify, YouTube, YT Music, Plex) including album artwork, playback progress, clean fallbacks, IDS/theme sync, automatic navigation priority, change-driven anti-flicker throttling, and per-driver persistence.",
             "mirror41: Redesigned Volume HUD into a sharper obsidian glass pill with vector speaker/wave icon, recessed precision track, live theme-synced gradient fill bar & glow, and zero per-frame allocations; unified theme accents across launcher toasts, Day/Night popup, AA Direct cursor dot, floating AA pill, and Split Screen divider seam; fixed cold-tap touch recovery, Android 5.1.1 What's New highlight card collapse, 1-card Quick Switcher Close clipping, and monochrome Quick Actions icons.",
             "mirror40: Added Steady Cursor click stabilization (150ms aim freeze + 50px drag threshold) to Car Browser / YouTube touchpad taps so Play/Pause clicks register on the first tap; enabled OEM Digital Speed MID gauge by default; auto-triggers USB AA launch from standalone Precision Launcher & HelperActivity; added clear Set as Main live-USB feedback in Hackura Settings.",

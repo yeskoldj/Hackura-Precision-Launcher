@@ -146,20 +146,19 @@ final class NowPlayingMidRenderer {
         }
 
         if (s == STYLE_MEDIA_SPEED) {
-            drawArtworkTile(c, 4f, 5f, 62f, art, track, theme);
-            drawSpeedSidePanel(c, 70f, 5f, 46f, 62f, speedVal, kmh, theme);
+            // Spacious stacked layout: large 72x72 centered artwork on top, giant full-width digital speed below
+            drawArtworkTile(c, 24f, 2f, 72f, art, track, theme);
+            drawSpeedFooterRow(c, 77f, 108f, speedVal, kmh, theme);
         } else if (s == STYLE_MEDIA_ROAD && speedLimit > 0) {
-            drawArtworkTile(c, 4f, 5f, 62f, art, track, theme);
-            drawSpeedLimitSign(c, 71f, 6f, 45f, 60f, speedLimit, overLimit);
+            // Full-height side-by-side: big 68x68 artwork + crisp tall OEM Speed Limit sign
+            drawArtworkTile(c, 3f, 16f, 68f, art, track, theme);
+            drawSpeedLimitSign(c, 74f, 16f, 43f, 68f, speedLimit, overLimit);
         } else {
-            // Media Only (or clean Road Info fallback when OEM speed limit is unavailable)
-            drawArtworkTile(c, 26f, 4f, 68f, art, track, theme);
+            // Media Only (or Road Info fallback): giant 98x98 full-bleed rounded album cover
+            drawArtworkTile(c, 11f, 4f, 98f, art, track, theme);
         }
 
-        // Crisp condensed Song Title + Artist below artwork
-        drawTrackLabels(c, track, theme);
-
-        // Theme-synced playback progress bar at bottom (real duration only; subtle accent bar if live)
+        // Theme-synced playback progress bar at bottom (top OEM Honda line scrolls Song - Artist)
         drawProgressBar(c, track, nowMs, theme);
         return bmp;
     }
@@ -167,32 +166,18 @@ final class NowPlayingMidRenderer {
     private static void drawIdleState(Canvas c, int style, int speedVal, boolean kmh,
                                       int speedLimit, boolean overLimit, SportCockpitTheme theme) {
         if (style == STYLE_MEDIA_SPEED) {
-            drawArtworkFallback(c, 4f, 6f, 60f, "MEDIA", theme);
-            drawSpeedSidePanel(c, 68f, 6f, 48f, 60f, speedVal, kmh, theme);
+            drawArtworkFallback(c, 26f, 2f, 68f, "MEDIA", theme);
+            drawSpeedFooterRow(c, 75f, 108f, speedVal, kmh, theme);
         } else if (style == STYLE_MEDIA_ROAD && speedLimit > 0) {
-            drawArtworkFallback(c, 4f, 6f, 60f, "MEDIA", theme);
-            drawSpeedLimitSign(c, 70f, 6f, 46f, 60f, speedLimit, overLimit);
+            drawArtworkFallback(c, 3f, 16f, 68f, "MEDIA", theme);
+            drawSpeedLimitSign(c, 74f, 16f, 43f, 68f, speedLimit, overLimit);
         } else {
-            drawArtworkFallback(c, 28f, 6f, 64f, "MEDIA", theme);
+            drawArtworkFallback(c, 14f, 6f, 92f, "NOW PLAYING", theme);
         }
-
-        Paint title = new Paint(Paint.ANTI_ALIAS_FLAG);
-        title.setColor(Color.WHITE);
-        title.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        title.setTextAlign(Paint.Align.CENTER);
-        title.setTextSize(14f);
-        c.drawText("NOW PLAYING", 60f, 90f, title);
-
-        Paint sub = new Paint(Paint.ANTI_ALIAS_FLAG);
-        sub.setColor(0xFF94A3B8);
-        sub.setTypeface(Typeface.create("sans-serif-condensed", Typeface.NORMAL));
-        sub.setTextAlign(Paint.Align.CENTER);
-        sub.setTextSize(12f);
-        c.drawText("Waiting for media", 60f, 105f, sub);
 
         Paint bar = new Paint(Paint.ANTI_ALIAS_FLAG);
         bar.setColor(withAlpha(theme.accent, 0x88));
-        c.drawRoundRect(new RectF(24f, 113f, 96f, 117f), 2f, 2f, bar);
+        c.drawRoundRect(new RectF(20f, 112f, 100f, 117f), 2.5f, 2.5f, bar);
     }
 
     private static void drawArtworkTile(Canvas c, float x, float y, float size, Bitmap art,
@@ -289,27 +274,31 @@ final class NowPlayingMidRenderer {
         c.drawText(badge, cx, y + size - 7f, tag);
     }
 
-    private static void drawSpeedSidePanel(Canvas c, float x, float y, float w, float h,
+    /** Full-width bold digital speed row below the 72x72 artwork for instant glance legibility. */
+    private static void drawSpeedFooterRow(Canvas c, float topY, float bottomY,
                                            int speedVal, boolean kmh, SportCockpitTheme theme) {
-        float cx = x + w * 0.5f;
-        Paint div = new Paint(Paint.ANTI_ALIAS_FLAG);
-        div.setColor(withAlpha(theme.accent, 0x66));
-        c.drawRect(x - 1f, y + 6f, x + 0.8f, y + h - 6f, div);
-
         String numTxt = String.valueOf(Math.max(0, speedVal));
+        String unitTxt = kmh ? "KM/H" : "MPH";
+
         Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
         num.setColor(Color.WHITE);
         num.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        num.setTextAlign(Paint.Align.CENTER);
-        num.setTextSize(numTxt.length() >= 3 ? 25f : 31f);
-        c.drawText(numTxt, cx, y + h * 0.58f, num);
+        num.setTextAlign(Paint.Align.LEFT);
+        num.setTextSize(numTxt.length() >= 3 ? 31f : 35f);
 
         Paint unit = new Paint(Paint.ANTI_ALIAS_FLAG);
         unit.setColor(theme.accent);
         unit.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        unit.setTextAlign(Paint.Align.CENTER);
-        unit.setTextSize(11.5f);
-        c.drawText(kmh ? "KM/H" : "MPH", cx, y + h * 0.84f, unit);
+        unit.setTextAlign(Paint.Align.LEFT);
+        unit.setTextSize(kmh ? 13.5f : 15f);
+
+        float gap = 5f;
+        float numW = num.measureText(numTxt);
+        float unitW = unit.measureText(unitTxt);
+        float startX = (SIZE - (numW + gap + unitW)) * 0.5f;
+        float baseY = bottomY - 2f;
+        c.drawText(numTxt, startX, baseY, num);
+        c.drawText(unitTxt, startX + numW + gap, baseY - 2f, unit);
     }
 
     private static void drawSpeedLimitSign(Canvas c, float x, float y, float w, float h,
@@ -330,37 +319,16 @@ final class NowPlayingMidRenderer {
         hdr.setColor(overLimit ? 0xFFDC2626 : 0xFF111827);
         hdr.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         hdr.setTextAlign(Paint.Align.CENTER);
-        hdr.setTextSize(9.5f);
-        c.drawText("LIMIT", cx, y + 16f, hdr);
+        hdr.setTextSize(10f);
+        c.drawText("LIMIT", cx, y + 18f, hdr);
 
         String limTxt = String.valueOf(limitVal);
         Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
         num.setColor(overLimit ? 0xFFDC2626 : Color.BLACK);
         num.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         num.setTextAlign(Paint.Align.CENTER);
-        num.setTextSize(limTxt.length() >= 3 ? 22f : 27f);
-        c.drawText(limTxt, cx, y + 48f, num);
-    }
-
-    private static void drawTrackLabels(Canvas c, NowPlayingMidLogic.TrackInfo track, SportCockpitTheme theme) {
-        TextPaint titleP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-        titleP.setColor(Color.WHITE);
-        titleP.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        titleP.setTextSize(14f);
-        titleP.setTextAlign(Paint.Align.CENTER);
-        String titleTxt = TextUtils.ellipsize(track.song, titleP, 112f, TextUtils.TruncateAt.END).toString();
-        c.drawText(titleTxt, 60f, 89f, titleP);
-
-        String artistRaw = track.displayArtist();
-        if (!artistRaw.isEmpty()) {
-            TextPaint artP = new TextPaint(Paint.ANTI_ALIAS_FLAG);
-            artP.setColor(0xFFCBD5E1);
-            artP.setTypeface(Typeface.create("sans-serif-condensed", Typeface.NORMAL));
-            artP.setTextSize(11.5f);
-            artP.setTextAlign(Paint.Align.CENTER);
-            String artistTxt = TextUtils.ellipsize(artistRaw, artP, 112f, TextUtils.TruncateAt.END).toString();
-            c.drawText(artistTxt, 60f, 104f, artP);
-        }
+        num.setTextSize(limTxt.length() >= 3 ? 23f : 29f);
+        c.drawText(limTxt, cx, y + 54f, num);
     }
 
     private static void drawProgressBar(Canvas c, NowPlayingMidLogic.TrackInfo track,

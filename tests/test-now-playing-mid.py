@@ -84,11 +84,22 @@ public class CheckNowPlayingMid {
         store.clearAa();
         expect(!store.activeTrack().active, "idle after both cleared");
 
-        // 4) OEM MID street-line formatting (Media Only / Media + Speed / Media + Road Info)
+        // 4) OEM MID top text line + smooth marquee scrolling (16-char window)
         NowPlayingMidLogic.TrackInfo sample = new NowPlayingMidLogic.TrackInfo(
             true, NowPlayingMidLogic.STATE_PLAYING, "Midnight City", "M83", "Hurry Up", "Spotify",
             244, 60, 1000L, 55);
-        expect("Midnight City - M83".equals(NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55)), "street line song - artist");
+        expect("Midnight City - M83".equals(NowPlayingMidLogic.fullMediaLine(sample)), "full media line");
+        String win0 = NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 0);
+        String win1 = NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 1);
+        String win2 = NowPlayingMidLogic.formatStreetLine(sample, 0, 65, false, 55, 2);
+        expect(win0.length() == NowPlayingMidLogic.STREET_WINDOW && win0.startsWith("Midnight City"), "tick 0 holds start: " + win0);
+        expect(win0.equals(win1), "tick 1 holds start for readability");
+        expect(!win2.equals(win0) && win2.endsWith("M83"), "tick 2 scrolls to show artist: " + win2);
+        // Short title stays static without scrolling
+        NowPlayingMidLogic.TrackInfo shortT = new NowPlayingMidLogic.TrackInfo(
+            true, NowPlayingMidLogic.STATE_PLAYING, "Halo", "Beyonce", "", "Spotify", 200, 10, 1000L, 1);
+        expect("Halo - Beyonce".equals(NowPlayingMidLogic.formatStreetLine(shortT, 0, 0, false, 0, 0)), "short title stays intact");
+        expect("Halo - Beyonce".equals(NowPlayingMidLogic.formatStreetLine(shortT, 0, 0, false, 0, 5)), "short title never scrolls");
         expect("Now Playing".equals(NowPlayingMidLogic.formatStreetLine(NowPlayingMidLogic.TrackInfo.EMPTY, 0, 65, false, 0)), "idle media only");
         expect("65 MPH \u00B7 Media".equals(NowPlayingMidLogic.formatStreetLine(NowPlayingMidLogic.TrackInfo.EMPTY, 1, 65, false, 0)), "idle media+speed");
         expect("LIMIT 55 MPH".equals(NowPlayingMidLogic.formatStreetLine(NowPlayingMidLogic.TrackInfo.EMPTY, 2, 65, false, 55)), "idle media+road with valid limit");

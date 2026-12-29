@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 42,
+  "latestVehiclePublished": 43,
   "highlights": [
     {
       "id": "now_playing_mid",
@@ -148,6 +148,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 43,
+      "scope": "vehicle",
+      "text": "Now Playing MID v2 layout polish: smooth marquee scrolling for long Song - Artist names on Honda's OEM top line, zero duplicate text inside the 120x120 graphic, giant 98x98 artwork in Media Only, and spacious stacked 72x72 artwork + bold full-width Digital Speed in Media + Speed."
+    },
     {
       "minVehicle": 42,
       "scope": "both",

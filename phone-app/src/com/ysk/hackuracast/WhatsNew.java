@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 42;
+    static final int LATEST_VEHICLE = 43;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -142,6 +142,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(43, "vehicle", "Now Playing MID v2 layout polish: smooth marquee scrolling for long Song - Artist names on Honda's OEM top line, zero duplicate text inside the 120x120 graphic, giant 98x98 artwork in Media Only, and spacious stacked 72x72 artwork + bold full-width Digital Speed in Media + Speed."),
         new MinorFix(42, "both", "Added Car Browser album/video artwork extraction (Spotify, YouTube, YT Music, Plex) for both Precision Launcher and the 120x120 Now Playing MID, with per-driver persistence and anti-flicker progress throttling."),
         new MinorFix(41, "vehicle", "Emulator-verified fixes: cold-tap guard for YouTube/Car Browser touches (0% dropped clicks in 1,000-click test), What's New highlight cards height fix on Android 5.1.1, unclipped Quick Switcher header on 1-card views, crisp monochrome icons, and improved Android 15/16 / Samsung S26 Ultra in-app updater with Auto Blocker guidance."),
         new MinorFix(40, "both", "1-tap YouTube / Car Browser touch stabilization (Steady Cursor 150ms aim freeze + 20px click-slop guard), OEM Digital Speed MID enabled by default, smarter standalone Android Auto USB launch, and clear Set as Main troubleshooting feedback."),
@@ -171,6 +172,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.17", "43",
+            "43|Now Playing MID v2 Layout & Scrolling Top Marquee: scrolls long Song - Artist names smoothly across Honda's native top MID line (never cut off), removes duplicate track text inside the 120x120 canvas, expands Media Only artwork to 98x98, and upgrades Media + Speed to large 72x72 artwork above a giant full-width Digital Speed readout."},
         {"5.6.16", "42",
             "42|Now Playing MID (Suggested by Jono): selectable 120x120 Acura speedometer MID mode under Cockpit Menu \u2192 Cluster & Sport with Media Only, Media + Speed, and Media + Road Info (verified OEM speed limit) layouts, album artwork, song title, artist, playback progress, theme & IDS Drive Mode sync, automatic navigation priority, clean fallbacks, and per-driver persistence.",
             "42|Car Browser Artwork Sync: extracts live artwork thumbnails from Spotify, YouTube, YT Music, and Plex web sessions for both Precision Launcher and the Acura 120x120 Now Playing MID."},
