@@ -63,6 +63,8 @@ public final class CastService extends Service {
     public static final String ACTION_VOICE_START = "com.ysk.hackuracast.VOICE_START";
     public static final String ACTION_SEND_VEHICLE_OTA = "com.ysk.hackuracast.SEND_VEHICLE_OTA";
     public static final String EXTRA_OTA_PATH = "ota_path";
+    public static final String ACTION_DIAG_CMD = "com.ysk.hackuracast.DIAG_CMD";
+    public static final String EXTRA_DIAG_JSON = "diag_json";
     static final String ACTION_CAR_GONE = "com.ysk.hackuracast.CAR_GONE";
     static final String EXTRA_FROM_CAR = "from_car";
     private static final long CAR_GONE_GRACE_MS = 180000L;
@@ -110,9 +112,12 @@ public final class CastService extends Service {
     private static final int TYPE_OTA_START = 13;
     private static final int TYPE_OTA_CHUNK = 14;
     private static final int TYPE_OTA_FINISH = 15;
+    private static final int TYPE_DIAG_CMD = 16;
     public static final int CTRL_SPLIT = 0x20; // + 1 byte: bit 0 on, the rest the width / 16 on a 720 row screen (0x81: 1280, vehicle mirror24)
     public static final int CTRL_COVER = 0x21; // legacy (+ 1 byte), ignored so video always stays visible
     public static final int CTRL_OTA_STATUS = 0x22; // + 1B code + 2B utf8_len + utf8_msg
+    public static final int CTRL_DIAG_META = 0x23;  // + 4B big-endian len + utf8_json
+    public static final int CTRL_DIAG_CHUNK = 0x24; // + 4B big-endian len + raw zip bytes
     static volatile String otaStatus = "";
     static volatile boolean otaBusy = false;
     /** The vehicle shows its map beside the video. */
@@ -264,6 +269,29 @@ public final class CastService extends Service {
                 new Thread(new Runnable() {
                     @Override public void run() { sendVehicleOta(new java.io.File(path)); }
                 }, "HackuraCast-OtaTx").start();
+            }
+            return START_NOT_STICKY;
+        }
+        if (ACTION_DIAG_CMD.equals(action)) {
+            final String diagJson = intent.getStringExtra(EXTRA_DIAG_JSON);
+            if (diagJson != null && !diagJson.isEmpty()) {
+                mediaTxExecutor.execute(new Runnable() {
+                    @Override public void run() {
+                        if (!isRunning || outStream == null) {
+                            VehicleDiagClient.busy = false;
+                            VehicleDiagClient.statusMessage = "Connect Hands-Free Standby to access vehicle diagnostics.";
+                            broadcastState(isRunning, activeMode, lastStatus);
+                            return;
+                        }
+                        try {
+                            sendPacket(TYPE_DIAG_CMD, diagJson.getBytes("UTF-8"));
+                        } catch (Exception e) {
+                            VehicleDiagClient.busy = false;
+                            VehicleDiagClient.statusMessage = "Failed sending diagnostic request: " + e.getMessage();
+                            broadcastState(isRunning, activeMode, lastStatus);
+                        }
+                    }
+                });
             }
             return START_NOT_STICKY;
         }
@@ -988,6 +1016,22 @@ public final class CastService extends Service {
                     otaStatus = msg;
                     if (code != 0) otaBusy = false;
                     broadcastState(isRunning, activeMode, lastStatus);
+                } else if (cmd == CTRL_DIAG_META) {
+                    int mlen = in.readInt();
+                    if (mlen > 0 && mlen <= 512 * 1024) {
+                        byte[] mbuf = new byte[mlen];
+                        in.readFully(mbuf);
+                        VehicleDiagClient.onMeta(CastService.this, new String(mbuf, "UTF-8"));
+                        broadcastState(isRunning, activeMode, lastStatus);
+                    }
+                } else if (cmd == CTRL_DIAG_CHUNK) {
+                    int clen = in.readInt();
+                    if (clen > 0 && clen <= 1024 * 1024) {
+                        byte[] cbuf = new byte[clen];
+                        in.readFully(cbuf);
+                        VehicleDiagClient.onChunk(cbuf);
+                        broadcastState(isRunning, activeMode, lastStatus);
+                    }
                 } else if (cmd == CTRL_VOICE) {
                     if (browserCapable) mainHandler.post(new Runnable() { @Override public void run() { startVoiceOnMainThread(); } });
                 } else if (cmd == CTRL_BACK) {
@@ -1587,6 +1631,7 @@ public final class CastService extends Service {
             otaBusy = false;
             otaStatus = "Vehicle connection ended during update transfer.";
         }
+        VehicleDiagClient.onDisconnected();
         releaseWakeLock();
     }
 

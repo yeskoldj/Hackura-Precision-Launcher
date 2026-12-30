@@ -940,6 +940,7 @@ public final class AaSessionService extends Service
                 // focus made it stop the prompt, which restarted and ducked again (choppy prompts).
                 private boolean ownDuck;
                 public void changed(final int change){handler.post(new Runnable(){public void run(){
+                    DiagRecorder.noteEvent("AUDIO_FOCUS", "change=" + change + " guidanceHolds=" + (audioSinkGuidance != null && audioSinkGuidance.holdsFocus()));
                     if(change==-3 && audioSinkGuidance!=null && audioSinkGuidance.holdsFocus()){ownDuck=true;log("AUDIO_FOCUS_INTERNAL_DUCK not forwarded");return;}
                     if(change==1 && ownDuck){
                         ownDuck=false;
@@ -1256,6 +1257,7 @@ public final class AaSessionService extends Service
                     if (pendingStallMs > 0) {
                         if (peerGone) { log("T250_STALL_SUPPRESSED phone disconnected; not an in-car freeze ms=" + pendingStallMs); pendingStallMs = 0; }
                         else if (now - pendingStallSince >= STALL_CONFIRM_MS) {
+                            DiagRecorder.markIncident("WIFI_STALL", "confirmed " + (pendingStallBody ? "body " : "") + "stallMs=" + pendingStallMs);
                             SettingsActivity.AutoSave.request(AaSessionService.this, (pendingStallBody ? "stall-body-" : "stall-") + pendingStallMs + "ms");
                             pendingStallMs = 0;
                         }
@@ -1267,6 +1269,7 @@ public final class AaSessionService extends Service
                             stallSince = lastGalMs;
                             int ch = AppSettings.wirelessChannel(AaSessionService.this); // T399: which band/channel this freeze happened on
                             log("T280_FREEZE_START quietMs=" + quiet + " hidden=" + AaOverlayService.minimizedNow() + " cfgChan=" + ch + " band=" + wifiBand(ch));
+                            DiagRecorder.markIncident("VIDEO_FREEZE", "T280_FREEZE_START quietMs=" + quiet + " ch=" + ch + " band=" + wifiBand(ch));
                             for (String h : history) log("T280_BEFORE " + h);
                             procBase = procTicks(); lastScan = now; lines = 0; scans = 0;
                         }
@@ -1279,6 +1282,7 @@ public final class AaSessionService extends Service
                     } else if (stallSince != 0) {
                         long freezeMs = lastGalMs - stallSince;
                         log("T280_FREEZE_END ms=" + freezeMs + " " + line);
+                        DiagRecorder.noteEvent("VIDEO_FREEZE", "T280_FREEZE_END freezeMs=" + freezeMs);
                         stallSince = 0; procBase = null;
                         // mirror53: immediately ask the phone for a fresh IDR keyframe after >=2.5s Wi-Fi stalls
                         // so the display resumes crisp right away instead of staying smeared until the next GOP.

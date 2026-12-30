@@ -150,6 +150,7 @@ public final class PermissionClickService extends AccessibilityService {
         int idsKind = CockpitLogic.classifyIdsWindow(pkg, cls);
         if (idsKind == CockpitLogic.IDS_WIN_INDIVIDUAL) {
             Log.i(TAG, "OEM_IDS_INDIVIDUAL_OPEN pkg=" + pkg + " cls=" + cls);
+            DiagRecorder.markIncident("IDS_TRANSITION", "OEM_IDS_INDIVIDUAL_OPEN pkg=" + pkg);
             AaOverlayService.onOemSettingsYield(pkg);
             idsYieldWatching = true;
             handler.removeCallbacks(idsYieldWatch);

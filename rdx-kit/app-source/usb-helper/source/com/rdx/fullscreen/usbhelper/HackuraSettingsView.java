@@ -549,7 +549,7 @@ final class HackuraSettingsView extends LinearLayout {
         subTabs.addView(devSubTab("Persistence & OEM  (9)", 0), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         View spacer = new View(getContext());
         subTabs.addView(spacer, new LayoutParams(14, 1));
-        subTabs.addView(devSubTab("Wireless & Logs  (9)", 1), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        subTabs.addView(devSubTab("Wireless & Logs  (11)", 1), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         content.addView(subTabs, lpMatchWrap(0, 2, 0, 14));
 
         if (devSubPage == 0) {
@@ -626,6 +626,26 @@ final class HackuraSettingsView extends LinearLayout {
                             SettingsActivity.saveLogsWithCallback(ctx, new Runnable() {
                                 @Override public void run() { if (page == DEVELOPER) refresh(); }
                             });
+                            refresh();
+                        }
+                    }),
+                toggleTile("Continuous Recording", DiagRecorder.uiSummary(ctx),
+                    AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC), new OnClickListener() {
+                        @Override public void onClick(View v) {
+                            boolean next = !AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC);
+                            DiagRecorder.setEnabled(ctx, next, "settings-toggle");
+                            log("SETTINGS_CONTINUOUS_DIAG_REC=" + next);
+                            handler.postDelayed(new Runnable() { public void run() { if (page == DEVELOPER) refresh(); } }, 350);
+                        }
+                    }),
+                valueTile("Recording Limit", "Rotating cap (oldest removed)",
+                    AppSettings.diagStorageLimitMb(ctx) + " MB", new OnClickListener() {
+                        @Override public void onClick(View v) {
+                            int next = DiagRecorderLogic.nextStorageMb(AppSettings.diagStorageLimitMb(ctx));
+                            AppSettings.setDiagStorageLimitMb(ctx, next);
+                            DiagRecorderLogic.enforceStorageCap(DiagRecorder.storageDir(ctx),
+                                (long) next * 1024L * 1024L, null);
+                            log("SETTINGS_DIAG_LIMIT_MB=" + next);
                             refresh();
                         }
                     }));

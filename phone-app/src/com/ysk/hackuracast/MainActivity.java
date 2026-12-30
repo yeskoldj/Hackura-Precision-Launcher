@@ -99,6 +99,8 @@ public final class MainActivity extends Activity {
     private TextView updateDetailView;
     private TextView updateNoteView;
     private TextView otaStatusLabel;
+    private TextView diagStatusLabel;
+    private Button diagShareBtn;
     private Button updatePrimaryBtn;
     private Button updateSecondaryBtn;
     private LinearLayout updateCompactRow;
@@ -977,6 +979,26 @@ public final class MainActivity extends Activity {
 
         connCard.addView(makeRowBtn("Open Connection Doctor", 0xFF0E1E32, 0x6638BDF8, v -> openConnectionDoctor()));
         page.addView(connCard, marginBottom(14));
+
+        // 1b) Vehicle Diagnostics (Continuous Recording Wi-Fi Retrieval — No Laptop Needed)
+        LinearLayout diagCard = makeCard();
+        diagCard.addView(makeSectionLabel("VEHICLE DIAGNOSTICS (WI-FI)"), marginBottom(6));
+        diagStatusLabel = makeText(VehicleDiagClient.formatSummaryLine(), 12.5f, PrecisionUi.TEXT_SECONDARY, false);
+        diagCard.addView(diagStatusLabel, marginBottom(10));
+
+        LinearLayout diagRow1 = new LinearLayout(this);
+        diagRow1.setOrientation(LinearLayout.HORIZONTAL);
+        diagRow1.addView(makeRowBtn("Refresh Status", BG_INPUT, BORDER_SUBTLE, v -> sendVehicleDiagCommand("{\"op\":\"status\"}")), rowBtnParams(0, 4));
+        diagRow1.addView(makePrimaryBtn("Download ZIP", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, v -> openVehicleDiagDownloadPicker()), rowBtnParams(4, 0));
+        diagCard.addView(diagRow1, marginBottom(8));
+
+        LinearLayout diagRow2 = new LinearLayout(this);
+        diagRow2.setOrientation(LinearLayout.HORIZONTAL);
+        diagShareBtn = makeRowBtn("Share Last ZIP", 0xFF0E1E32, 0x6638BDF8, v -> shareLastVehicleDiagZip());
+        diagRow2.addView(diagShareBtn, rowBtnParams(0, 4));
+        diagRow2.addView(makeRowBtn("Clear Car Logs", 0xFF2B1218, 0x66EF4444, v -> confirmClearVehicleDiagLogs()), rowBtnParams(4, 0));
+        diagCard.addView(diagRow2);
+        page.addView(diagCard, marginBottom(14));
 
         // 2) Vehicle Receiver Network (Expandable summary)
         LinearLayout netCard = makeCard();
@@ -2545,6 +2567,95 @@ public final class MainActivity extends Activity {
         } else {
             otaStatusLabel.setVisibility(View.GONE);
         }
+        refreshVehicleDiagUi();
+    }
+
+    private void refreshVehicleDiagUi() {
+        if (diagStatusLabel != null) {
+            String msg = VehicleDiagClient.busy || !VehicleDiagClient.statusKnown
+                ? VehicleDiagClient.statusMessage
+                : (VehicleDiagClient.statusMessage != null && !VehicleDiagClient.statusMessage.isEmpty()
+                    ? VehicleDiagClient.statusMessage : VehicleDiagClient.formatSummaryLine());
+            diagStatusLabel.setText(msg);
+        }
+        if (diagShareBtn != null) {
+            boolean hasZip = VehicleDiagClient.lastExportZip != null && VehicleDiagClient.lastExportZip.isFile();
+            diagShareBtn.setAlpha(hasZip ? 1.0f : 0.45f);
+        }
+    }
+
+    private void sendVehicleDiagCommand(String json) {
+        if (!CastService.isRunning) {
+            Toast.makeText(this, "Connect Hands-Free Standby to the vehicle over Wi-Fi first.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        VehicleDiagClient.busy = true;
+        VehicleDiagClient.statusMessage = "Contacting vehicle over Wi-Fi...";
+        refreshVehicleDiagUi();
+        Intent i = new Intent(this, CastService.class);
+        i.setAction(CastService.ACTION_DIAG_CMD);
+        i.putExtra(CastService.EXTRA_DIAG_JSON, json);
+        startService(i);
+    }
+
+    private void openVehicleDiagDownloadPicker() {
+        if (!CastService.isRunning) {
+            Toast.makeText(this, "Connect Hands-Free Standby to download vehicle logs.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        final java.util.List<String> labels = new java.util.ArrayList<String>();
+        final java.util.List<String> payloads = new java.util.ArrayList<String>();
+        labels.add("Latest Session (Recommended)");
+        payloads.add("{\"op\":\"download\",\"scope\":\"latest\"}");
+        labels.add("All Recorded Sessions (Compressed ZIP)");
+        payloads.add("{\"op\":\"download\",\"scope\":\"all\"}");
+        for (VehicleDiagClient.IncidentEntry inc : VehicleDiagClient.incidents) {
+            labels.add("Incident: " + inc.type + " (" + inc.ts + ")");
+            payloads.add("{\"op\":\"download\",\"scope\":\"incident\",\"target\":\"" + inc.id.replace("\"", "") + "\"}");
+        }
+        for (VehicleDiagClient.SessionEntry sess : VehicleDiagClient.sessions) {
+            long kb = Math.max(1L, sess.bytes / 1024L);
+            labels.add("Session: " + sess.name + " (" + kb + " KB" + (sess.active ? ", live" : "") + ")");
+            payloads.add("{\"op\":\"download\",\"scope\":\"session\",\"target\":\"" + sess.name.replace("\"", "") + "\"}");
+        }
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Download Vehicle Diagnostics (ZIP)")
+            .setItems(labels.toArray(new String[0]), (d, which) -> sendVehicleDiagCommand(payloads.get(which)))
+            .setNegativeButton("Cancel", null)
+            .show();
+    }
+
+    private void shareLastVehicleDiagZip() {
+        java.io.File zip = VehicleDiagClient.lastExportZip;
+        if (zip == null || !zip.isFile()) {
+            Toast.makeText(this, "Download a diagnostic ZIP from the vehicle first.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            android.net.Uri uri = DiagExportProvider.uriForExport(zip.getName());
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType("application/zip");
+            share.putExtra(Intent.EXTRA_SUBJECT, "Hackura Vehicle Diagnostic Report (" + zip.getName() + ")");
+            share.putExtra(Intent.EXTRA_TEXT, "Sanitized Hackura continuous diagnostic recording (" + VehicleDiagClient.formatSummaryLine() + ").");
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "Share Vehicle Diagnostic ZIP"));
+        } catch (Exception e) {
+            Toast.makeText(this, "Share failed: " + e.getMessage(), Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void confirmClearVehicleDiagLogs() {
+        if (!CastService.isRunning) {
+            Toast.makeText(this, "Connect Hands-Free Standby to clear vehicle logs.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this)
+            .setTitle("Clear Vehicle Diagnostic Logs?")
+            .setMessage("This permanently removes stored continuous recording segments and incident markers on the Acura head unit. Manual Save Diagnostic Logs files are kept.")
+            .setPositiveButton("Clear Logs", (d, w) -> sendVehicleDiagCommand("{\"op\":\"clear\"}"))
+            .setNegativeButton("Cancel", null)
+            .show();
     }
 
     private View makeSyncRow(final SharedPreferences prefs) {
