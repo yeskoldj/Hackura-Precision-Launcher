@@ -111,17 +111,19 @@ final class PhoneUiPolicy {
 
     static final class PaintOption {
         final String code;      // "black", "red", "blue", "white", "gray", "tiger", "steel", "silver", "gunmetal", "fathom", "bronze", "diamond"
-        final String label;     // Short label for swatch chip
+        final String label;     // Full OEM paint name formatted cleanly for 2-line swatch display
         final String fullName;  // Full OEM Acura paint name
+        final String oemCode;   // Verified Acura factory paint code (e.g., NH-893P, YR-651P)
         final int fillColor;
         final int glowColor;
         final String packId;
         final boolean onDemand; // false = bundled offline inside APK; true = 2.5 MB on-demand download from GitHub
 
-        PaintOption(String code, String label, String fullName, int fillColor, int glowColor, String packId, boolean onDemand) {
+        PaintOption(String code, String label, String fullName, String oemCode, int fillColor, int glowColor, String packId, boolean onDemand) {
             this.code = code;
             this.label = label;
             this.fullName = fullName;
+            this.oemCode = oemCode;
             this.fillColor = fillColor;
             this.glowColor = glowColor;
             this.packId = packId;
@@ -184,12 +186,12 @@ final class PhoneUiPolicy {
         List<PaintOption> out = new ArrayList<PaintOption>();
         if (!MODEL_RDX.equals(model) && !MODEL_TLX.equals(model)) return out;
         String p = MODEL_TLX.equals(model) ? "tlxs" : "rdxs";
-        out.add(new PaintOption("black", "Black",     "Majestic Black Pearl",   0xFF1D232E, 0xFF64748B, p,            false));
-        out.add(new PaintOption("red",   "Red",       "Performance Red Pearl",  0xFFC8102E, 0xFFE11D48, p + "-red",   false));
-        out.add(new PaintOption("blue",  "Blue",      "Apex Blue Pearl",        0xFF0057B8, 0xFF38BDF8, p + "-blue",  false));
-        out.add(new PaintOption("white", "White",     "Platinum White Pearl",   0xFFE2E8F0, 0xFFCBD5E1, p + "-white", false));
-        out.add(new PaintOption("gray",  "Carbon",    "Liquid Carbon Metallic", 0xFF5B6370, 0xFF94A3B8, p + "-gray",  false));
-        out.add(new PaintOption("tiger", "Tiger Eye", "Tiger Eye Pearl",        0xFFB57A10, 0xFFF59E0B, p + "-tiger", false));
+        out.add(new PaintOption("black", "Majestic Black\nPearl",   "Majestic Black Pearl",   "NH-893P", 0xFF1D232E, 0xFF64748B, p,            false));
+        out.add(new PaintOption("red",   "Performance\nRed Pearl", "Performance Red Pearl",  "R-568P",  0xFFC8102E, 0xFFE11D48, p + "-red",   false));
+        out.add(new PaintOption("blue",  "Apex Blue\nPearl",       "Apex Blue Pearl",        "B-621P",  0xFF0057B8, 0xFF38BDF8, p + "-blue",  false));
+        out.add(new PaintOption("white", "Platinum White\nPearl",  "Platinum White Pearl",   "NH-883P", 0xFFE2E8F0, 0xFFCBD5E1, p + "-white", false));
+        out.add(new PaintOption("gray",  "Liquid Carbon\nMetallic","Liquid Carbon Metallic", "NH-885M", 0xFF5B6370, 0xFF94A3B8, p + "-gray",  false));
+        out.add(new PaintOption("tiger", "Tiger Eye\nPearl",       "Tiger Eye Pearl",        "YR-651P", 0xFFB57A10, 0xFFF59E0B, p + "-tiger", false));
         return out;
     }
 
@@ -198,12 +200,12 @@ final class PhoneUiPolicy {
         List<PaintOption> out = new ArrayList<PaintOption>();
         if (!MODEL_RDX.equals(model) && !MODEL_TLX.equals(model)) return out;
         String p = MODEL_TLX.equals(model) ? "tlxs" : "rdxs";
-        out.add(new PaintOption("steel",    "Modern Steel",  "Modern Steel Metallic",  0xFF403E3F, 0xFF94A3B8, p + "-steel",    true));
-        out.add(new PaintOption("silver",   "Lunar Silver",  "Lunar Silver Metallic",  0xFFA7A9A8, 0xFFCBD5E1, p + "-silver",   true));
-        out.add(new PaintOption("gunmetal", "Gunmetal",      "Gunmetal Metallic",      0xFF3A4146, 0xFF64748B, p + "-gunmetal", true));
-        out.add(new PaintOption("fathom",   "Fathom Blue",   "Fathom Blue Pearl",      0xFF1B2A40, 0xFF3B82F6, p + "-fathom",   true));
-        out.add(new PaintOption("bronze",   "Canyon Bronze", "Canyon Bronze Metallic", 0xFF8C5E3C, 0xFFD97706, p + "-bronze",   true));
-        out.add(new PaintOption("diamond",  "White Diamond", "White Diamond Pearl",    0xFFF0EEED, 0xFFE2E8F0, p + "-diamond",  true));
+        out.add(new PaintOption("steel",    "Modern Steel\nMetallic",  "Modern Steel Metallic",  "NH-797M", 0xFF403E3F, 0xFF94A3B8, p + "-steel",    true));
+        out.add(new PaintOption("silver",   "Lunar Silver\nMetallic",  "Lunar Silver Metallic",  "NH-830M", 0xFFA7A9A8, 0xFFCBD5E1, p + "-silver",   true));
+        out.add(new PaintOption("gunmetal", "Gunmetal\nMetallic",      "Gunmetal Metallic",      "PB-88M",  0xFF3A4146, 0xFF64748B, p + "-gunmetal", true));
+        out.add(new PaintOption("fathom",   "Fathom Blue\nPearl",      "Fathom Blue Pearl",      "B-588P",  0xFF1B2A40, 0xFF3B82F6, p + "-fathom",   true));
+        out.add(new PaintOption("bronze",   "Canyon Bronze\nMetallic", "Canyon Bronze Metallic", "YR-632M", 0xFF8C5E3C, 0xFFD97706, p + "-bronze",   true));
+        out.add(new PaintOption("diamond",  "White Diamond\nPearl",    "White Diamond Pearl",    "NH-603P", 0xFFF0EEED, 0xFFE2E8F0, p + "-diamond",  true));
         return out;
     }
 

@@ -246,7 +246,7 @@ final class WelcomeCarPreviewView extends FrameLayout implements TextureView.Sur
             return;
         }
 
-        paintTitle.setText(paint != null ? paint.fullName : "Majestic Black Pearl");
+        paintTitle.setText(paint != null ? (paint.fullName + " \u00B7 " + paint.oemCode) : "Majestic Black Pearl \u00B7 NH-893P");
         neutralView.setVisibility(GONE);
         posterView.setVisibility(VISIBLE);
         videoView.setVisibility(VISIBLE);

@@ -790,11 +790,13 @@ public final class MainActivity extends Activity {
             }
             cell.addView(swatchBox, new LinearLayout.LayoutParams(dp(44), dp(40)));
 
-            TextView lbl = makeText(po.label, 11f, sel ? PrecisionUi.TEXT_PRIMARY : TEXT_MUTED, sel);
-            lbl.setSingleLine(true);
+            TextView lbl = makeText(po.label, 10.5f, sel ? PrecisionUi.TEXT_PRIMARY : TEXT_MUTED, sel);
+            lbl.setMaxLines(2);
+            lbl.setMinLines(2);
+            lbl.setLineSpacing(0f, 1.08f);
             lbl.setEllipsize(TextUtils.TruncateAt.END);
-            lbl.setGravity(Gravity.CENTER);
-            lbl.setPadding(0, dp(3), 0, 0);
+            lbl.setGravity(Gravity.CENTER_HORIZONTAL | Gravity.TOP);
+            lbl.setPadding(0, dp(4), 0, 0);
             cell.addView(lbl, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -826,7 +828,7 @@ public final class MainActivity extends Activity {
         } else {
             colorStepSection.setVisibility(View.VISIBLE);
             PhoneUiPolicy.PaintOption chosen = PhoneUiPolicy.findPaint(catalogState.welcomeCar);
-            colorSelectedLabel.setText(chosen != null ? chosen.fullName : "");
+            colorSelectedLabel.setText(chosen != null ? (chosen.fullName + " \u00B7 " + chosen.oemCode) : "");
             if (chosen != null && chosen.onDemand) extColorsExpanded = true;
 
             populateSwatchGrid(colorSwatchRow, corePaints, activeColor);
