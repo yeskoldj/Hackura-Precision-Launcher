@@ -16,6 +16,8 @@ PHONE_PKG="com.ysk.hackuracast"
 VEH_LABEL="0.9-T400-mirror52"
 PHONE_LABEL="v5.6.25"
 OS_NAME="$(uname -s 2>/dev/null || echo Linux)"
+ADB_AUTH_TIMEOUT_SEC="${HACKURA_ADB_AUTH_TIMEOUT_SEC:-120}"
+ADB_AUTH_POLL_SEC="${HACKURA_ADB_POLL_SEC:-1}"
 
 find_adb() {
   if [[ -x "$RDX_KIT/prereqs/android-sdk/platform-tools/adb" ]]; then
@@ -65,11 +67,21 @@ build_phone_apk() {
 #   PHONE:<serial>
 #   UNAUTH:<summary>
 #   OFFLINE:<summary>
+#   DAEMON_ERR:<detail>
 #   CAR_ONLY
 #   NONE
 #   MULTI:<serial1>|<serial2>...
 inspect_phone_state() {
   local adb="$1"
+  local raw rc=0
+  raw="$("$adb" devices 2>&1)" || rc=$?
+  if (( rc != 0 )) || echo "$raw" | grep -qiE 'cannot connect to daemon|failed to start daemon|protocol fault|adb server version|could not read ok from ADB Server|daemon still not running'; then
+    local detail
+    detail="$(echo "$raw" | head -n 2 | tr '\n' ' ' | sed 's/  */ /g')"
+    echo "DAEMON_ERR:${detail:-adb devices failed (rc=$rc)}"
+    return 0
+  fi
+
   local line serial state
   local phones=()
   local unauth=()
@@ -96,7 +108,7 @@ inspect_phone_state() {
       continue
     fi
     phones+=("$serial")
-  done < <("$adb" devices 2>/dev/null || true)
+  done <<< "$raw"
 
   if (( ${#phones[@]} == 1 )); then
     echo "PHONE:${phones[0]}"
@@ -113,6 +125,99 @@ inspect_phone_state() {
   else
     echo "NONE"
   fi
+}
+
+# Polls for phone RSA authorization without EVER calling adb kill-server.
+# Echoes final state string (PHONE:..., MULTI:..., OFFLINE:..., DAEMON_ERR:..., CANCELLED, TIMEOUT).
+wait_for_phone_auth() {
+  local adb="$1"
+  local timeout="${ADB_AUTH_TIMEOUT_SEC:-120}"
+  local poll="${ADB_AUTH_POLL_SEC:-1}"
+  local sim_step="${HACKURA_ADB_SIM_STEP_SEC:-0}"
+  local start_ts now_ts elapsed=0 rem
+  start_ts="$(date +%s)"
+  local announced=0 disconnected=0 last_rem=-1
+
+  while true; do
+    local state_str kind payload
+    state_str="$(inspect_phone_state "$adb")"
+    kind="${state_str%%:*}"
+    payload="${state_str#*:}"
+
+    case "$kind" in
+      PHONE|MULTI|DAEMON_ERR|OFFLINE)
+        if (( announced == 1 )); then
+          echo >&2
+          if [[ "$kind" == "PHONE" ]]; then
+            echo "[OK]   Phone USB debugging authorization accepted. Resuming automatically..." >&2
+          fi
+        fi
+        echo "$state_str"
+        return 0
+        ;;
+    esac
+
+    if (( announced == 0 )); then
+      announced=1
+      echo >&2
+      echo "[WAITING] Phone connected (${payload:-USB device}) — waiting for USB debugging authorization (up to ${timeout}s)." >&2
+      echo "          1. Unlock your phone screen." >&2
+      echo "          2. Check 'Always allow from this computer' and tap 'Allow'." >&2
+      echo "          3. Do NOT unplug the cable or restart ADB while the prompt is open." >&2
+      echo "          Press [C] or Ctrl+C at any time to cancel." >&2
+    fi
+
+    if [[ "$kind" == "NONE" && "$disconnected" == "0" ]]; then
+      disconnected=1
+      echo "[WARN] USB device disconnected while waiting for authorization; watching for reconnection..." >&2
+    elif [[ "$kind" == "UNAUTH" && "$disconnected" == "1" ]]; then
+      disconnected=0
+      echo "[INFO] USB device reconnected; still waiting for 'Allow' on your phone..." >&2
+    fi
+
+    if (( sim_step > 0 )); then
+      rem=$(( timeout - elapsed ))
+    else
+      now_ts="$(date +%s)"
+      elapsed=$(( now_ts - start_ts ))
+      rem=$(( timeout - elapsed ))
+    fi
+    (( rem < 0 )) && rem=0
+
+    if (( rem == 0 )); then
+      echo >&2
+      echo "[WARN] Timed out after ${timeout}s waiting for USB debugging authorization." >&2
+      echo "TIMEOUT"
+      return 0
+    fi
+
+    if (( rem != last_rem )); then
+      last_rem="$rem"
+      if [[ -t 2 ]]; then
+        printf "\r  Waiting for USB debugging authorization... %3ds remaining (press C to cancel)   " "$rem" >&2
+      elif (( rem == timeout || rem % 15 == 0 || rem <= 5 )); then
+        echo "[INFO] Waiting for USB debugging authorization... ${rem}s remaining" >&2
+      fi
+    fi
+
+    if [[ -t 0 ]]; then
+      local key=""
+      if IFS= read -r -s -t "$poll" -n 1 key 2>/dev/null; then
+        if [[ "${key,,}" == "c" || "${key,,}" == "q" || "$key" == $'\e' ]]; then
+          echo >&2
+          echo "[INFO] Authorization wait cancelled by user." >&2
+          echo "CANCELLED"
+          return 0
+        fi
+      fi
+    else
+      sleep "$poll"
+    fi
+
+    if (( sim_step > 0 )); then
+      elapsed=$(( elapsed + sim_step ))
+    fi
+  done
 }
 
 choose_multi_phone() {
@@ -166,11 +271,26 @@ install_phone() {
   "$adb" start-server >/dev/null 2>&1 || true
 
   local serial=""
+  local offline_tried=0
   while true; do
     local state_str kind payload
     state_str="$(inspect_phone_state "$adb")"
     kind="${state_str%%:*}"
     payload="${state_str#*:}"
+
+    if [[ "$kind" == "UNAUTH" && "${ADB_AUTH_TIMEOUT_SEC:-120}" -gt 0 ]]; then
+      state_str="$(wait_for_phone_auth "$adb")"
+      kind="${state_str%%:*}"
+      payload="${state_str#*:}"
+    fi
+
+    if [[ "$kind" == "OFFLINE" && "$offline_tried" == "0" ]]; then
+      offline_tried=1
+      echo "[STEP] Detected an offline ADB device; attempting gentle ADB reconnect..."
+      "$adb" reconnect offline >/dev/null 2>&1 || true
+      sleep 1
+      continue
+    fi
 
     case "$kind" in
       PHONE)
@@ -182,11 +302,25 @@ install_phone() {
           break
         fi
         ;;
-      UNAUTH)
+      CANCELLED)
+        echo "[INFO] Phone installation cancelled."
+        return 1
+        ;;
+      DAEMON_ERR)
         echo
-        echo "[WAITING] Phone connected ($payload) but USB debugging is NOT authorized yet."
-        echo "          1. Unlock your phone screen."
-        echo "          2. Tap 'Allow' (check 'Always allow from this computer')."
+        echo "[WARN] ADB daemon error: $payload"
+        echo "[STEP] Attempting automatic ADB daemon restart (confirmed daemon failure)..."
+        "$adb" kill-server >/dev/null 2>&1 || true
+        sleep 1
+        "$adb" start-server >/dev/null 2>&1 || true
+        offline_tried=0
+        continue
+        ;;
+      UNAUTH|TIMEOUT)
+        echo
+        echo "[WAITING] Phone USB debugging is still not authorized."
+        echo "          1. Unlock your phone screen and tap 'Allow' (check 'Always allow from this computer')."
+        echo "          2. Choose [R] Retry to keep waiting without resetting the prompt, or [K] Restart ADB if the prompt vanished."
         ;;
       OFFLINE)
         echo
@@ -211,18 +345,23 @@ install_phone() {
     esac
 
     echo
-    echo "  [R] Retry"
+    echo "  [R] Retry (without restarting ADB)"
+    echo "  [K] Restart ADB server (manual troubleshooting only)"
     if [[ "$allow_skip" == "1" ]]; then
       echo "  [S] Skip phone installation (keep Vehicle install intact)"
     fi
     echo "  [C] Cancel"
     local action=""
-    read -rp "Choose [R/S/C]: " action || return 1
+    read -rp "Choose [R/K/S/C]: " action || return 1
     case "${action^^}" in
       ""|R)
+        offline_tried=0
+        ;;
+      K)
         "$adb" kill-server >/dev/null 2>&1 || true
-        "$adb" start-server >/dev/null 2>&1 || true
         sleep 1
+        "$adb" start-server >/dev/null 2>&1 || true
+        offline_tried=0
         ;;
       S)
         if [[ "$allow_skip" == "1" ]]; then

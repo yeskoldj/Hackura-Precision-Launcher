@@ -12,6 +12,7 @@ param(
     [switch]$AllowUntested,     # console only, developer use: install even if the compatibility check does not match
     [string]$AdbPath = '',      # tests: a stand-in adb
     [string]$AdbPrefix = '',    # tests: arguments placed before the adb arguments
+    [int]$AuthTimeoutSec = 120, # seconds to wait for RSA authorization without restarting ADB
     [switch]$EngineOnly         # GUI worker: load the functions only
 )
 $ErrorActionPreference = 'Stop'
@@ -37,7 +38,11 @@ $Rdx = @{
     Yes       = [bool]$Yes
     LogFile   = $null
     Secrets   = New-Object System.Collections.ArrayList
+    AuthTimeoutSec = $AuthTimeoutSec
+    AuthPollMs = 1000
 }
+if ($env:HACKURA_ADB_AUTH_TIMEOUT_SEC -match '^\d+$') { $Rdx.AuthTimeoutSec = [int]$env:HACKURA_ADB_AUTH_TIMEOUT_SEC }
+if ($env:HACKURA_ADB_POLL_MS -match '^\d+$') { $Rdx.AuthPollMs = [Math]::Max(10, [int]$env:HACKURA_ADB_POLL_MS) }
 $Rdx.Me       = $Rdx.Pkg + '/' + $Rdx.Pkg + '.PermissionClickService'
 $Rdx.MeShort  = $Rdx.Pkg + '/.PermissionClickService'
 $Rdx.ScanKeys = @('wifi_scan_interval_p2p_connected_ms', 'wifi_supplicant_scan_interval_ms', 'wifi_framework_scan_interval_ms')
@@ -253,24 +258,127 @@ function Get-Setting([string]$Ns, [string]$Key) {
 }
 
 # ---------------------------------------------------------------- car identity and state
-function Find-Car {
+function Test-AdbDaemonError([string]$Out, [int]$Code) {
+    if ($Code -ne 0) { return $true }
+    if ($Out -match '(?i)cannot connect to daemon|failed to start daemon|protocol fault|adb server version|could not read ok from ADB Server|daemon still not running') { return $true }
+    return $false
+}
+function Test-CarAuthCancelKey {
+    if ($Rdx.Sync) { return $false }
+    try {
+        if (-not [Console]::IsInputRedirected -and [Console]::KeyAvailable) {
+            $k = [Console]::ReadKey($true)
+            if ($k.Key -eq [ConsoleKey]::Escape -or $k.Key -eq [ConsoleKey]::C -or $k.Key -eq [ConsoleKey]::Q) { return $true }
+        }
+    } catch { }
+    return $false
+}
+function Get-CarAdbSnapshot {
     $Rdx.Serial = $null
     $r = Invoke-Adb @('devices') 30 -NoSerial
+    if (Test-AdbDaemonError $r.Out $r.Code) {
+        $detail = ($r.Out.Trim() -split "`r?`n" | Select-Object -First 2) -join ' '
+        return [pscustomobject]@{ State = 'DaemonError'; Car = $null; Others = @(); Unauthorized = @(); Offline = @(); DaemonDetail = $detail }
+    }
     $ids = @()
+    $unauth = @()
+    $offline = @()
     foreach ($l in ($r.Out -split "`r?`n")) {
-        if ($l -match '^(\S+)\s+(device|unauthorized|offline)\s*$') { [void]$Rdx.Secrets.Add($Matches[1]) }
-        if ($l -match '^(\S+)\s+device\s*$') { $ids += $Matches[1] }
-        elseif ($l -match '^(\S+)\s+(unauthorized|offline)\s*$') { Say WARN "A device is connected but shows as $($Matches[2]). Unplug and reconnect the USB cable." }
+        $tr = $l.Trim()
+        if ($tr -match '^(\S+)\s+(device|unauthorized|offline)\s*$') { [void]$Rdx.Secrets.Add($Matches[1]) }
+        if ($tr -match '^(\S+)\s+device\s*$') { $ids += $Matches[1] }
+        elseif ($tr -match '^(\S+)\s+unauthorized\s*$') { $unauth += $Matches[1] }
+        elseif ($tr -match '^(\S+)\s+offline\s*$') { $offline += $Matches[1] }
     }
     $cars = @()
+    $others = @()
     foreach ($id in $ids) {
         $Rdx.Serial = $id
-        if ((Sh 'pm path com.honda.settings').Out -match '(?m)^package:') { $cars += $id }
+        $pm = Invoke-Adb @('shell', 'pm path com.honda.settings; echo RDX_RC:$?') 15
+        if ($pm.Out -match '(?m)^package:') { $cars += $id }
+        elseif ($pm.Out -match '(?i)unauthorized') { $unauth += $id }
+        elseif ($pm.Out -match '(?i)offline|not found|closed') { $offline += $id }
+        else { $others += $id }
     }
     $Rdx.Serial = $null
     if ($cars.Count -gt 1) { throw 'More than one Honda head unit is connected. Connect only the car.' }
-    if ($cars.Count -eq 1) { $Rdx.Serial = $cars[0] }
-    return [pscustomobject]@{ Car = $Rdx.Serial; Others = @($ids | Where-Object { $_ -ne $Rdx.Serial }) }
+    if ($cars.Count -eq 1) {
+        $Rdx.Serial = $cars[0]
+        return [pscustomobject]@{ State = 'AuthorizedCar'; Car = $Rdx.Serial; Others = @($others); Unauthorized = @($unauth); Offline = @($offline); DaemonDetail = '' }
+    }
+    $st = if ($unauth.Count -gt 0) { 'Unauthorized' }
+        elseif ($offline.Count -gt 0) { 'Offline' }
+        elseif ($others.Count -gt 0) { 'OtherOnly' }
+        else { 'NoDevice' }
+    return [pscustomobject]@{ State = $st; Car = $null; Others = @($others); Unauthorized = @($unauth); Offline = @($offline); DaemonDetail = '' }
+}
+function Wait-CarAuthorization([int]$TimeoutSec = 120, [int]$PollMs = 1000, $InitialSnapshot = $null) {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $simStep = 0
+    if ($env:HACKURA_ADB_SIM_STEP_SEC -match '^\d+$') { $simStep = [int]$env:HACKURA_ADB_SIM_STEP_SEC }
+    $simElapsed = 0
+    $announced = $false
+    $disconnectNoted = $false
+    $lastPrintedRem = -1
+    $pendingSnap = $InitialSnapshot
+
+    while ($true) {
+        if ($null -ne $pendingSnap) {
+            $snap = $pendingSnap
+            $pendingSnap = $null
+        } else {
+            $snap = Get-CarAdbSnapshot
+        }
+        if ($snap.State -eq 'AuthorizedCar') {
+            if ($announced) { Say OK ('Vehicle RSA authorization accepted (' + (Hide-Serial $snap.Car) + '). Resuming...') }
+            return $snap
+        }
+        if ($snap.State -eq 'DaemonError' -or $snap.State -eq 'Offline') {
+            return $snap
+        }
+        if (-not $announced) {
+            $announced = $true
+            $uList = if ($snap.Unauthorized.Count -gt 0) { (($snap.Unauthorized | ForEach-Object { Hide-Serial $_ }) -join ', ') } else { 'USB device' }
+            Say WARN ("Waiting for RSA authorization on Acura head unit ($uList) - up to ${TimeoutSec}s.")
+            Say INFO 'On the Acura screen: check "Always allow from this computer" and tap "Allow".'
+            Say INFO 'Do NOT unplug the USB cable or restart ADB while the prompt is open. Press C to cancel.'
+        }
+        if ($snap.State -eq 'NoDevice' -and -not $disconnectNoted) {
+            $disconnectNoted = $true
+            Say WARN 'USB device disconnected while waiting for RSA authorization; watching for reconnection...'
+        } elseif ($snap.State -eq 'Unauthorized' -and $disconnectNoted) {
+            $disconnectNoted = $false
+            Say INFO 'USB device reconnected; still waiting for "Allow" on the Acura RSA prompt...'
+        }
+
+        $elapsed = if ($simStep -gt 0) { $simElapsed } else { [int][Math]::Floor($sw.Elapsed.TotalSeconds) }
+        $rem = [Math]::Max(0, $TimeoutSec - $elapsed)
+        if ($rem -le 0) {
+            Say WARN ("Timed out after ${TimeoutSec}s waiting for RSA authorization on the Acura screen.")
+            return [pscustomobject]@{ State = 'AuthTimeout'; Car = $null; Others = $snap.Others; Unauthorized = $snap.Unauthorized; Offline = $snap.Offline; DaemonDetail = '' }
+        }
+        if (Test-CarAuthCancelKey) {
+            Say INFO 'RSA authorization wait cancelled by user.'
+            return [pscustomobject]@{ State = 'Cancelled'; Car = $null; Others = $snap.Others; Unauthorized = $snap.Unauthorized; Offline = $snap.Offline; DaemonDetail = '' }
+        }
+        if ($rem -ne $lastPrintedRem -and ($rem -eq $TimeoutSec -or ($rem % 10 -eq 0) -or $rem -le 5)) {
+            $lastPrintedRem = $rem
+            Say INFO "Waiting for Acura RSA authorization... ${rem}s remaining (do not unplug; press C to cancel)"
+        }
+        Start-Sleep -Milliseconds $PollMs
+        if ($simStep -gt 0) { $simElapsed += $simStep }
+    }
+}
+function Find-Car([switch]$NoWait) {
+    $snap = Get-CarAdbSnapshot
+    if ($snap.State -eq 'Unauthorized' -and -not $NoWait -and $Rdx.AuthTimeoutSec -gt 0) {
+        $snap = Wait-CarAuthorization -TimeoutSec $Rdx.AuthTimeoutSec -PollMs $Rdx.AuthPollMs -InitialSnapshot $snap
+    } elseif ($snap.State -eq 'Offline') {
+        Say WARN 'A connected ADB device reports as offline. Replug the USB data cable or re-enter ADB mode.'
+    } elseif ($snap.State -eq 'DaemonError') {
+        Say ERROR ("ADB daemon error: $($snap.DaemonDetail)")
+    }
+    return $snap
 }
 function Get-KnownBuild([string]$Hash) {
     foreach ($k in $Rdx.Known) { if ($k -and $k.sha256 -eq $Hash) { return $k } }
@@ -302,15 +410,20 @@ function Assert-SameCar {
     if (-not $here -or (Sh 'pm path com.honda.settings').Out -notmatch '(?m)^package:') { throw 'The car disconnected. Reconnect it (ADB mode) and start again.' }
 }
 function Get-CarState([switch]$Pinned) {
-    $s = [ordered]@{ Connected = $false; Others = @(); Installed = $false; Hash = $null; Label = ''; Known = $false; RestoreWifi = $false
+    $s = [ordered]@{ Connected = $false; Others = @(); Unauthorized = @(); Offline = @(); AdbState = 'NoDevice'; DaemonDetail = ''; Installed = $false; Hash = $null; Label = ''; Known = $false; RestoreWifi = $false
         Granted = $false; A11y = $false; ScanChanged = @(); Leftovers = @(); WirelessRunning = $false }
     if ($Pinned) { Assert-SameCar }
     else {
         $f = Find-Car
         $s.Others = $f.Others
+        $s.Unauthorized = $f.Unauthorized
+        $s.Offline = $f.Offline
+        $s.AdbState = $f.State
+        $s.DaemonDetail = $f.DaemonDetail
         if (-not $f.Car) { return [pscustomobject]$s }
     }
     $s.Connected = $true
+    $s.AdbState = 'AuthorizedCar'
     $h = Get-InstalledApkHash
     if ($h) {
         $s.Installed = $true; $s.Hash = $h
@@ -333,7 +446,17 @@ function Get-CarState([switch]$Pinned) {
 }
 function Show-CarState($s) {
     if (-not $s.Connected) {
-        Say WARN 'Car not found. On the car: Diagnostics USB menu > ADB mode, then connect this laptop''s USB cable.'
+        if ($s.AdbState -eq 'DaemonError') {
+            Say ERROR ("ADB daemon error: $($s.DaemonDetail)")
+        } elseif ($s.AdbState -eq 'AuthTimeout' -or $s.AdbState -eq 'Unauthorized') {
+            Say WARN 'Acura head unit is still awaiting RSA authorization. Tap "Allow" on the car screen and retry (do not restart ADB while the prompt is open).'
+        } elseif ($s.AdbState -eq 'Cancelled') {
+            Say INFO 'Vehicle check cancelled while waiting for RSA authorization.'
+        } elseif ($s.AdbState -eq 'Offline') {
+            Say WARN 'Vehicle ADB device is offline. Replug the USB data cable or re-enter Diagnostics USB > ADB mode.'
+        } else {
+            Say WARN 'Car not found. On the car: Diagnostics USB menu > ADB mode, then connect this laptop''s USB cable.'
+        }
         if ($s.Others.Count) { Say INFO "Another Android device is connected ($($s.Others.Count)); it is not a Honda head unit and is left alone." }
         return
     }
@@ -388,7 +511,13 @@ function Save-CarLogs {
 # ---------------------------------------------------------------- shared steps
 function Assert-Car {
     $f = Find-Car
-    if (-not $f.Car) { throw 'Car not found. On the car: Diagnostics USB menu > ADB mode, then connect this laptop''s USB cable.' }
+    if (-not $f.Car) {
+        if ($f.State -eq 'DaemonError') { throw "ADB daemon failed: $($f.DaemonDetail)" }
+        if ($f.State -eq 'AuthTimeout' -or $f.State -eq 'Unauthorized') { throw 'Acura head unit was not authorized in time. Tap "Allow" on the car RSA prompt and retry.' }
+        if ($f.State -eq 'Cancelled') { throw 'Cancelled while waiting for Acura RSA authorization.' }
+        if ($f.State -eq 'Offline') { throw 'Vehicle ADB device is offline. Replug the USB data cable and retry.' }
+        throw 'Car not found. On the car: Diagnostics USB menu > ADB mode, then connect this laptop''s USB cable.'
+    }
     Say OK ('Car connected: Honda head unit ' + (Hide-Serial $Rdx.Serial) + '.')
 }
 function Send-Broadcast([string]$ActionName, [switch]$Required) {

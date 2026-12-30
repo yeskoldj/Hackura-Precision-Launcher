@@ -9,6 +9,7 @@ param(
     [string]$Command = '',
     [switch]$AllowUntested,
     [string]$AdbPath = '',
+    [int]$AuthTimeoutSec = 120,
     [switch]$EngineOnly
 )
 
@@ -23,6 +24,10 @@ $PhonePkg = 'com.ysk.hackuracast'
 $LogDir = Join-Path $RdxKit 'installer\logs'
 $script:SessionLogFile = $null
 $script:IsUnixHost = ($env:OS -ne 'Windows_NT') -and ($PSVersionTable.PSEdition -eq 'Core') -and ($IsLinux -or $IsMacOS)
+$script:AuthTimeoutSec = $AuthTimeoutSec
+$script:AuthPollMs = 1000
+if ($env:HACKURA_ADB_AUTH_TIMEOUT_SEC -match '^\d+$') { $script:AuthTimeoutSec = [int]$env:HACKURA_ADB_AUTH_TIMEOUT_SEC }
+if ($env:HACKURA_ADB_POLL_MS -match '^\d+$') { $script:AuthPollMs = [Math]::Max(10, [int]$env:HACKURA_ADB_POLL_MS) }
 
 # ---------------------------------------------------------------- logging & clean UX helpers
 function Get-InstallLogPath {
@@ -310,7 +315,7 @@ function Invoke-VehicleAction {
         return 1
     }
     $adb = Find-Adb
-    $invokeArgs = @{ Action = $Action }
+    $invokeArgs = @{ Action = $Action; AuthTimeoutSec = $script:AuthTimeoutSec }
     if ($adb) { $invokeArgs['AdbPath'] = $adb }
     if ($PassAllowUntested -and $AllowUntested) { $invokeArgs['AllowUntested'] = $true }
     try {
@@ -333,7 +338,7 @@ function Invoke-VehicleStepCaptured {
     if (-not $script:IsUnixHost) {
         $argList += @('-ExecutionPolicy', 'Bypass')
     }
-    $argList += @('-File', $VehicleInstaller, '-Action', $Action)
+    $argList += @('-File', $VehicleInstaller, '-Action', $Action, '-AuthTimeoutSec', [string]$script:AuthTimeoutSec)
     if ($adb) { $argList += @('-AdbPath', $adb) }
     if ($PassAllowUntested -and $AllowUntested) { $argList += '-AllowUntested' }
 
@@ -369,7 +374,7 @@ function Invoke-VehicleStepInteractive {
     if (-not $script:IsUnixHost) {
         $argList += @('-ExecutionPolicy', 'Bypass')
     }
-    $argList += @('-File', $VehicleInstaller, '-Action', $Action)
+    $argList += @('-File', $VehicleInstaller, '-Action', $Action, '-AuthTimeoutSec', [string]$script:AuthTimeoutSec)
     if ($adb) { $argList += @('-AdbPath', $adb) }
     if ($PassAllowUntested -and $AllowUntested) { $argList += '-AllowUntested' }
 
@@ -428,22 +433,255 @@ function Invoke-VehicleStepInteractive {
 function Prompt-RecoveryChoice {
     param(
         [switch]$AllowSkip,
+        [switch]$AllowRestartAdb,
         [string]$SkipLabel = 'Skip phone installation'
     )
     while ($true) {
         Write-Host ''
-        Write-Host '  [R] Retry'
+        Write-Host '  [R] Retry (without restarting ADB)'
+        if ($AllowRestartAdb) { Write-Host '  [K] Restart ADB server (manual troubleshooting only)' }
         if ($AllowSkip) { Write-Host "  [S] $SkipLabel" }
         Write-Host '  [C] Cancel'
         Write-Host ''
-        $promptText = if ($AllowSkip) { 'Choose an option [R/S/C]' } else { 'Choose an option [R/C]' }
-        $raw = Read-Host $promptText
+        $opts = 'R'
+        if ($AllowRestartAdb) { $opts += '/K' }
+        if ($AllowSkip) { $opts += '/S' }
+        $opts += '/C'
+        $raw = Read-Host "Choose an option [$opts]"
         if ($null -eq $raw) { return 'cancel' }
         $ans = $raw.Trim().ToUpperInvariant()
         if ($ans -eq '' -or $ans -eq 'R' -or $ans -eq 'RETRY') { return 'retry' }
+        if ($AllowRestartAdb -and ($ans -eq 'K' -or $ans -eq 'RESTART')) { return 'restart_adb' }
         if ($AllowSkip -and ($ans -eq 'S' -or $ans -eq 'SKIP')) { return 'skip' }
         if ($ans -eq 'C' -or $ans -eq 'CANCEL' -or $ans -eq 'Q' -or $ans -eq 'QUIT') { return 'cancel' }
-        Write-Status -Tag 'WARN' -Message "Unrecognized option '$raw'. Please enter R$(if ($AllowSkip) { ', S,' } else { '' }) or C."
+        Write-Status -Tag 'WARN' -Message "Unrecognized option '$raw'. Please enter one of [$opts]."
+    }
+}
+
+function Test-ConsoleCancelKey {
+    try {
+        if (-not [Console]::IsInputRedirected -and [Console]::KeyAvailable) {
+            $k = [Console]::ReadKey($true)
+            if ($k.Key -eq [ConsoleKey]::Escape -or $k.Key -eq [ConsoleKey]::C -or $k.Key -eq [ConsoleKey]::Q) { return $true }
+        }
+    } catch { }
+    return $false
+}
+
+function Wait-AdbAuthorization {
+    param(
+        [Parameter(Mandatory = $true)][string]$Adb,
+        [Parameter(Mandatory = $true)][ValidateSet('Vehicle', 'Phone')][string]$Target,
+        [int]$TimeoutSec = -1,
+        [int]$PollMs = -1,
+        $InitialSnapshot = $null
+    )
+    if ($TimeoutSec -lt 0) { $TimeoutSec = $script:AuthTimeoutSec }
+    if ($PollMs -lt 0) { $PollMs = $script:AuthPollMs }
+    $simStep = 0
+    if ($env:HACKURA_ADB_SIM_STEP_SEC -match '^\d+$') { $simStep = [int]$env:HACKURA_ADB_SIM_STEP_SEC }
+    $simElapsed = 0
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $announced = $false
+    $disconnected = $false
+    $lastShownRem = -1
+    $pendingSnap = $InitialSnapshot
+
+    while ($true) {
+        # Poll strictly WITHOUT restarting ADB so the pending RSA prompt is never aborted.
+        if ($null -ne $pendingSnap) {
+            $snap = $pendingSnap
+            $pendingSnap = $null
+        } else {
+            $snap = Get-AdbDeviceSnapshot -Adb $Adb -NoAutoRestart
+        }
+        $elapsed = if ($simStep -gt 0) { $simElapsed } else { [int][Math]::Floor($sw.Elapsed.TotalSeconds) }
+
+        if ($snap.DaemonError) {
+            return [pscustomobject]@{ Status = 'DaemonError'; Snapshot = $snap; ElapsedSec = $elapsed }
+        }
+        if ($Target -eq 'Vehicle') {
+            if ($snap.Cars.Count -gt 1) {
+                return [pscustomobject]@{ Status = 'MultiCar'; Snapshot = $snap; ElapsedSec = $elapsed }
+            }
+            if ($snap.Cars.Count -eq 1) {
+                if ($announced) {
+                    Write-Host ''
+                    Write-Status -Tag 'OK' -Message ('Acura RSA authorization accepted (' + (Format-MaskedSerial $snap.Cars[0]) + '). Resuming automatically...')
+                }
+                return [pscustomobject]@{ Status = 'Authorized'; Snapshot = $snap; ElapsedSec = $elapsed }
+            }
+        } else {
+            if ($snap.Phones.Count -eq 1) {
+                if ($announced) {
+                    Write-Host ''
+                    Write-Status -Tag 'OK' -Message ('Phone USB debugging authorization accepted (' + $snap.Phones[0].MaskedSerial + '). Resuming automatically...')
+                }
+                return [pscustomobject]@{ Status = 'Authorized'; Snapshot = $snap; ElapsedSec = $elapsed }
+            }
+            if ($snap.Phones.Count -gt 1) {
+                if ($announced) { Write-Host '' }
+                return [pscustomobject]@{ Status = 'MultiPhone'; Snapshot = $snap; ElapsedSec = $elapsed }
+            }
+        }
+
+        if (-not $announced) {
+            $announced = $true
+            $masked = if ($snap.Unauthorized.Count -gt 0) { ($snap.Unauthorized | ForEach-Object { Format-MaskedSerial $_ }) -join ', ' } else { 'USB device' }
+            Write-Host ''
+            if ($Target -eq 'Vehicle') {
+                Write-Status -Tag 'WAITING' -Message "Acura head unit detected ($masked) - waiting for RSA authorization (up to ${TimeoutSec}s)."
+                Write-Host '  1. Look at the Acura screen for the "Allow USB debugging?" RSA prompt.'
+                Write-Host '  2. Check "Always allow from this computer" and tap "Allow".'
+                Write-Host '  3. Do NOT unplug the cable or restart ADB while the prompt is open.'
+                Write-Host '  Press [C] or Ctrl+C at any time to cancel.'
+            } else {
+                Write-Status -Tag 'WAITING' -Message "Android phone detected ($masked) - USB debugging is not authorized yet (waiting up to ${TimeoutSec}s)."
+                Write-Host '  1. Unlock your phone screen.'
+                Write-Host '  2. Check "Always allow from this computer" and tap "Allow".'
+                Write-Host '  3. Do NOT unplug the cable while the prompt is open.'
+                Write-Host '  Press [C] or Ctrl+C at any time to cancel.'
+            }
+        }
+
+        $hasPending = ($snap.Unauthorized.Count -gt 0)
+        if (-not $hasPending -and $snap.Offline.Count -gt 0) {
+            if ($announced) { Write-Host '' }
+            return [pscustomobject]@{ Status = 'Offline'; Snapshot = $snap; ElapsedSec = $elapsed }
+        }
+        if (-not $hasPending -and $snap.Offline.Count -eq 0 -and -not $disconnected) {
+            $disconnected = $true
+            Write-Status -Tag 'WARN' -Message 'USB device disconnected while waiting for authorization; watching for reconnection...'
+        } elseif ($hasPending -and $disconnected) {
+            $disconnected = $false
+            Write-Status -Tag 'INFO' -Message 'USB device reconnected; waiting for RSA "Allow" confirmation...'
+        }
+
+        $rem = [Math]::Max(0, $TimeoutSec - $elapsed)
+        if ($rem -le 0) {
+            Write-Status -Tag 'WARN' -Message "Authorization wait timed out after ${TimeoutSec}s."
+            return [pscustomobject]@{ Status = 'Timeout'; Snapshot = $snap; ElapsedSec = $elapsed }
+        }
+        if (Test-ConsoleCancelKey) {
+            Write-Status -Tag 'INFO' -Message 'Authorization wait cancelled by user.'
+            return [pscustomobject]@{ Status = 'Cancelled'; Snapshot = $snap; ElapsedSec = $elapsed }
+        }
+
+        if ($rem -ne $lastShownRem) {
+            $lastShownRem = $rem
+            $isTty = $false
+            try { $isTty = -not [Console]::IsOutputRedirected } catch { }
+            if ($isTty) {
+                Write-Host ("`r  Waiting for RSA authorization... {0,3}s remaining (press C to cancel)   " -f $rem) -NoNewline -ForegroundColor Yellow
+            } elseif ($rem -eq $TimeoutSec -or ($rem % 15 -eq 0) -or $rem -le 5) {
+                Write-Status -Tag 'INFO' -Message "Waiting for RSA authorization... ${rem}s remaining (press C to cancel)"
+            }
+        }
+
+        Start-Sleep -Milliseconds $PollMs
+        if ($simStep -gt 0) { $simElapsed += $simStep }
+    }
+}
+
+function Resolve-VehicleConnection {
+    param([Parameter(Mandatory = $true)][string]$Adb)
+
+    $offlineTried = $false
+    while ($true) {
+        $snap = Get-AdbDeviceSnapshot -Adb $Adb -NoAutoRestart
+
+        if ($snap.DaemonError) {
+            Write-Status -Tag 'WARN' -Message ("ADB daemon failure detected: " + $snap.DaemonError)
+            Write-Status -Tag 'STEP' -Message 'Attempting automatic ADB daemon recovery (confirmed daemon failure)...'
+            $srv = Ensure-AdbServer -Adb $Adb -ForceRestart
+            if ($srv.Ok) {
+                $snap = Get-AdbDeviceSnapshot -Adb $Adb -NoAutoRestart
+            }
+        }
+
+        if ($snap.DaemonError) {
+            Write-Status -Tag 'ERROR' -Message ("ADB daemon could not recover: " + $snap.DaemonError)
+            Write-Host '  Close any other Android tools (Android Studio, scrcpy, Vysor) and retry.'
+            $pick = Prompt-RecoveryChoice -AllowRestartAdb
+            if ($pick -eq 'cancel') { return [pscustomobject]@{ Action = 'cancel'; Serial = '' } }
+            if ($pick -eq 'restart_adb') { $null = Ensure-AdbServer -Adb $Adb -ForceRestart }
+            else { $null = Ensure-AdbServer -Adb $Adb }
+            $offlineTried = $false
+            continue
+        }
+
+        if ($snap.Cars.Count -gt 1) {
+            Write-Status -Tag 'ERROR' -Message 'More than one Honda/Acura head unit is connected. Connect only one vehicle and retry.'
+            $pick = Prompt-RecoveryChoice -AllowRestartAdb
+            if ($pick -eq 'cancel') { return [pscustomobject]@{ Action = 'cancel'; Serial = '' } }
+            if ($pick -eq 'restart_adb') { $null = Ensure-AdbServer -Adb $Adb -ForceRestart }
+            continue
+        }
+
+        if ($snap.Cars.Count -eq 1) {
+            return [pscustomobject]@{ Action = 'connected'; Serial = $snap.Cars[0] }
+        }
+
+        if ($snap.Unauthorized.Count -gt 0) {
+            $waitRes = Wait-AdbAuthorization -Adb $Adb -Target 'Vehicle' -InitialSnapshot $snap
+            if ($waitRes.Status -eq 'Authorized') {
+                return [pscustomobject]@{ Action = 'connected'; Serial = $waitRes.Snapshot.Cars[0] }
+            }
+            if ($waitRes.Status -eq 'MultiCar') {
+                Write-Status -Tag 'ERROR' -Message 'More than one Honda/Acura head unit is connected. Connect only one vehicle.'
+            } elseif ($waitRes.Status -eq 'Offline') {
+                Write-Status -Tag 'STEP' -Message 'Device transitioned to offline; attempting gentle ADB reconnect...'
+                $null = Invoke-AdbTool -Adb $Adb -Arguments @('reconnect', 'offline') -TimeoutSec 15
+                Start-Sleep -Milliseconds 800
+                continue
+            } elseif ($waitRes.Status -eq 'DaemonError') {
+                Write-Status -Tag 'WARN' -Message ('ADB daemon failed during authorization wait: ' + $waitRes.Snapshot.DaemonError)
+                $null = Ensure-AdbServer -Adb $Adb -ForceRestart
+                continue
+            } elseif ($waitRes.Status -eq 'Cancelled') {
+                return [pscustomobject]@{ Action = 'cancel'; Serial = '' }
+            } else {
+                Write-Status -Tag 'WAITING' -Message 'Acura head unit was not authorized within the wait window.'
+                Write-Host '  Tap "Allow" on the Acura RSA prompt, then choose [R] Retry to keep waiting without resetting the prompt.'
+                Write-Host '  Only choose [K] Restart ADB if the prompt disappeared and will not reappear.'
+            }
+            $pick = Prompt-RecoveryChoice -AllowRestartAdb
+            if ($pick -eq 'cancel') { return [pscustomobject]@{ Action = 'cancel'; Serial = '' } }
+            if ($pick -eq 'restart_adb') { $null = Ensure-AdbServer -Adb $Adb -ForceRestart }
+            continue
+        }
+
+        if ($snap.Offline.Count -gt 0 -and -not $offlineTried) {
+            $offlineTried = $true
+            Write-Status -Tag 'STEP' -Message 'Detected an offline ADB device; attempting gentle ADB reconnect...'
+            $null = Invoke-AdbTool -Adb $Adb -Arguments @('reconnect', 'offline') -TimeoutSec 15
+            Start-Sleep -Milliseconds 800
+            continue
+        }
+
+        Write-Host ''
+        if ($snap.Offline.Count -gt 0) {
+            $masked = ($snap.Offline | ForEach-Object { Format-MaskedSerial $_ }) -join ', '
+            Write-Status -Tag 'WAITING' -Message "Vehicle ADB device ($masked) is reporting as offline."
+            Write-Host '  1. Unplug and replug the USB data cable in the center-console Android Auto/CarPlay port.'
+            Write-Host '  2. Confirm car USB Mode is set to ADB.'
+        } elseif ($snap.Phones.Count -gt 0) {
+            Write-Status -Tag 'WAITING' -Message 'An Android phone is connected, but no Acura head unit is detected yet.'
+            Write-Host '  1. Unplug your phone and connect this PC to the Acura center-console USB port.'
+            Write-Host '  2. Confirm the Acura is parked with ignition ON and USB Mode is set to ADB.'
+        } else {
+            Write-Status -Tag 'WAITING' -Message 'No USB ADB device detected (Acura head unit not found).'
+            Write-Host '  1. Make sure the car is parked with ignition ON and your phone is unplugged.'
+            Write-Host '  2. Use a USB data cable (not charge-only) in the center-console Android Auto/CarPlay port.'
+            Write-Host '  3. Confirm car USB Mode is set to ADB.'
+        }
+
+        $pick = Prompt-RecoveryChoice -AllowRestartAdb
+        if ($pick -eq 'cancel') { return [pscustomobject]@{ Action = 'cancel'; Serial = '' } }
+        $offlineTried = $false
+        if ($pick -eq 'restart_adb') {
+            $null = Ensure-AdbServer -Adb $Adb -ForceRestart
+        }
     }
 }
 
@@ -467,20 +705,24 @@ function Install-Vehicle {
 
     while ($true) {
         Write-Status -Tag 'STEP' -Message '[Step 1/4] Checking vehicle connection (RDX / TLX)...'
+        $conn = Resolve-VehicleConnection -Adb $adb
+        if ($conn.Action -ne 'connected') {
+            Write-Status -Tag 'INFO' -Message 'Vehicle installation cancelled by user.'
+            return $false
+        }
         $r1 = Invoke-VehicleStepCaptured -Action 'Check'
         if ($r1.ExitCode -eq 0 -and ($r1.Output -match 'Car connected:')) {
             break
         }
-        Write-Status -Tag 'WAITING' -Message 'Acura head unit not detected or not authorized over ADB.'
-        Write-Host '  1. Make sure the car is parked with ignition ON and your phone is unplugged.'
-        Write-Host '  2. Use a USB data cable (not charge-only) in the center-console Android Auto/CarPlay port.'
-        Write-Host '  3. Confirm car USB Mode is set to ADB and tap "Allow" on the RSA prompt on the car screen.'
-        $pick = Prompt-RecoveryChoice
+        Write-Status -Tag 'WAITING' -Message 'Vehicle check did not confirm an authorized Honda/Acura head unit.'
+        $pick = Prompt-RecoveryChoice -AllowRestartAdb
         if ($pick -eq 'cancel') {
             Write-Status -Tag 'INFO' -Message 'Vehicle installation cancelled by user.'
             return $false
         }
-        $null = Ensure-AdbServer -Adb $adb -ForceRestart
+        if ($pick -eq 'restart_adb') {
+            $null = Ensure-AdbServer -Adb $adb -ForceRestart
+        }
     }
 
     Write-Host ''
@@ -638,10 +880,24 @@ function Build-PhoneApk {
 
 # ---------------------------------------------------------------- phone discovery & automatic recovery
 function Get-AdbDeviceSnapshot {
-    param([Parameter(Mandatory = $true)][string]$Adb)
+    param(
+        [Parameter(Mandatory = $true)][string]$Adb,
+        [switch]$NoAutoRestart
+    )
 
     $r = Invoke-AdbTool -Adb $Adb -Arguments @('devices') -TimeoutSec 20
     if ($r.ExitCode -ne 0 -or (Test-AdbDaemonIssue $r)) {
+        if ($NoAutoRestart) {
+            $detail = if ($r.Combined) { $r.Combined.Trim() } else { "adb devices exited with code $($r.ExitCode)" }
+            return [pscustomobject]@{
+                Phones       = @()
+                Cars         = @()
+                Unauthorized = @()
+                Offline      = @()
+                Other        = @()
+                DaemonError  = $detail
+            }
+        }
         Write-InstallLog 'ADB devices encountered a daemon error; attempting automatic daemon restart.'
         $srv = Ensure-AdbServer -Adb $Adb -ForceRestart
         if (-not $srv.Ok) {
@@ -729,11 +985,9 @@ function Recover-OfflineAdbDevices {
     Write-Status -Tag 'STEP' -Message 'Detected an offline ADB device; attempting automatic ADB reconnect...'
     $null = Invoke-AdbTool -Adb $Adb -Arguments @('reconnect', 'offline') -TimeoutSec 15
     Start-Sleep -Milliseconds 800
-    $snap = Get-AdbDeviceSnapshot -Adb $Adb
-    if ($snap.Phones.Count -gt 0 -or $snap.Offline.Count -eq 0) { return $snap }
-    $null = Ensure-AdbServer -Adb $Adb -ForceRestart
-    Start-Sleep -Milliseconds 800
-    return Get-AdbDeviceSnapshot -Adb $Adb
+    $snap = Get-AdbDeviceSnapshot -Adb $Adb -NoAutoRestart
+    if ($snap.Phones.Count -gt 0 -or $snap.Offline.Count -eq 0 -or $snap.Unauthorized.Count -gt 0) { return $snap }
+    return $snap
 }
 
 function Resolve-PhoneWithRecovery {
@@ -747,7 +1001,7 @@ function Resolve-PhoneWithRecovery {
     while ($true) {
         $snap = Get-AdbDeviceSnapshot -Adb $Adb
 
-        # Auto-recover offline devices once before prompting the user.
+        # Auto-recover offline devices once before prompting the user (never kills pending RSA auth).
         if ($snap.Phones.Count -eq 0 -and $snap.Offline.Count -gt 0 -and -not $offlineRecoveryTried) {
             $offlineRecoveryTried = $true
             $snap = Recover-OfflineAdbDevices -Adb $Adb
@@ -756,8 +1010,8 @@ function Resolve-PhoneWithRecovery {
         if ($snap.DaemonError) {
             Write-Status -Tag 'WARN' -Message 'ADB background service was interrupted and could not reconnect automatically.'
             Write-Host '  Close any other Android tools (Android Studio, scrcpy, Vysor), replug your USB cable, and retry.'
-            $pick = Prompt-RecoveryChoice -AllowSkip:$AllowSkip
-            if ($pick -eq 'retry') {
+            $pick = Prompt-RecoveryChoice -AllowSkip:$AllowSkip -AllowRestartAdb
+            if ($pick -eq 'retry' -or $pick -eq 'restart_adb') {
                 $null = Ensure-AdbServer -Adb $Adb -ForceRestart
                 $offlineRecoveryTried = $false
                 continue
@@ -794,13 +1048,39 @@ function Resolve-PhoneWithRecovery {
             continue
         }
 
+        # Dedicated authorization waiting state for unauthorized phones (no kill-server!)
+        if ($snap.Unauthorized.Count -gt 0 -and $script:AuthTimeoutSec -gt 0) {
+            $waitRes = Wait-AdbAuthorization -Adb $Adb -Target 'Phone' -InitialSnapshot $snap
+            if ($waitRes.Status -eq 'Authorized') {
+                return [pscustomobject]@{ Action = 'selected'; Phone = $waitRes.Snapshot.Phones[0] }
+            }
+            if ($waitRes.Status -eq 'MultiPhone') {
+                continue
+            }
+            if ($waitRes.Status -eq 'Offline') {
+                $offlineRecoveryTried = $true
+                $snap = Recover-OfflineAdbDevices -Adb $Adb
+                if ($snap.Phones.Count -eq 1) {
+                    return [pscustomobject]@{ Action = 'selected'; Phone = $snap.Phones[0] }
+                }
+                if ($snap.Phones.Count -gt 1) { continue }
+            } elseif ($waitRes.Status -eq 'DaemonError') {
+                $null = Ensure-AdbServer -Adb $Adb -ForceRestart
+                continue
+            } elseif ($waitRes.Status -eq 'Cancelled') {
+                return [pscustomobject]@{ Action = 'cancel'; Phone = $null }
+            } else {
+                $snap = $waitRes.Snapshot
+            }
+        }
+
         # Zero ready phones found: give a specific, actionable recovery message for the exact state detected.
         Write-Host ''
         if ($snap.Unauthorized.Count -gt 0) {
             $masked = ($snap.Unauthorized | ForEach-Object { Format-MaskedSerial $_ }) -join ', '
             Write-Status -Tag 'WAITING' -Message "Android phone detected ($masked) but USB debugging is not authorized yet."
             Write-Host '  Unlock your phone screen and tap "Allow" (check "Always allow from this computer").'
-            Write-Host '  If no popup appears, unplug and replug the USB cable or toggle USB debugging OFF and ON.'
+            Write-Host '  Choose [R] Retry to keep waiting without resetting the prompt, or [K] Restart ADB if the prompt vanished.'
         } elseif ($snap.Offline.Count -gt 0) {
             $masked = ($snap.Offline | ForEach-Object { Format-MaskedSerial $_ }) -join ', '
             Write-Status -Tag 'WAITING' -Message "Android phone ($masked) is reporting as offline over ADB."
@@ -819,15 +1099,14 @@ function Resolve-PhoneWithRecovery {
             Write-Host '  unlock it, and accept the authorization prompt.'
         }
 
-        $pick = Prompt-RecoveryChoice -AllowSkip:$AllowSkip
+        $pick = Prompt-RecoveryChoice -AllowSkip:$AllowSkip -AllowRestartAdb
         if ($pick -eq 'retry') {
             $offlineRecoveryTried = $false
-            # Refresh ADB cleanly when retrying after offline/unauthorized/disconnected states.
-            if ($snap.Offline.Count -gt 0) {
-                $null = Ensure-AdbServer -Adb $Adb -ForceRestart
-            } else {
-                $null = Ensure-AdbServer -Adb $Adb
-            }
+            continue
+        }
+        if ($pick -eq 'restart_adb') {
+            $offlineRecoveryTried = $false
+            $null = Ensure-AdbServer -Adb $Adb -ForceRestart
             continue
         }
         return [pscustomobject]@{ Action = $pick; Phone = $null }
