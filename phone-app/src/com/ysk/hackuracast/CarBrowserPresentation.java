@@ -150,16 +150,19 @@ public final class CarBrowserPresentation extends Presentation {
         + "var t=(ms&&ms.title)?String(ms.title):'';"
         + "var a=(ms&&ms.artist)?String(ms.artist):'';"
         + "var al=(ms&&ms.album)?String(ms.album):'';"
-        + "var art='';"
+        + "var msArt='',domArt='',ogArt='';"
         + "if(ms&&ms.artwork&&ms.artwork.length){"
-        + "for(var j=0;j<ms.artwork.length;j++){var aw=ms.artwork[j];if(aw&&aw.src){art=String(aw.src);if(aw.sizes&&/^(96|120|128|150|160|180|192|200|226|256|300)x/i.test(aw.sizes))break;}}"
+        + "for(var j=0;j<ms.artwork.length;j++){var aw=ms.artwork[j];if(aw&&aw.src){msArt=String(aw.src);if(aw.sizes&&/^(96|120|128|150|160|180|192|200|226|256|300)x/i.test(aw.sizes))break;}}"
         + "}"
-        + "if(!art){var og=document.querySelector('meta[property=\"og:image\"]');if(og&&og.content)art=String(og.content);}"
         + "var m=null,list=document.querySelectorAll('video,audio');"
         + "for(var i=0;i<list.length;i++){"
         + "if(!list[i].paused&&!list[i].ended&&!list[i].muted&&list[i].volume>0){m=list[i];break;}"
         + "if(!m&&!list[i].muted&&!isNaN(list[i].duration)&&list[i].duration>0)m=list[i];"
         + "}"
+        + "var pImg=document.querySelector('ytmusic-player-bar img.image, .middle-controls img.image');"
+        + "if(pImg&&pImg.src&&/^https?:/i.test(pImg.src))domArt=String(pImg.src);"
+        + "if(!domArt&&m&&m.poster&&/^https?:/i.test(m.poster))domArt=String(m.poster);"
+        + "var og=document.querySelector('meta[property=\"og:image\"]');if(og&&og.content)ogArt=String(og.content);"
         + "var playing=!!(m&&!m.paused&&!m.ended);"
         + "var dur=(m&&isFinite(m.duration)&&m.duration>0)?Math.floor(m.duration):0;"
         + "var pos=(m&&isFinite(m.currentTime)&&m.currentTime>=0)?Math.floor(m.currentTime):0;"
@@ -167,9 +170,11 @@ public final class CarBrowserPresentation extends Presentation {
         + "t=(document.title||'').replace(/\\s*[\\-\\|\\u2013\\u2014]\\s*(YouTube Music|YouTube|Spotify|Netflix|Plex|Crunchyroll|Twitch|SoundCloud|Tubi|Prime Video).*$/i,'').trim();"
         + "}"
         + "var st=playing?1:(m&&t?2:0);"
-        + "return JSON.stringify({t:t.slice(0,120),a:a.slice(0,80),al:al.slice(0,80),art:art.slice(0,512),s:st,d:dur,p:pos});"
+        + "return JSON.stringify({t:t.slice(0,120),a:a.slice(0,80),al:al.slice(0,80),msArt:msArt.slice(0,512),domArt:domArt.slice(0,512),ogArt:ogArt.slice(0,512),href:String(location.href||'').slice(0,512),s:st,d:dur,p:pos});"
         + "}catch(e){return '';}})()";
     private String lastMediaSig = "";
+    private String lastTrackTitle = "";
+    private String lastTrackArtUrl = "";
     private long lastMediaSentMs = 0L;
     private volatile String cachedArtUrl = "";
     private volatile String cachedArtB64 = "";
@@ -227,7 +232,13 @@ public final class CarBrowserPresentation extends Presentation {
                     if (jBytes.length > 0 && jBytes.length <= 16384) {
                         cachedArtUrl = url;
                         cachedArtB64 = android.util.Base64.encodeToString(jBytes, android.util.Base64.NO_WRAP);
-                        lastMediaSig = ""; // trigger next poll to ship freshly fetched artwork once
+                        lastMediaSig = ""; // trigger immediate poll to ship freshly fetched artwork
+                        uiHandler.post(new Runnable() {
+                            @Override public void run() {
+                                uiHandler.removeCallbacks(pollMediaMeta);
+                                uiHandler.post(pollMediaMeta);
+                            }
+                        });
                     }
                 } catch (Throwable ignored) {
                 } finally {
@@ -292,23 +303,42 @@ public final class CarBrowserPresentation extends Presentation {
                                 String title = js.optString("t", "").trim();
                                 String artist = js.optString("a", "").trim();
                                 String album = js.optString("al", "").trim();
-                                String artUrl = js.optString("art", "").trim();
+                                String href = js.optString("href", "").trim();
+                                String liveUrl = !href.isEmpty() ? href : curUrl;
+                                String artUrl = PhoneUiPolicy.resolveCarMediaArtworkUrl(
+                                    liveUrl,
+                                    js.optString("msArt", ""),
+                                    js.optString("domArt", ""),
+                                    js.optString("ogArt", ""),
+                                    title,
+                                    lastTrackTitle,
+                                    lastTrackArtUrl
+                                );
                                 int dur = js.optInt("d", 0);
                                 int pos = js.optInt("p", 0);
                                 if (st == 0 || title.isEmpty()) {
                                     emitMediaStopped();
                                     return;
                                 }
-                                if (!artUrl.isEmpty() && !artUrl.equals(cachedArtUrl)) {
+                                if (artUrl.isEmpty()) {
+                                    if (!title.equals(lastTrackTitle)) {
+                                        cachedArtUrl = "";
+                                        cachedArtB64 = "";
+                                    }
+                                } else if (!artUrl.equals(cachedArtUrl)) {
+                                    cachedArtUrl = "";
+                                    cachedArtB64 = "";
                                     fetchArtworkAsync(artUrl);
                                 }
                                 String artPayload = (!artUrl.isEmpty() && artUrl.equals(cachedArtUrl)) ? cachedArtB64 : "";
-                                String src = appSourceName(curUrl);
+                                String src = appSourceName(liveUrl);
                                 if (artist.isEmpty()) artist = src;
                                 String sig = st + "|" + src + "|" + title + "|" + artist + "|" + album + "|" + dur + "|" + (artPayload.isEmpty() ? "0" : artUrl);
                                 long now = SystemClock.uptimeMillis();
                                 if (sig.equals(lastMediaSig) && (st != 1 || now - lastMediaSentMs < 15000L)) return;
                                 lastMediaSig = sig;
+                                lastTrackTitle = title;
+                                if (!artUrl.isEmpty()) lastTrackArtUrl = artUrl;
                                 lastMediaSentMs = now;
                                 org.json.JSONObject out = new org.json.JSONObject();
                                 out.put("title", title);

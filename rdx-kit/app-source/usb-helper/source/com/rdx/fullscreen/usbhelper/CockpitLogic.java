@@ -103,8 +103,16 @@ final class CockpitLogic {
         return SCREEN_AUTO;
     }
 
-    /** Android Auto Coolwalk two cards on 1920 columns: left and right edge of the first and second (car photos, 2026-12-23). */
-    static final int[] AA_CARDS = {116, 1302, 1315, 1908};
+    /**
+     * Android Auto Coolwalk two cards on 1920x720 (measured pixel-exact across live 1920x720 AA 18.x captures):
+     * Left rail x=[19..96], Primary card x=[115..1280] (w=1165), pure black gutter x=[1280..1293] (w=13),
+     * Secondary card x=[1293..1906] (w=613), right black margin x=[1906..1920] (w=14).
+     */
+    static final int[] AA_CARDS = {115, 1280, 1293, 1906};
+    /** Exact Coolwalk vertical black frame margin on 1920x720 (y=[14..706], card height=692px). */
+    static final int AA_CARD_MARGIN_Y = 14;
+    /** Coolwalk rounded card corner radius on 1920x720 (229 dpi). */
+    static final int AA_CARD_CORNER_RADIUS = 24;
 
     /**
      * Android Auto 18.3+ "Cielo" edge-to-edge fallback on 1920x720 (229 dpi = 1341dp, w806dp):
@@ -233,6 +241,21 @@ final class CockpitLogic {
             }
         }
         return right > w - 6 && lit >= w / 2;
+    }
+
+    /**
+     * OEM-exact split-screen card bounds matching Android Auto Coolwalk geometry:
+     * returns {x, y, w, h, encW} where (x, y, w, h) matches the exact AA card slot (never overflowing
+     * into the 13px black gutter or top/bottom 14px margins) and encW is the largest 16px-aligned
+     * encoder width <= w (avoiding legacy 1024 -> 0x81 collision).
+     */
+    static int[] splitCardBounds(int[] cards, boolean small) {
+        boolean first = (cards[1] - cards[0] >= cards[3] - cards[2]) != small;
+        int x = Math.max(0, cards[first ? 0 : 2]);
+        int w = Math.max(16, cards[first ? 1 : 3] - x);
+        int encW = Math.max(16, (w / 16) * 16);
+        if (encW == 1024) encW = 1008; // 1024 would read as the old "1280 wide" 0x81 byte
+        return new int[]{ x, AA_CARD_MARGIN_Y, w, 720 - AA_CARD_MARGIN_Y * 2, encW };
     }
 
     /** Where the video goes: {x, width} over the large or the small card. The width is a multiple of 16, as it is sent to the phone. */

@@ -36,6 +36,7 @@ final class NowPlayingMidRenderer {
     private static final Object ART_LOCK = new Object();
     private static Bitmap aaArtBmp;
     private static Bitmap carArtBmp;
+    private static int carArtToken = 0;
     private static int artSeq = 1;
 
     private NowPlayingMidRenderer() { }
@@ -73,16 +74,19 @@ final class NowPlayingMidRenderer {
         synchronized (ART_LOCK) {
             if (mapped == NowPlayingMidLogic.STATE_STOPPED || song == null || song.trim().isEmpty()) {
                 carArtBmp = null;
+                carArtToken = 0;
             } else {
                 if (artBmp != null) {
-                    carArtBmp = artBmp;
-                } else if (song != null && !song.trim().equals(STORE.activeTrack().song)) {
+                    if (artBmp != carArtBmp) {
+                        carArtBmp = artBmp;
+                        carArtToken = ++artSeq;
+                        if (carArtToken == 0) carArtToken = ++artSeq;
+                    }
+                } else if (!song.trim().equals(STORE.activeTrack().song)) {
                     carArtBmp = null;
+                    carArtToken = 0;
                 }
-                if (carArtBmp != null) {
-                    token = System.identityHashCode(carArtBmp);
-                    if (token == 0) token = 1;
-                }
+                token = (carArtBmp != null) ? carArtToken : 0;
             }
         }
         STORE.updateCarMedia(song, album, artist, source, mapped, durationSec, positionSec,
@@ -91,7 +95,7 @@ final class NowPlayingMidRenderer {
     }
 
     static void clearCarMedia() {
-        synchronized (ART_LOCK) { carArtBmp = null; }
+        synchronized (ART_LOCK) { carArtBmp = null; carArtToken = 0; }
         STORE.clearCarMedia();
         HondaNavBridge.notifyMediaChanged();
     }
