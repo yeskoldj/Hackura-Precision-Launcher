@@ -243,7 +243,12 @@ final class CoachTourOverlayView extends FrameLayout {
         int ph = getHeight();
         if (tip == null || pw <= 0 || ph <= 0) return;
 
-        RectF r = resolver != null ? resolver.resolveAnchor(tip.anchor, pw, ph) : null;
+        RectF r = null;
+        try {
+            r = resolver != null ? resolver.resolveAnchor(tip.anchor, pw, ph) : null;
+        } catch (Throwable ignored) {
+            r = null;
+        }
         if (r != null && r.width() > 8f && r.height() > 8f) {
             spotlightRect.set(
                 Math.max(12f, r.left - 10f),

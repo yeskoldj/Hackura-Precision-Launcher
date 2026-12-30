@@ -39,11 +39,15 @@ public final class PermissionClickService extends AccessibilityService {
     private final Runnable detectorRetry = new Runnable() { @Override public void run() { dismissDetectorWarning(); } };
     private boolean clicked;
     private boolean idsYieldWatching;
+    private String yieldedOemPkg = "";
+    private long yieldedOemStartMs = 0L;
+    private String lastLoggedOemWin = "";
+    private long lastLoggedOemWinMs = 0L;
     private final Runnable idsScanTask = new Runnable() { @Override public void run() { observeIdsDialog(); } };
     private final Runnable idsYieldWatch = new Runnable() {
         @Override public void run() {
             if (!idsYieldWatching) return;
-            boolean idsPresent = false;
+            boolean yieldedPresent = false;
             boolean prioPresent = false;
             List<AccessibilityWindowInfo> windows = null;
             try {
@@ -53,23 +57,39 @@ public final class PermissionClickService extends AccessibilityService {
                     if (root == null) continue;
                     try {
                         CharSequence p = root.getPackageName();
+                        CharSequence c = root.getClassName();
                         String ps = p == null ? "" : p.toString();
-                        if ("com.honda.ids".equals(ps)) idsPresent = true;
-                        else if (CockpitLogic.isOemPriorityPackage(ps)) prioPresent = true;
+                        String cs = c == null ? "" : c.toString();
+                        if (CockpitLogic.isOemPriorityPackage(ps)) {
+                            prioPresent = true;
+                        } else if (!yieldedOemPkg.isEmpty() && yieldedOemPkg.equals(ps)) {
+                            if ("com.android.systemui".equals(ps)) {
+                                // Ignore persistent StatusBar window; only treat SystemUI comfort popup as active
+                                // when window class/content isn't StatusBar and within a bounded comfort timeout.
+                                if (CockpitLogic.classifyOemWindow(ps, cs) == CockpitLogic.OEM_WIN_YIELD_INTERACTIVE) {
+                                    yieldedPresent = true;
+                                }
+                            } else {
+                                yieldedPresent = true;
+                            }
+                        } else if (CockpitLogic.classifyOemWindow(ps, cs) == CockpitLogic.OEM_WIN_YIELD_INTERACTIVE) {
+                            yieldedPresent = true;
+                        }
                     } finally {
                         root.recycle();
                     }
                 }
             } catch (Exception ignored) {
-                idsPresent = false;
+                yieldedPresent = false;
             } finally {
                 if (windows != null) for (AccessibilityWindowInfo w : windows) w.recycle();
             }
-            if (!idsPresent && !prioPresent) {
+            if (!yieldedPresent && !prioPresent) {
                 idsYieldWatching = false;
+                yieldedOemPkg = "";
                 AaOverlayService.onOemSettingsAbsent(false, false);
             } else {
-                handler.postDelayed(this, 600L);
+                handler.postDelayed(this, 500L);
             }
         }
     };
@@ -124,10 +144,29 @@ public final class PermissionClickService extends AccessibilityService {
         // Hard security guard: NEVER automate or click Android PackageInstaller confirmation.
         if (VehicleOtaManager.PACKAGE_INSTALLER_PKG.equals(pkg)) return;
 
+        // Privacy-safe diagnostic log for Honda/Acura/SystemUI window events (pkg + cls only, zero view text)
+        // so vehicle-specific popups (e.g. TLX Advance lumbar/seat adjustment) are verifiable in diagnostic logs.
+        if (pkg.startsWith("com.honda.") || pkg.startsWith("com.acura.")
+                || (SYSTEMUI_PKG.equals(pkg) && !cls.toLowerCase(java.util.Locale.US).contains("statusbar"))) {
+            String key = pkg + "/" + cls;
+            long nowMs = android.os.SystemClock.elapsedRealtime();
+            if (!key.equals(lastLoggedOemWin) || (nowMs - lastLoggedOemWinMs) >= 500L) {
+                lastLoggedOemWin = key;
+                lastLoggedOemWinMs = nowMs;
+                Log.i(TAG, "OEM_WIN_EVENT pkg=" + pkg + " cls=" + cls);
+            }
+        }
+
         // OEM safety-critical display priority (reverse camera, multi-view camera, OEM warnings/disclaimers):
-        // immediately yield any active welcome animation so safety displays are never obstructed.
+        // immediately yield Welcome AND Hackura overlay so safety displays are never obstructed, then auto-restore.
         if (CockpitLogic.isOemPriorityPackage(pkg)) {
             AaOverlayService.onOemPriorityWindow(pkg);
+            AaOverlayService.onOemSettingsYield(pkg);
+            yieldedOemPkg = pkg;
+            yieldedOemStartMs = android.os.SystemClock.elapsedRealtime();
+            idsYieldWatching = true;
+            handler.removeCallbacks(idsYieldWatch);
+            handler.postDelayed(idsYieldWatch, 600L);
             return;
         }
         if (!pkg.isEmpty() && !getPackageName().equals(pkg)) {
@@ -142,18 +181,19 @@ public final class PermissionClickService extends AccessibilityService {
             return;
         }
 
-        // Passive IDS Drive Mode observer & Individual Settings yield:
-        // - VehicleIDSDialog: debounce scan by 450ms + quiet non-essential Hackura UI redraws so Acura's
-        //   hardware MediaPlayer Dynamic Mode video animation never lags.
-        // - PersonalIDSActivity (holding physical IDS button): temporarily yield Hackura's overlay without
-        //   killing AA/media/connections and auto-restore as soon as Individual Settings closes.
+        // Passive IDS Drive Mode observer & Individual Settings yield + OEM comfort popups (lumbar/seat/HVAC/memory):
+        // - VehicleIDSDialog: debounce scan by 450ms + quiet non-essential Hackura UI redraws.
+        // - PersonalIDSActivity or OEM comfort popup: temporarily yield Hackura's overlay without terminating
+        //   Android Auto, navigation, media playback, or Standby, and auto-restore as soon as the OEM popup closes.
         int idsKind = CockpitLogic.classifyIdsWindow(pkg, cls);
         if (idsKind == CockpitLogic.IDS_WIN_INDIVIDUAL) {
             Log.i(TAG, "OEM_IDS_INDIVIDUAL_OPEN pkg=" + pkg + " cls=" + cls);
             AaOverlayService.onOemSettingsYield(pkg);
+            yieldedOemPkg = pkg;
+            yieldedOemStartMs = android.os.SystemClock.elapsedRealtime();
             idsYieldWatching = true;
             handler.removeCallbacks(idsYieldWatch);
-            handler.postDelayed(idsYieldWatch, 800L);
+            handler.postDelayed(idsYieldWatch, 700L);
             return;
         }
         if (idsKind == CockpitLogic.IDS_WIN_DIALOG) {
@@ -162,9 +202,21 @@ public final class PermissionClickService extends AccessibilityService {
             handler.postDelayed(idsScanTask, 450L);
             return;
         }
+        int oemKind = CockpitLogic.classifyOemWindow(pkg, cls);
+        if (oemKind == CockpitLogic.OEM_WIN_YIELD_INTERACTIVE) {
+            Log.i(TAG, "OEM_COMFORT_POPUP_OPEN pkg=" + pkg + " cls=" + cls);
+            AaOverlayService.onOemSettingsYield(pkg);
+            yieldedOemPkg = pkg;
+            yieldedOemStartMs = android.os.SystemClock.elapsedRealtime();
+            idsYieldWatching = true;
+            handler.removeCallbacks(idsYieldWatch);
+            handler.postDelayed(idsYieldWatch, 600L);
+            return;
+        }
         if (idsYieldWatching && !pkg.isEmpty() && !CockpitLogic.isTransientSystemPackage(pkg)
                 && !CockpitLogic.isOemPriorityPackage(pkg)) {
             idsYieldWatching = false;
+            yieldedOemPkg = "";
             handler.removeCallbacks(idsYieldWatch);
             AaOverlayService.onOemSettingsClosed(pkg, cls);
         }
