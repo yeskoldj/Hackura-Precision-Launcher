@@ -225,5 +225,61 @@ final class PhoneUiPolicy {
         return null;
     }
 
+    /**
+     * Extracts an 11-character YouTube video ID from watch/shorts/youtu.be URLs.
+     * Returns "" for non-YouTube URLs or YouTube Music (which uses its own album artwork).
+     */
+    static String extractYoutubeVideoId(String url) {
+        if (url == null || url.isEmpty()) return "";
+        String lower = url.toLowerCase(java.util.Locale.US);
+        if (lower.contains("music.youtube.com")) return "";
+        if (!(lower.contains("youtube.com") || lower.contains("youtu.be"))) return "";
+        java.util.regex.Matcher m = java.util.regex.Pattern
+            .compile("(?:[?&]v=|/shorts/|youtu\\.be/|/embed/)([A-Za-z0-9_-]{11})(?:[&#?/]|$)")
+            .matcher(url);
+        return m.find() ? m.group(1) : "";
+    }
+
+    /**
+     * Resolves the authoritative live album/video artwork URL for Car Browser media without
+     * allowing stale YouTube SPA og:image / MediaSession artwork from a prior song to stick.
+     */
+    static String resolveCarMediaArtworkUrl(String pageUrl, String msArt, String domArt, String ogArt,
+                                            String title, String prevTitle, String prevArtUrl) {
+        String ms = msArt == null ? "" : msArt.trim();
+        String dom = domArt == null ? "" : domArt.trim();
+        String og = ogArt == null ? "" : ogArt.trim();
+        String t = title == null ? "" : title.trim();
+        String pt = prevTitle == null ? "" : prevTitle.trim();
+        String prevArt = prevArtUrl == null ? "" : prevArtUrl.trim();
+        boolean trackChanged = !t.isEmpty() && !pt.isEmpty() && !t.equals(pt);
+
+        // 1) YouTube Watch / Shorts / youtu.be: the live URL videoId is 100% authoritative.
+        //    Never let initial-load <meta property="og:image"> or lagging MediaSession art stick on SPA navigation.
+        String ytId = extractYoutubeVideoId(pageUrl);
+        if (!ytId.isEmpty()) {
+            if (!ms.isEmpty() && ms.contains(ytId)) return ms;
+            if (!dom.isEmpty() && dom.contains(ytId)) return dom;
+            return "https://i.ytimg.com/vi/" + ytId + "/hqdefault.jpg";
+        }
+
+        String lowerUrl = pageUrl == null ? "" : pageUrl.toLowerCase(java.util.Locale.US);
+        boolean isYtMusic = lowerUrl.contains("music.youtube.com");
+
+        // 2) Live MediaSession or live DOM player-bar artwork (preferred for YT Music, Spotify, Plex, etc.)
+        String live = !ms.isEmpty() ? ms : dom;
+        if (!live.isEmpty()) {
+            // If song title just changed on a SPA and MediaSession hasn't updated its art URL yet,
+            // wait cleanly instead of flashing the previous song's album cover.
+            if (trackChanged && live.equals(prevArt) && isYtMusic) return "";
+            return live;
+        }
+
+        // 3) Static og:image fallback: NEVER use on YT Music, and NEVER reuse identical og:image across a track change.
+        if (isYtMusic || og.isEmpty()) return "";
+        if (trackChanged && og.equals(prevArt)) return "";
+        return og;
+    }
+
     private PhoneUiPolicy() { }
 }
