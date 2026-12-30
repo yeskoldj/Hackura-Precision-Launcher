@@ -479,6 +479,76 @@ def test_post_rsa_shell_timeout_never_misclassifies_car_as_phone():
     print('[8/8] Post-RSA shell timeout retries cleanly (8s bound, never hangs 60s or misclassifies car): PASS')
 
 
+def test_proactive_cross_platform_installer_hardening():
+    """Verify proactive pre-release hardening:
+    1. Zero Bash 4-only ${var^^} / ${var,,} substitutions in install-hackura-launcher.sh & rdx-kit/hackura.sh (macOS Bash 3.2 safe).
+    2. Self-healed 'adb server version (41) doesn't match this client (40); killing...' + exit 0 is NOT misclassified as DaemonError.
+    3. Linux 'no permissions' (udev) output is explicitly detected as NO_PERMS in Bash and NoPermissions in Hackura-Installer.ps1.
+    """
+    import re
+    for sh in (SH_FILE, HACKURA_SH):
+        for lineno, line in enumerate(sh.read_text(encoding='utf-8').splitlines(), 1):
+            code = line.split('#')[0]
+            assert not re.search(r'\$\{[A-Za-z0-9_]+(\^\^|,,)\}', code), f'Bash 4-only case expansion at {sh.name}:{lineno} (breaks macOS Bash 3.2)!'
+
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+        # Mock adb that emits a self-healed version-mismatch warning + valid device with rc=0
+        mock_ver = tdir / 'mock-adb-ver'
+        mock_ver.write_text(
+            "#!/usr/bin/env bash\n"
+            "if [ \"$1\" = \"devices\" ]; then\n"
+            "  echo 'adb server version (41) doesn'\''t match this client (40); killing...' >&2\n"
+            "  echo '* daemon started successfully' >&2\n"
+            "  echo 'List of devices attached'\n"
+            "  echo 'ACURA_VER01\tdevice'\n"
+            "  exit 0\n"
+            "fi\n"
+            "if [ \"$1\" = \"-s\" ] && echo \"$*\" | grep -q 'com.honda.settings'; then\n"
+            "  echo 'package:/system/app/HondaSettings/HondaSettings.apk'\n"
+            "  echo 'RDX_RC:0'\n"
+            "  exit 0\n"
+            "fi\n"
+            "exit 0\n",
+            encoding='utf-8',
+        )
+        mock_ver.chmod(0o755)
+        r = run_ps(
+            f". '{PS1_FILE}' -EngineOnly -AdbPath '{mock_ver}'\n"
+            f"$snap = Get-AdbDeviceSnapshot -Adb '{mock_ver}' -NoAutoRestart\n"
+            f"if ($snap.DaemonError -or $snap.Cars.Count -ne 1) {{ throw ('Self-healed version banner misclassified: ' + ($snap | ConvertTo-Json -Compress)) }}\n"
+            f". '{VEHICLE_PS1}' -EngineOnly -AdbPath '{mock_ver}'\n"
+            f"$cs = Get-CarAdbSnapshot\n"
+            f"if ($cs.State -ne 'AuthorizedCar') {{ throw ('Core snapshot misclassified self-healed banner: ' + ($cs | ConvertTo-Json -Compress)) }}\n"
+            f"Write-Host 'SELF_HEAL_BANNER_OK'\n"
+        )
+        assert r.returncode == 0 and 'SELF_HEAL_BANNER_OK' in r.stdout, r.stdout + r.stderr
+
+        # Mock adb emitting Linux 'no permissions' (missing udev rules)
+        mock_np = tdir / 'mock-adb-noperms'
+        mock_np.write_text(
+            "#!/usr/bin/env bash\n"
+            "echo 'List of devices attached'\n"
+            "echo 'DEV12345\tno permissions (user in plugdev group; are your udev rules wrong?)'\n"
+            "exit 0\n",
+            encoding='utf-8',
+        )
+        mock_np.chmod(0o755)
+        script_txt = SH_FILE.read_text(encoding='utf-8')
+        lib_sh = tdir / 'lib.sh'
+        lib_sh.write_text(script_txt.split('if [[ $# -eq 0 ]]; then')[0], encoding='utf-8')
+        r_sh = subprocess.run(['bash', '-c', f"source '{lib_sh}'; inspect_phone_state '{mock_np}'"], capture_output=True, text=True, check=True)
+        assert r_sh.stdout.strip().startswith('NO_PERMS:DEV12345'), f'Expected NO_PERMS, got: {r_sh.stdout!r}'
+        r_ps = run_ps(
+            f". '{VEHICLE_PS1}' -EngineOnly -AdbPath '{mock_np}'\n"
+            f"$cs = Get-CarAdbSnapshot\n"
+            f"if ($cs.State -ne 'NoPermissions') {{ throw ('Expected NoPermissions, got: ' + $cs.State) }}\n"
+            f"Write-Host 'NO_PERMS_PS_OK'\n"
+        )
+        assert r_ps.returncode == 0 and 'NO_PERMS_PS_OK' in r_ps.stdout, r_ps.stdout + r_ps.stderr
+    print('[9/9] Proactive cross-platform hardening (macOS Bash 3.2, Linux no-permissions udev, self-healed ADB version banner): PASS')
+
+
 if __name__ == '__main__':
     test_delayed_rsa_acceptance_5_30_90_seconds()
     test_linux_installer_delayed_rsa_and_no_kill_on_retry()
@@ -488,4 +558,5 @@ if __name__ == '__main__':
     test_genuine_adb_daemon_failure_triggers_recovery()
     test_syntax_ascii_and_zero_apk_changes()
     test_post_rsa_shell_timeout_never_misclassifies_car_as_phone()
-    print('PASS: All 8 ADB authorization wait & loop-prevention regression checks passed')
+    test_proactive_cross_platform_installer_hardening()
+    print('PASS: All 9 ADB authorization wait & cross-platform installer hardening checks passed')

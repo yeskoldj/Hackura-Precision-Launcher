@@ -129,18 +129,39 @@ require_cmd() {
   fi
 }
 
+to_lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+
+compute_hash() {
+  local algo="$1" file="$2"
+  if [[ "$algo" == "sha256" ]]; then
+    if command -v sha256sum >/dev/null 2>&1; then
+      sha256sum "$file" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 256 "$file" | awk '{print $1}'
+    else
+      echo "ERROR: Neither sha256sum nor shasum found." >&2
+      return 1
+    fi
+  else
+    if command -v sha1sum >/dev/null 2>&1; then
+      sha1sum "$file" | awk '{print $1}'
+    elif command -v shasum >/dev/null 2>&1; then
+      shasum -a 1 "$file" | awk '{print $1}'
+    else
+      echo "ERROR: Neither sha1sum nor shasum found." >&2
+      return 1
+    fi
+  fi
+}
+
 download_and_verify() {
   local url="$1" dest="$2" algo="$3" expected="$4"
   mkdir -p "$(dirname "$dest")"
   rm -f "$dest"
   curl -fL --retry 3 -o "$dest" "$url"
   local got
-  if [[ "$algo" == "sha256" ]]; then
-    got="$(sha256sum "$dest" | awk '{print $1}')"
-  else
-    got="$(sha1sum "$dest" | awk '{print $1}')"
-  fi
-  if [[ "${got,,}" != "${expected,,}" ]]; then
+  got="$(compute_hash "$algo" "$dest")"
+  if [[ "$(to_lower "$got")" != "$(to_lower "$expected")" ]]; then
     rm -f "$dest"
     echo "ERROR: Checksum mismatch for $(basename "$dest"). Expected $algo $expected, got $got. Download discarded." >&2
     return 1
@@ -187,9 +208,10 @@ install_prereqs() {
   echo "  $PREREQS_DIR (nothing installed system-wide)."
 
   if [[ "$mode" == "prompt" ]]; then
-    local reply
+    local reply reply_lc
     read -rp "Download and set up now? [Y/n]: " reply
-    if [[ "${reply,,}" == "n" || "${reply,,}" == "no" ]]; then
+    reply_lc="$(to_lower "$reply")"
+    if [[ "$reply_lc" == "n" || "$reply_lc" == "no" ]]; then
       echo "Setup cancelled."
       return 1
     fi
@@ -198,8 +220,10 @@ install_prereqs() {
   require_cmd curl
   require_cmd tar
   require_cmd unzip
-  require_cmd sha256sum
-  require_cmd sha1sum
+  if ! command -v sha256sum >/dev/null 2>&1 && ! command -v shasum >/dev/null 2>&1; then
+    echo "ERROR: 'sha256sum' or 'shasum' is required for setup." >&2
+    return 1
+  fi
 
   local dl="$PREREQS_DIR/.downloads"
   mkdir -p "$dl"
@@ -285,18 +309,33 @@ run_auto() {
   local log rc
 
   echo
-  echo ">>> [Step 1/4] Checking car connection..."
-  log="$(mktemp)"
-  set +e
-  run_action Check 2>&1 | tee "$log"
-  rc=${PIPESTATUS[0]}
-  set -e
-  if (( rc != 0 )) || ! grep -q "Car connected:" "$log"; then
+  while true; do
+    echo ">>> [Step 1/4] Checking car connection..."
+    log="$(mktemp)"
+    set +e
+    run_action Check 2>&1 | tee "$log"
+    rc=${PIPESTATUS[0]}
+    set -e
+    if (( rc == 0 )) && grep -q "Car connected:" "$log"; then
+      rm -f "$log"
+      break
+    fi
     rm -f "$log"
-    echo "AUTO STOPPED at Step 1/4 (Check car): car not connected or not authorized over ADB." >&2
-    exit 1
-  fi
-  rm -f "$log"
+    echo
+    echo "[WAITING] Car not connected or not authorized over ADB yet." >&2
+    echo "          Confirm USB Mode = ADB, tap 'Allow' on the Acura RSA prompt, and retry (without restarting ADB)." >&2
+    if [[ ! -t 0 ]]; then
+      echo "AUTO STOPPED at Step 1/4 (Check car): car not connected or not authorized over ADB." >&2
+      exit 1
+    fi
+    local retry_ans retry_lc
+    read -rp "Press [R] to Retry or [C] to Cancel [R/C]: " retry_ans || exit 1
+    retry_lc="$(to_lower "$retry_ans")"
+    if [[ "$retry_lc" == "c" || "$retry_lc" == "cancel" || "$retry_lc" == "q" ]]; then
+      echo "AUTO STOPPED at Step 1/4 (cancelled by user)." >&2
+      exit 1
+    fi
+  done
 
   echo
   echo ">>> [Step 2/4] Verifying head unit compatibility..."
@@ -408,7 +447,7 @@ if [[ $# -eq 0 ]]; then
   done
 fi
 
-cmd="${1,,}"
+cmd="$(to_lower "$1")"
 shift || true
 case "$cmd" in
   auto)      run_auto "$@" ;;

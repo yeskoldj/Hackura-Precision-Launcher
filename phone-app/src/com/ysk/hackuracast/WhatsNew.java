@@ -194,6 +194,10 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.29", "54",
+            "54|Feature Tour & Quick Actions Freeze Fix + OEM Seat/Lumbar Popups: fixes the deterministic NumberFormatException crash when launching any Interactive Feature Tour category or Quick Actions toggle, adds crash-isolated touch dispatch and guaranteed Back-Hold escape to Honda Home without rebooting, and temporarily yields Hackura for native Acura seat, lumbar, memory, and climate/HVAC popups (auto-restoring cleanly on close).",
+            "54|Pure OEM Split Screen, Volume HUD & YouTube MID Artwork Fixes: removes the red Split Screen divider line and matches native Coolwalk 1920x720 card geometry & rounded corners; suppresses false Volume HUD popups triggered by notification/guidance DSP swaps; and fixes stale YouTube/SPA album artwork on Now Playing MID when tracks change.",
+            "|Windows, Linux & macOS Installer Reliability Overhaul: adds a 120-second ADB RSA authorization wait without kill-server loops, 8-second post-RSA shell stall retry (eliminating 60-second hangs), macOS Bash 3.2 compatibility, Linux udev no-permissions guidance, and zero-JDK certificate pre-checks."},
         {"5.6.28", "",
             "|Full Official Acura OEM Paint Names & Factory Codes: Welcome Car Studio now shows the full official Acura paint name right on every swatch (Majestic Black Pearl, Performance Red Pearl, Apex Blue Pearl, Platinum White Pearl, Liquid Carbon Metallic, Tiger Eye Pearl, plus 6 extended OEM colors) along with verified factory OEM paint codes (NH-893P, R-568P, B-621P, NH-883P, NH-885M, YR-651P, etc.) and clear Coming Soon guidance for community-requested on-demand colors. Phone-only update (vehicle stays on mirror53)."},
         {"5.6.27", "53",

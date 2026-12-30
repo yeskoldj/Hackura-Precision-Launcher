@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Hackura Precision Edition (0.9-T400-mirror52 + Hackura Launcher v5.6.25) - Linux & macOS Installer
+# Hackura Precision Edition (0.9-T400-mirror54 + Hackura Launcher v5.6.29) - Linux & macOS Installer
 # Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 # Core Hackura by bustinjon: https://github.com/bustinjon/RDX-ReverseEngineering-public
 # Precision Launcher, Hackura Launcher & CLI Installers by: Yeremi Rosa (@yeskoldj)
@@ -13,11 +13,15 @@ PHONE_DIR="$ROOT_DIR/phone-app"
 PHONE_APK="$PHONE_DIR/HackuraLauncher.apk"
 PHONE_BUILD="$PHONE_DIR/build-phone-app.sh"
 PHONE_PKG="com.ysk.hackuracast"
-VEH_LABEL="0.9-T400-mirror52"
-PHONE_LABEL="v5.6.25"
+VEH_LABEL="0.9-T400-mirror54"
+PHONE_LABEL="v5.6.29"
 OS_NAME="$(uname -s 2>/dev/null || echo Linux)"
 ADB_AUTH_TIMEOUT_SEC="${HACKURA_ADB_AUTH_TIMEOUT_SEC:-120}"
 ADB_AUTH_POLL_SEC="${HACKURA_ADB_POLL_SEC:-1}"
+
+# macOS ships GNU Bash 3.2, which does not support ${var,,} or ${var^^}. Use POSIX tr everywhere.
+to_lower() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]'; }
+to_upper() { printf '%s' "$1" | tr '[:lower:]' '[:upper:]'; }
 
 find_adb() {
   if [[ -x "$RDX_KIT/prereqs/android-sdk/platform-tools/adb" ]]; then
@@ -67,6 +71,7 @@ build_phone_apk() {
 #   PHONE:<serial>
 #   UNAUTH:<summary>
 #   OFFLINE:<summary>
+#   NO_PERMS:<summary>
 #   DAEMON_ERR:<detail>
 #   CAR_ONLY
 #   NONE
@@ -75,7 +80,8 @@ inspect_phone_state() {
   local adb="$1"
   local raw rc=0
   raw="$("$adb" devices 2>&1)" || rc=$?
-  if (( rc != 0 )) || echo "$raw" | grep -qiE 'cannot connect to daemon|failed to start daemon|protocol fault|adb server version|could not read ok from ADB Server|daemon still not running'; then
+  # Note: a one-time "adb server version ... killing..." that succeeds with rc=0 and prints "List of devices attached" is NOT a daemon error.
+  if (( rc != 0 )) || (echo "$raw" | grep -qiE 'cannot connect to daemon|failed to start daemon|protocol fault|could not read ok from ADB Server|daemon still not running' && ! echo "$raw" | grep -q 'List of devices attached'); then
     local detail
     detail="$(echo "$raw" | head -n 2 | tr '\n' ' ' | sed 's/  */ /g')"
     echo "DAEMON_ERR:${detail:-adb devices failed (rc=$rc)}"
@@ -86,13 +92,18 @@ inspect_phone_state() {
   local phones=()
   local unauth=()
   local offline=()
+  local noperms=()
   local car_seen=0
 
   while IFS= read -r line; do
-    [[ -z "$line" || "$line" == List* || "$line" == \*daemon* ]] && continue
+    [[ -z "$line" || "$line" == List* || "$line" == \*daemon* || "$line" == adb\ server\ version* ]] && continue
     serial="$(echo "$line" | awk '{print $1}')"
     state="$(echo "$line" | awk '{print $2}')"
     [[ -z "$serial" || -z "$state" ]] && continue
+    if echo "$line" | grep -qi 'no permissions'; then
+      noperms+=("$serial")
+      continue
+    fi
     if [[ "$state" == "unauthorized" ]]; then
       unauth+=("$serial")
       continue
@@ -120,6 +131,8 @@ inspect_phone_state() {
     echo "UNAUTH:${unauth[*]}"
   elif (( ${#offline[@]} > 0 )); then
     echo "OFFLINE:${offline[*]}"
+  elif (( ${#noperms[@]} > 0 )); then
+    echo "NO_PERMS:${noperms[*]}"
   elif (( car_seen == 1 )); then
     echo "CAR_ONLY"
   else
@@ -201,9 +214,10 @@ wait_for_phone_auth() {
     fi
 
     if [[ -t 0 ]]; then
-      local key=""
+      local key="" key_lc=""
       if IFS= read -r -s -t "$poll" -n 1 key 2>/dev/null; then
-        if [[ "${key,,}" == "c" || "${key,,}" == "q" || "$key" == $'\e' ]]; then
+        key_lc="$(to_lower "$key")"
+        if [[ "$key_lc" == "c" || "$key_lc" == "q" || "$key" == $'\e' ]]; then
           echo >&2
           echo "[INFO] Authorization wait cancelled by user." >&2
           echo "CANCELLED"
@@ -328,6 +342,11 @@ install_phone() {
         echo "          1. Unplug and replug the USB cable (avoid charge-only cables)."
         echo "          2. Toggle USB Debugging OFF/ON if needed."
         ;;
+      NO_PERMS)
+        echo
+        echo "[WAITING] Linux USB permission error ('no permissions') for device ($payload)."
+        echo "          Install android-udev rules (or run: sudo '$adb' kill-server && sudo '$adb' start-server), then choose [R] Retry."
+        ;;
       CAR_ONLY)
         echo
         echo "[WAITING] Only the Acura head unit is connected; no Android phone detected yet."
@@ -351,9 +370,10 @@ install_phone() {
       echo "  [S] Skip phone installation (keep Vehicle install intact)"
     fi
     echo "  [C] Cancel"
-    local action=""
+    local action="" action_uc=""
     read -rp "Choose [R/K/S/C]: " action || return 1
-    case "${action^^}" in
+    action_uc="$(to_upper "$action")"
+    case "$action_uc" in
       ""|R)
         offline_tried=0
         ;;

@@ -6,6 +6,10 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.29** | Update from the app | **Yes: mirror54 (1-Tap Wi-Fi OTA)** — P0 Feature Tour & Quick Actions freeze fix + Back-Hold zero-reboot recovery, P1 OEM seat/lumbar/climate popup yield, Pure OEM Coolwalk Split Screen (no red seam), Volume HUD notification fix, YouTube Now Playing MID artwork fix & Windows/Linux/macOS ADB RSA 120s installer overhaul |
+| **5.6.28** | Update from the app | Nothing to do if you have **mirror53** (Full Acura OEM paint names & factory paint codes in Welcome Car Studio) |
+| **5.6.27** | Update from the app | **Yes: mirror53 (1-Tap Wi-Fi OTA)** — Built-in Wireless AA Anti-Freeze Hardening (`WIFI_MODE_FULL_HIGH_PERF` WifiLock, always-on scan pause, QoS & keyframe recovery) |
+| **5.6.26** | Update from the app | Nothing to do if you have **mirror52** (Real 3D Welcome Car Studio, automotive vector icons & Tiger Eye Pearl) |
 | **5.6.25** | Update from the app | **Yes: mirror52 (1-Tap Wi-Fi OTA)** — Startup USB permission popup root-cause fix (`UsbConfirmActivity`, verified checkbox commit, overlay yield & OTA re-bind) + Precision 4-Tab Phone App Redesign & Progressive Welcome Car Studio |
 | **5.6.24** | Update from the app | **Yes: mirror49 (1-Tap Wi-Fi OTA)** — OEM IDS Individual Settings yield/auto-restore, Dynamic Mode animation lag mitigation & Wireless AA Layout & Profiles GPU/SGX544 freeze fix |
 | **5.6.23** | Update from the app | Nothing to do if you have **mirror48** (Optional Instant Release Push via Firebase FCM HTTP v1 + GitHub OIDC, user-controlled toggle & deduplicated fallback) |
@@ -39,6 +43,16 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.29 / Vehicle mirror54] - 2026-12-30
+
+Consolidated stability and installer reliability release resolving community-reported issues (Dwing, PapaDane, Jono, and owner testing) across both vehicle and installers.
+
+- **P0 — Interactive Feature Tour & Quick Actions Freeze Fix:** Fixed the deterministic `NumberFormatException` in `CarLauncherView.performOption()` on non-numeric commands (`tour:all`, `tour:controls`, `tour:layout`, `tour:updates`, `qa_toggle:*`), isolated touch dispatch errors so a UI fault can never kill `AaOverlayService`/`PermissionClickService`, and guaranteed an independent physical **Back-Hold** escape directly to Honda Home (plus `KEYCODE_HOME` window fallback).
+- **P1 — OEM Seat, Lumbar & Comfort Popup Visibility:** Extended `OemYieldState` (`CockpitLogic.classifyOemWindow`) so Hackura temporarily yields for native Acura seat, lumbar, bolster, memory, and HVAC/climate popups (auto-restoring cleanly when closed without interrupting AA, navigation, or audio) and added privacy-safe `OEM_WIN_EVENT` diagnostic logging.
+- **Pure OEM Coolwalk Split Screen:** Removed the 3px red divider seam and aligned the streaming overlay to exact measured `1920x720` Coolwalk card bounds with hardware-clipped 24px rounded corners and accurate `splitY` touch mapping.
+- **Notification Volume HUD & YouTube MID Artwork Fixes:** Suppressed spurious Volume HUD popups during notification/guidance DSP preset swaps (`VolumeFeedback`) and fixed stale YouTube/SPA album artwork on Now Playing MID (`PhoneUiPolicy`, `CarBrowserPresentation`, monotonic `artSeq`).
+- **Windows, Linux & macOS Installer Overhaul:** Added a dedicated 120-second ADB RSA authorization waiting state without `kill-server` loops, bounded post-RSA `adb shell` verification to 8s with automatic retry (fixing 60-second hangs), fixed macOS Bash 3.2 compatibility (`tr` & `shasum`), added explicit Linux `no permissions` udev diagnostics, fixed false `DaemonError` on self-healed `adb server version` warnings, and enabled zero-JDK signing certificate pre-checks.
 
 ## [Phone 5.6.25 / Vehicle mirror52] - 2026-12-29
 

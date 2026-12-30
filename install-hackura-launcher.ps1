@@ -1,4 +1,4 @@
-# Hackura Precision Edition (0.9-T400-mirror52 + Hackura Launcher v5.6.25) - Windows PowerShell CLI Installer
+# Hackura Precision Edition (0.9-T400-mirror54 + Hackura Launcher v5.6.29) - Windows PowerShell CLI Installer
 # Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 # Core Hackura by bustinjon: https://github.com/bustinjon/RDX-ReverseEngineering-public
 # Precision Launcher, Hackura Launcher & Windows CLI by: Yeremi Rosa (@yeskoldj)
@@ -203,6 +203,11 @@ function Test-AdbDaemonIssue {
     param($Result)
     if ($null -eq $Result) { return $true }
     if ($Result.TimedOut -or $Result.StartError) { return $true }
+    # A one-time "adb server version (X) doesn't match this client (Y); killing..." that self-healed with
+    # exit code 0 and succeeded ("daemon started successfully" or "List of devices attached") is NOT a failure.
+    if ($Result.ExitCode -eq 0 -and ($Result.Combined -match '(?i)daemon started successfully|List of devices attached')) {
+        return $false
+    }
     if ($Result.Combined -match '(?i)cannot connect to daemon|failed to start daemon|protocol fault|adb server version|could not read ok from ADB Server|daemon still not running') {
         return $true
     }
@@ -687,13 +692,14 @@ function Resolve-VehicleConnection {
 
 function Install-Vehicle {
     Write-Host ''
-    Write-Host '=== [Acura RDX / TLX] Installing Hackura Precision Launcher 0.9-T400-mirror52 ==='
+    Write-Host '=== [Acura RDX / TLX] Installing Hackura Precision Launcher 0.9-T400-mirror54 ==='
     Write-Host 'Guarded flow: 1. Check -> 2. Compat -> 3. Stage/Build -> 4. Install'
     Write-Host ''
 
     $adb = Find-Adb
     if (-not $adb) {
         Write-Status -Tag 'ERROR' -Message 'adb was not found in rdx-kit\installer\adb\ or PATH.'
+        Write-Status -Tag 'INFO' -Message 'Make sure you extracted the full ZIP (not running from inside a .zip preview) and check Windows Defender quarantine if adb.exe is missing.'
         return $false
     }
     $srv = Ensure-AdbServer -Adb $adb
@@ -737,7 +743,7 @@ function Install-Vehicle {
     }
 
     Write-Host ''
-    Write-Status -Tag 'STEP' -Message '[Step 3/4] Preparing Hackura 0.9-T400-mirror52 (Universal Zero-OEM fast path)...'
+    Write-Status -Tag 'STEP' -Message '[Step 3/4] Preparing Hackura 0.9-T400-mirror54 (Universal Zero-OEM fast path)...'
     $r3u = Invoke-VehicleStepInteractive -Action 'StageUniversal'
     if ($r3u.ExitCode -ne 0) {
         Write-Status -Tag 'ERROR' -Message 'Universal Zero-OEM staging failed. See the installer log for details.'
@@ -754,7 +760,7 @@ function Install-Vehicle {
         } catch { }
     }
     if (-not $stagedReady) {
-        Write-Status -Tag 'STEP' -Message '[Step 3/4] Building legacy per-owner Hackura 0.9-T400-mirror52 from your vehicle...'
+        Write-Status -Tag 'STEP' -Message '[Step 3/4] Building legacy per-owner Hackura 0.9-T400-mirror54 from your vehicle...'
         $r3 = Invoke-VehicleStepInteractive -Action 'Build'
         if ($r3.ExitCode -ne 0) {
             Write-Status -Tag 'ERROR' -Message 'Vehicle APK build failed. See the installer log for details.'
@@ -763,7 +769,7 @@ function Install-Vehicle {
     }
 
     Write-Host ''
-    Write-Status -Tag 'STEP' -Message '[Step 4/4] Installing Hackura 0.9-T400-mirror52 onto Acura head unit...'
+    Write-Status -Tag 'STEP' -Message '[Step 4/4] Installing Hackura 0.9-T400-mirror54 onto Acura head unit...'
     $r4 = Invoke-VehicleStepInteractive -Action 'Install' -PassAllowUntested
     if ($r4.ExitCode -ne 0) {
         Write-Status -Tag 'ERROR' -Message 'Vehicle installation did not complete. Nothing on your phone was touched.'
@@ -777,7 +783,7 @@ function Install-Vehicle {
     }
 
     Write-Host ''
-    Write-Status -Tag 'OK' -Message 'Vehicle installation completed (Hackura 0.9-T400-mirror52).'
+    Write-Status -Tag 'OK' -Message 'Vehicle installation completed (Hackura 0.9-T400-mirror54).'
     return $true
 }
 
@@ -932,12 +938,13 @@ function Get-AdbDeviceSnapshot {
 
     foreach ($line in ($r.StdOut -split "`r?`n")) {
         $trimmed = $line.Trim()
-        if (-not $trimmed -or $trimmed.StartsWith('List of devices') -or $trimmed.StartsWith('*')) { continue }
+        if (-not $trimmed -or $trimmed.StartsWith('List of devices') -or $trimmed.StartsWith('*') -or $trimmed.StartsWith('adb server version')) { continue }
         $parts = $trimmed -split '\s+'
         if ($parts.Length -lt 2) { continue }
         $serial = $parts[0]
         $state = $parts[1]
 
+        if ($trimmed -match '(?i)no permissions') { [void]$other.Add("$serial (no permissions - check Linux udev rules)"); continue }
         if ($state -eq 'unauthorized') { [void]$unauth.Add($serial); continue }
         if ($state -eq 'offline') { [void]$offline.Add($serial); continue }
         if ($state -ne 'device') { [void]$other.Add("$serial ($state)"); continue }
@@ -1141,7 +1148,7 @@ function Install-Phone {
     }
 
     Write-Host ''
-    Write-Host '=== [Phone] Installing Hackura Launcher v5.6.25 onto your Android phone ==='
+    Write-Host '=== [Phone] Installing Hackura Launcher v5.6.29 onto your Android phone ==='
     $srv = Ensure-AdbServer -Adb $adb
     if (-not $srv.Ok) {
         Write-Status -Tag 'WARN' -Message ("ADB daemon did not start cleanly: " + $srv.Detail)
@@ -1160,7 +1167,7 @@ function Install-Phone {
 
         $phone = $resolved.Phone
         Write-Status -Tag 'OK' -Message ("Phone detected: {0} (Android {1}, serial {2})" -f $phone.Model, $phone.AndroidVersion, $phone.MaskedSerial)
-        Write-Status -Tag 'STEP' -Message 'Installing Hackura Launcher v5.6.25...'
+        Write-Status -Tag 'STEP' -Message 'Installing Hackura Launcher v5.6.29...'
 
         $inst = Invoke-AdbTool -Adb $adb -Arguments @('-s', $phone.Serial, 'install', '-r', $PhoneApk) -TimeoutSec 120
         $instOk = ($inst.ExitCode -eq 0) -and ($inst.Combined -notmatch '(?m)^Failure\s*\[')
@@ -1168,7 +1175,7 @@ function Install-Phone {
         if ($instOk) {
             $pkgRes = Invoke-AdbTool -Adb $adb -Arguments @('-s', $phone.Serial, 'shell', 'pm', 'path', $PhonePkg) -TimeoutSec 15
             if ($pkgRes.ExitCode -eq 0 -and ($pkgRes.StdOut -match '(?m)^package:')) {
-                Write-Status -Tag 'OK' -Message ("Hackura Launcher v5.6.25 ({0}) installed and verified on {1}." -f $PhonePkg, $phone.Model)
+                Write-Status -Tag 'OK' -Message ("Hackura Launcher v5.6.29 ({0}) installed and verified on {1}." -f $PhonePkg, $phone.Model)
                 return 'installed'
             }
             Write-Status -Tag 'WARN' -Message "Install command completed, but $PhonePkg could not be verified on the phone."
@@ -1209,11 +1216,11 @@ function Invoke-FullAuto {
     Write-Host '================================================================='
     Write-Host ' Hackura Precision Edition - Full Guided Install (RDX/TLX + Phone)'
     Write-Host '================================================================='
-    Write-Host 'Stage 1/2: Install Hackura 0.9-T400-mirror52 on Acura RDX / TLX (ADB mode)'
-    Write-Host 'Stage 2/2: Install Hackura Launcher v5.6.25 on your Android phone'
+    Write-Host 'Stage 1/2: Install Hackura 0.9-T400-mirror54 on Acura RDX / TLX (ADB mode)'
+    Write-Host 'Stage 2/2: Install Hackura Launcher v5.6.29 on your Android phone'
     Write-Host ''
 
-    Write-Status -Tag 'STEP' -Message '[Stage 1/2] Acura RDX / TLX Head Unit (0.9-T400-mirror52)'
+    Write-Status -Tag 'STEP' -Message '[Stage 1/2] Acura RDX / TLX Head Unit (0.9-T400-mirror54)'
     Write-Host 'Make sure the car is parked, phone UNPLUGGED, USB Mode = ADB, and laptop connected to the car.'
     Read-Host 'Press Enter when your PC is connected to the vehicle' | Out-Null
 
@@ -1225,7 +1232,7 @@ function Invoke-FullAuto {
 
     # Stage 1 is now complete and will NEVER be reinstalled during Stage 2 retries/recovery.
     Write-Host ''
-    Write-Status -Tag 'STEP' -Message '[Stage 2/2] Android Phone (Hackura Launcher v5.6.25)'
+    Write-Status -Tag 'STEP' -Message '[Stage 2/2] Android Phone (Hackura Launcher v5.6.29)'
     Write-Host '1. Unplug your PC from the car.'
     Write-Host '2. Plug your Android phone into this PC with a USB data cable (USB debugging enabled).'
     Read-Host 'Press Enter when your Android phone is connected (or press Enter to see Retry/Skip options)' | Out-Null
@@ -1235,7 +1242,7 @@ function Invoke-FullAuto {
     Write-Host ''
     if ($phoneResult -eq 'installed') {
         Write-Host '================================================================='
-        Write-Status -Tag 'OK' -Message 'ALL DONE! Acura RDX/TLX (0.9-T400-mirror52) & Phone (v5.6.25) are ready.'
+        Write-Status -Tag 'OK' -Message 'ALL DONE! Acura RDX/TLX (0.9-T400-mirror54) & Phone (v5.6.29) are ready.'
         Write-Host '================================================================='
     } elseif ($phoneResult -eq 'skipped') {
         Write-Host '================================================================='
@@ -1283,7 +1290,14 @@ function Show-VehicleToolsMenu {
             '1' { Invoke-VehicleAction -Action 'Check' | Out-Null }
             '2' { Invoke-VehicleAction -Action 'Compat' | Out-Null }
             '3' { Invoke-VehicleAction -Action 'Build' | Out-Null }
-            '4' { Invoke-VehicleAction -Action 'Install' -PassAllowUntested | Out-Null }
+            '4' {
+                $appApk = Join-Path $RdxKit 'installer\app\hackura.apk'
+                $univApk = Join-Path $RdxKit 'universal\HackuraVehicle.apk'
+                if ((-not (Test-Path -LiteralPath $appApk)) -and (Test-Path -LiteralPath $univApk)) {
+                    Invoke-VehicleAction -Action 'StageUniversal' | Out-Null
+                }
+                Invoke-VehicleAction -Action 'Install' -PassAllowUntested | Out-Null
+            }
             '5' { Invoke-VehicleAction -Action 'SaveLogs' | Out-Null }
             '6' { Invoke-VehicleAction -Action 'Devices' | Out-Null }
             '7' { Invoke-VehicleAction -Action 'Uninstall' | Out-Null }
@@ -1298,7 +1312,7 @@ function Show-VehicleToolsMenu {
 
 function Show-Usage {
     Write-Host @'
-Hackura Precision Edition (0.9-T400-mirror52 + Hackura Launcher v5.6.25) - Windows Installer
+Hackura Precision Edition (0.9-T400-mirror54 + Hackura Launcher v5.6.29) - Windows Installer
 Supported vehicles: Acura RDX (2019-2021) & Acura TLX (2021-2023)
 Upstream: https://github.com/bustinjon/RDX-ReverseEngineering-public
 
@@ -1306,7 +1320,7 @@ Recommended (Windows - no ExecutionPolicy setup needed):
   Double-click install-hackura-launcher.cmd
   install-hackura-launcher.cmd auto           Full guided install: Acura RDX/TLX -> Android Phone
   install-hackura-launcher.cmd vehicle        Guarded RDX/TLX install: Check -> Compat -> Stage/Build -> Install
-  install-hackura-launcher.cmd phone          Install Hackura Launcher v5.6.25 onto connected Android phone
+  install-hackura-launcher.cmd phone          Install Hackura Launcher v5.6.29 onto connected Android phone
   install-hackura-launcher.cmd vehicle-menu   Open RDX/TLX console tools menu (Check/Compat/Uninstall/Logs)
 
 Direct PowerShell usage:
@@ -1321,9 +1335,9 @@ try {
         while ($true) {
             Write-Host ''
             Write-Host '=== Hackura Precision Edition (Acura RDX / TLX + Phone) - Windows CLI ==='
-            Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror52 -> Phone v5.6.25)'
+            Write-Host '1) Full Auto Install       (Acura RDX/TLX 0.9-T400-mirror54 -> Phone v5.6.29)'
             Write-Host '2) Install Vehicle Only    (Check -> Compat -> Stage/Build -> Install on Acura RDX / TLX)'
-            Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.6.25 on Android phone via ADB)'
+            Write-Host '3) Install Phone Only      (Install Hackura Launcher v5.6.29 on Android phone via ADB)'
             Write-Host '4) Rebuild Phone APK       (Compile & sign HackuraLauncher.apk from source)'
             Write-Host '5) Vehicle Tools Menu      (Check, Compat, Uninstall, Car Logs, Devices)'
             Write-Host '0) Exit'

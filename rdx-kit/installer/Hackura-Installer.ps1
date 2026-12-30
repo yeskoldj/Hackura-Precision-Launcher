@@ -260,6 +260,7 @@ function Get-Setting([string]$Ns, [string]$Key) {
 # ---------------------------------------------------------------- car identity and state
 function Test-AdbDaemonError([string]$Out, [int]$Code) {
     if ($Code -ne 0) { return $true }
+    if ($Out -match '(?i)List of devices attached|daemon started successfully') { return $false }
     if ($Out -match '(?i)cannot connect to daemon|failed to start daemon|protocol fault|adb server version|could not read ok from ADB Server|daemon still not running') { return $true }
     return $false
 }
@@ -283,8 +284,10 @@ function Get-CarAdbSnapshot {
     $ids = @()
     $unauth = @()
     $offline = @()
+    $noperms = @()
     foreach ($l in ($r.Out -split "`r?`n")) {
         $tr = $l.Trim()
+        if ($tr -match '^(\S+)\s+.*no permissions') { [void]$Rdx.Secrets.Add($Matches[1]); $noperms += $Matches[1]; continue }
         if ($tr -match '^(\S+)\s+(device|unauthorized|offline)\s*$') { [void]$Rdx.Secrets.Add($Matches[1]) }
         if ($tr -match '^(\S+)\s+device\s*$') { $ids += $Matches[1] }
         elseif ($tr -match '^(\S+)\s+unauthorized\s*$') { $unauth += $Matches[1] }
@@ -317,6 +320,7 @@ function Get-CarAdbSnapshot {
     }
     $st = if ($unauth.Count -gt 0) { 'Unauthorized' }
         elseif ($offline.Count -gt 0) { 'Offline' }
+        elseif ($noperms.Count -gt 0) { 'NoPermissions' }
         elseif ($others.Count -gt 0) { 'OtherOnly' }
         else { 'NoDevice' }
     return [pscustomobject]@{ State = $st; Car = $null; Others = @($others); Unauthorized = @($unauth); Offline = @($offline); DaemonDetail = '' }
@@ -463,6 +467,8 @@ function Show-CarState($s) {
             Say INFO 'Vehicle check cancelled while waiting for RSA authorization.'
         } elseif ($s.AdbState -eq 'Offline') {
             Say WARN 'Vehicle ADB device is offline. Replug the USB data cable or re-enter Diagnostics USB > ADB mode.'
+        } elseif ($s.AdbState -eq 'NoPermissions') {
+            Say WARN 'Linux USB permission error ("no permissions"). Install android-udev rules or run: sudo adb kill-server && sudo adb start-server.'
         } else {
             Say WARN 'Car not found. On the car: Diagnostics USB menu > ADB mode, then connect this laptop''s USB cable.'
         }
@@ -688,6 +694,7 @@ function Remove-CarDevice([string]$Serial) {
 
 function Invoke-Install([string]$Phone) {
     if (-not (Test-Path -LiteralPath $Rdx.Apk) -or -not $Rdx.Build) { throw 'The Hackura app is missing from the installer folder (app\hackura.apk, app\build.json).' }
+    if ((Get-Item -LiteralPath $Rdx.Apk).Length -le 0) { throw 'app\hackura.apk is empty (0 bytes). If stored in OneDrive/cloud storage, extract the ZIP locally to C:\Hackura and retry.' }
     $apkHash = (Get-Sha256 $Rdx.Apk)
     if ($apkHash -ne $Rdx.Build.sha256) { throw 'app\hackura.apk does not match app\build.json; the installer folder is damaged.' }
     $Phone = $Phone.Trim()
@@ -704,32 +711,35 @@ function Invoke-Install([string]$Phone) {
     $s = Get-CarState -Pinned
     $onCar = [bool]$Rdx.Build.phoneOnCar   # T340+: the owner can choose the main phone on the car instead
     if (-not $Phone -and -not $s.Installed -and -not $onCar) { throw 'Type your main phone''s serial first (Find phone helps). Hackura only takes over Android Auto for that phone.' }
-    # Pre-check APK signing certificate before attempting adb install -r (never silently uninstall).
+    # Pre-check APK signing certificate before attempting adb install -r (never silently uninstall; works with or without JDK).
     if ($s.Installed) {
         $jCheck = if ($Rdx.BuildCfg -and $Rdx.BuildCfg.javaHome) { Resolve-KitPath ([string]$Rdx.BuildCfg.javaHome) } else { '' }
         if (-not $jCheck -or -not (Test-Path -LiteralPath (Join-Path $jCheck "bin/javac$exe"))) { $jCheck = Find-Jdk17 }
         $sdkCheck = if ($Rdx.BuildCfg -and $Rdx.BuildCfg.sdk) { Resolve-KitPath ([string]$Rdx.BuildCfg.sdk) } else { '' }
         if (-not (Test-SdkComplete $sdkCheck)) { $aChk = Find-AndroidSdk; $sdkCheck = if ($aChk -and $aChk.Ok) { $aChk.Path } else { '' } }
-        if ($jCheck) {
-            $instCert = Get-InstalledApkCertSha256 $jCheck $sdkCheck
-            $stagedCert = Get-ApkCertSha256 $Rdx.Apk $jCheck $sdkCheck
-            if ($instCert -and $stagedCert -and ($instCert -ne $stagedCert)) {
-                $pDir = Get-PersistentOwnerKeyDir
-                throw ("Signature mismatch detected before install (nothing on the car was modified or uninstalled).`n" +
-                    "  Installed on car SHA-256 : $instCert`n" +
-                    "  Staged APK SHA-256       : $stagedCert`n" +
-                    "To update WITHOUT losing your settings or phone pairing:`n" +
-                    "  1. Copy rdx-kit/owner-key (owner-signing.p12 and owner-signing.pass) from your previous Hackura folder into: $pDir`n" +
-                    "  2. Re-run Build + Install (or vehicle).`n" +
-                    "Only if the older signing key is permanently lost: run Uninstall explicitly (requires your confirmation; resets pairing & settings), then run Install.")
-            }
+        $instCert = Get-InstalledApkCertSha256 $jCheck $sdkCheck
+        $stagedCert = Get-ApkCertSha256 $Rdx.Apk $jCheck $sdkCheck
+        if ($instCert -and $stagedCert -and ($instCert -ne $stagedCert)) {
+            $pDir = Get-PersistentOwnerKeyDir
+            throw ("Signature mismatch detected before install (nothing on the car was modified or uninstalled).`n" +
+                "  Installed on car SHA-256 : $instCert`n" +
+                "  Staged APK SHA-256       : $stagedCert`n" +
+                "To update WITHOUT losing your settings or phone pairing:`n" +
+                "  1. Copy rdx-kit/owner-key (owner-signing.p12 and owner-signing.pass) from your previous Hackura folder into: $pDir`n" +
+                "  2. Re-run Build + Install (or vehicle).`n" +
+                "Only if the older signing key is permanently lost: run Uninstall explicitly (requires your confirmation; resets pairing & settings), then run Install.")
         }
     }
     $what = if ($s.Installed) { "update Hackura ($($s.Label)) to $($Rdx.Build.label), keeping its settings" } else { "install Hackura $($Rdx.Build.label)" }
     if (-not (Ask ("This will $what.`n`nBefore you continue: car parked, phone NOT plugged into the car, laptop connected in ADB mode.`n`nImportant: Honda's own Android Auto must be disabled for your phone, or it competes with Hackura. On the car: Settings > Connections > Android Auto > select your phone > Disable.`n`nContinue?"))) { Say WARN 'Stopped; nothing was changed.'; return }
     Assert-SameCar
     $marker = Set-Marker
-    if ($null -eq (Get-LinesSince $marker)) { throw 'The car''s log cannot be read, so the install could not be checked. Nothing was changed.' }
+    $probeLines = Get-LinesSince $marker
+    if ($null -eq $probeLines) {
+        Start-Sleep -Milliseconds 300
+        $probeLines = Get-LinesSince $marker
+    }
+    if ($null -eq $probeLines) { throw 'The car''s log cannot be read, so the install could not be checked. Nothing was changed.' }
     # The running copy is not stopped first: if the update fails, the old Hackura keeps running and keeps its restore duty (CODEX-INSTALLER F4).
     Say STEP 'Copying the app to the car (about 30 seconds)...'
     $r = Invoke-Adb @('install', '-r', $Rdx.Apk) 600
@@ -738,6 +748,15 @@ function Invoke-Install([string]$Phone) {
         throw ("The Hackura already installed on the car was signed with a different key (nothing was uninstalled).`n" +
             "To update WITHOUT losing settings or phone pairing: copy rdx-kit/owner-key from your older Hackura folder into '$pDir', rebuild, and install again.`n" +
             "Only if the older key is permanently lost: run Uninstall explicitly (requires confirmation), then Install.")
+    }
+    if ($r.Out -match 'INSTALL_FAILED_VERSION_DOWNGRADE') {
+        throw 'The car already has a newer Hackura version installed than this installer folder (downgrade refused to protect settings). Download the latest release ZIP or uninstall first.'
+    }
+    if ($r.Out -match 'INSTALL_FAILED_INSUFFICIENT_STORAGE') {
+        throw 'The Acura head unit is low on free storage. Delete old diagnostic logs or unused files on the head unit and retry.'
+    }
+    if ($r.Out -match 'INSTALL_FAILED_INVALID_APK') {
+        throw 'The APK file appears corrupted or incomplete. Re-download and fully extract the official release ZIP locally.'
     }
     if ($r.Out -notmatch '(?m)^Success\s*$') { throw ('The car refused the app: ' + (($r.Out -split "`r?`n" | Where-Object { $_ -match 'Failure|Error' }) -join ' ')) }
 
