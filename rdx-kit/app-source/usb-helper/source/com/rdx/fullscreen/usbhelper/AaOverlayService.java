@@ -122,7 +122,7 @@ public final class AaOverlayService extends Service {
     private boolean mirrorFill;
     /** Split screen: the video sits on one of Android Auto's two cards. Android Auto keeps running, whole, below it. */
     private int[] aaCards = CockpitLogic.AA_CARDS;
-    private int splitX = 116, splitW = 1184;
+    private int splitX = 115, splitY = CockpitLogic.AA_CARD_MARGIN_Y, splitW = 1165, splitH = OVERLAY_H - CockpitLogic.AA_CARD_MARGIN_Y * 2, splitEncW = 1152;
     /** Which side the pad is on. It never changes during a press. */
     private boolean padOnAa, padPressed;
     /** Live split-screen view mode (apps always open full screen; side-panel button or Map enters split). */
@@ -207,15 +207,21 @@ public final class AaOverlayService extends Service {
             }
         }
     };
+    /** Called by AaSessionService when an audio prompt/notification/guidance focus transition occurs. */
+    static void noteAudioPromptTransition() {
+        final AaOverlayService s = instance;
+        if (s != null) s.volumeFeedback.notePromptTransition(SystemClock.uptimeMillis());
+    }
+
     private final BroadcastReceiver volumeReceiver = new BroadcastReceiver() {
         @Override public void onReceive(Context context,Intent intent) {
             if(intent==null || !VolumeFeedback.ACTION.equals(intent.getAction()) || destroyed || container==null)return;
             try {
                 if(!intent.hasExtra(VolumeFeedback.EXTRA))return;
                 int received=intent.getIntExtra(VolumeFeedback.EXTRA,-1);
-                boolean changed=volumeFeedback.update(received);
-                Log.i(TAG,"VOLUME_FEEDBACK_RECEIVED level="+received+" changed="+changed);
-                if(changed)showVolumeFeedback();
+                boolean shouldShow=volumeFeedback.update(received, SystemClock.uptimeMillis());
+                Log.i(TAG,"VOLUME_FEEDBACK_RECEIVED level="+received+" show="+shouldShow);
+                if(shouldShow)showVolumeFeedback();
             }catch(RuntimeException error){
                 Log.w(TAG,"VOLUME_FEEDBACK_REJECTED type="+error.getClass().getSimpleName());
             }
@@ -1585,6 +1591,8 @@ public final class AaOverlayService extends Service {
         try { // hidden API on API 22; fall back to the highest level seen (at least 40)
             Object am=getSystemService(AUDIO_SERVICE);
             volumeMax=(Integer)am.getClass().getMethod("getMasterMaxVolume").invoke(am);
+            int curVol=(Integer)am.getClass().getMethod("getMasterVolume").invoke(am);
+            volumeFeedback.seed(curVol);
         } catch (Exception ignored) { volumeMax=-1; }
         final float scale=AaSessionService.flags().volumeScale();
         Log.i(TAG,"VOLUME_HUD_STYLE panel scale="+scale+" max="+volumeMax);
@@ -2942,6 +2950,16 @@ public final class AaOverlayService extends Service {
 
         FrameLayout layer = new FrameLayout(this);
         layer.setBackgroundColor(Color.BLACK);
+        layer.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override public void getOutline(View view, android.graphics.Outline outline) {
+                if (splitOn()) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), CockpitLogic.AA_CARD_CORNER_RADIUS);
+                } else {
+                    outline.setRect(0, 0, view.getWidth(), view.getHeight());
+                }
+            }
+        });
+        layer.setClipToOutline(false);
 
         TextureView tv = new TextureView(this);
         tv.setOpaque(true);
@@ -2962,12 +2980,14 @@ public final class AaOverlayService extends Service {
 
         layer.addView(tv, computeMirrorLayoutParams(width, height, fill));
 
+        // Pure OEM look: no colored/red divider line between Android Auto and the streaming card;
+        // Android Auto's native black card gutter provides the clean separation.
         View splitSeam = new View(this);
         splitSeam.setFocusable(false);
         splitSeam.setClickable(false);
-        splitSeam.setBackgroundColor(withAlpha(activeTheme().accent, 0xCC));
+        splitSeam.setBackgroundColor(Color.TRANSPARENT);
         splitSeam.setVisibility(View.GONE);
-        layer.addView(splitSeam, new FrameLayout.LayoutParams(3, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
+        layer.addView(splitSeam, new FrameLayout.LayoutParams(1, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT));
 
         View cursorView = new View(this) {
             private final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -3109,25 +3129,37 @@ public final class AaOverlayService extends Service {
             return;
         }
         if (on) {
-            int[] at = CockpitLogic.splitVideo(aaCards, launcherView != null && launcherView.splitSmall());
-            splitX = at[0];
-            splitW = at[1];
+            int[] rect = CockpitLogic.splitCardBounds(aaCards, launcherView != null && launcherView.splitSmall());
+            splitX = rect[0];
+            splitY = rect[1];
+            splitW = rect[2];
+            splitH = rect[3];
+            splitEncW = rect[4];
             handler.postDelayed(checkCards, 300);
+        } else {
+            splitX = 0;
+            splitY = 0;
+            splitW = OVERLAY_W;
+            splitH = OVERLAY_H;
+            splitEncW = 0;
         }
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-            on ? splitW : ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.TOP | Gravity.LEFT);
+            on ? splitW : ViewGroup.LayoutParams.MATCH_PARENT,
+            on ? splitH : ViewGroup.LayoutParams.MATCH_PARENT,
+            Gravity.TOP | Gravity.LEFT);
         lp.leftMargin = on ? splitX : 0;
+        lp.topMargin = on ? splitY : 0;
         mirrorLayer.setLayoutParams(lp);
+        mirrorLayer.setClipToOutline(on);
+        mirrorLayer.invalidateOutline();
         if (mirrorSplitSeam != null) {
-            mirrorSplitSeam.setBackgroundColor(withAlpha(activeTheme().accent, 0xCC));
-            mirrorSplitSeam.setVisibility(on ? View.VISIBLE : View.GONE);
-            if (on) mirrorSplitSeam.bringToFront();
+            mirrorSplitSeam.setVisibility(View.GONE);
         }
         applyMirrorLayout();
         mirrorCursorVisible = false;
         if (mirrorCursorView != null) mirrorCursorView.invalidate();
-        if (mirrorReceiver != null) mirrorReceiver.sendSplit(on, splitW);
-        Log.i(TAG, "SPLIT on=" + on + " x=" + splitX + " w=" + splitW);
+        if (mirrorReceiver != null) mirrorReceiver.sendSplit(on, on ? splitEncW : 0);
+        Log.i(TAG, "SPLIT on=" + on + " x=" + splitX + " y=" + splitY + " w=" + splitW + " h=" + splitH + " encW=" + splitEncW);
     }
 
     /** Split screen: true when the pointer is over Android Auto. A press and the scroll strip stay on the active side. */
@@ -3164,13 +3196,13 @@ public final class AaOverlayService extends Service {
 
     private FrameLayout.LayoutParams computeMirrorLayoutParams(int w, int h, boolean fill) {
         if (splitOn() && w > 0 && h > 0) {
-            // No stretching. A car app is drawn by the phone in the columns that fit here; a mirrored phone is shown whole.
-            float scale = OVERLAY_H / (float) h;
+            // Fit inside the exact Coolwalk card height (splitH=692) & width (splitW) without stretching or bleeding.
+            float scale = splitH / (float) h;
             if (!mirrorFill) scale = Math.min(scale, splitW / (float) w);
             mirrorDstW = Math.max(1, Math.round(w * scale));
             mirrorDstH = Math.max(1, Math.round(h * scale));
             mirrorDstX = Math.max(0, (splitW - mirrorDstW) / 2);
-            mirrorDstY = (OVERLAY_H - mirrorDstH) / 2;
+            mirrorDstY = Math.max(0, (splitH - mirrorDstH) / 2);
             FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(mirrorDstW, mirrorDstH, Gravity.TOP | Gravity.LEFT);
             lp.leftMargin = mirrorDstX;
             lp.topMargin = mirrorDstY;
@@ -3198,11 +3230,13 @@ public final class AaOverlayService extends Service {
     private void updateMirrorCursorFromOverlay(float overlayX, float overlayY) {
         if (splitOn()) {
             float x = overlayX - splitX;
+            float y = overlayY - splitY;
             mirrorCursorX = Math.max(mirrorDstX, Math.min(mirrorDstX + Math.min(mirrorDstW, splitW) - 1, x));
+            mirrorCursorY = Math.max(mirrorDstY, Math.min(mirrorDstY + Math.min(mirrorDstH, splitH) - 1, y));
         } else {
             mirrorCursorX = Math.max(mirrorDstX, Math.min(mirrorDstX + mirrorDstW - 1, overlayX));
+            mirrorCursorY = Math.max(mirrorDstY, Math.min(mirrorDstY + mirrorDstH - 1, overlayY));
         }
-        mirrorCursorY = Math.max(mirrorDstY, Math.min(mirrorDstY + mirrorDstH - 1, overlayY));
         mirrorCursorVisible = true;
         if (mirrorCursorView != null) mirrorCursorView.invalidate();
         handler.removeCallbacks(hideMirrorCursor);

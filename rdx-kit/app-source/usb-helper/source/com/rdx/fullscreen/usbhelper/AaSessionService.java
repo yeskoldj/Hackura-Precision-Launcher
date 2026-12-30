@@ -940,6 +940,9 @@ public final class AaSessionService extends Service
                 // focus made it stop the prompt, which restarted and ducked again (choppy prompts).
                 private boolean ownDuck;
                 public void changed(final int change){handler.post(new Runnable(){public void run(){
+                    if (change == -3 || change == -2 || change == 1) {
+                        AaOverlayService.noteAudioPromptTransition();
+                    }
                     if(change==-3 && audioSinkGuidance!=null && audioSinkGuidance.holdsFocus()){ownDuck=true;log("AUDIO_FOCUS_INTERNAL_DUCK not forwarded");return;}
                     if(change==1 && ownDuck){
                         ownDuck=false;
