@@ -80,7 +80,7 @@ public final class MainActivity extends Activity {
     private ScrollView mainScrollView;
     private final LinearLayout[] tabPages = new LinearLayout[4];
     private final LinearLayout[] navTabs = new LinearLayout[4];
-    private final TextView[] navIcons = new TextView[4];
+    private final PrecisionIcons.IconView[] navIcons = new PrecisionIcons.IconView[4];
     private final TextView[] navLabels = new TextView[4];
     private TextView driveUpdateDot;
 
@@ -110,6 +110,12 @@ public final class MainActivity extends Activity {
     private final Button[] modelBtns = new Button[3];
     private LinearLayout colorStepSection;
     private LinearLayout colorSwatchRow;
+    private LinearLayout extColorHdr;
+    private PrecisionIcons.IconView extColorChev;
+    private LinearLayout extColorSwatchRow;
+    private TextView colorDownloadStatus;
+    private boolean extColorsExpanded = false;
+    private boolean colorDownloadBusy = false;
     private TextView colorSelectedLabel;
     private final Button[] welcomeAnimBtns = new Button[AppCatalog.WELCOME_LABELS.length];
     private View themeCardRef;
@@ -120,6 +126,7 @@ public final class MainActivity extends Activity {
     private PrecisionUi.ToggleRow startLauncherCheck;
     private LinearLayout entranceExpandContent;
     private TextView entranceSummaryBadge;
+    private PrecisionIcons.IconView entranceChev;
     private boolean entranceExpanded = false;
     private final Button[] entranceAnimBtns = new Button[AppCatalog.ENTRANCE_LABELS.length];
 
@@ -133,9 +140,11 @@ public final class MainActivity extends Activity {
     private PrecisionUi.ToggleRow bgAudioCheck;
     private TextView carBtStatusView;
     private TextView audioSyncBadge;
+    private PrecisionIcons.IconView audioSyncChev;
     private LinearLayout audioSyncExpand;
     private boolean audioSyncExpanded = false;
     private TextView networkSummaryView;
+    private PrecisionIcons.IconView networkChev;
     private LinearLayout networkExpand;
     private boolean networkExpanded = false;
     private EditText netHostInput;
@@ -144,7 +153,7 @@ public final class MainActivity extends Activity {
     private TextView settingsUpdateSummary;
     private PrecisionUi.ToggleRow pushAlertsRow;
     private LinearLayout advancedContent;
-    private TextView advancedChevron;
+    private PrecisionIcons.IconView advancedChevron;
     private boolean advancedExpanded = false;
     private TextView a11yStatusView;
     private final Button[] resBtns = new Button[3];
@@ -286,7 +295,12 @@ public final class MainActivity extends Activity {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setPadding(dp(8), dp(6), dp(8), dp(10));
 
-        String[] icons  = { "\u25B6", "\u2726", "\u25A6", "\u2699" };
+        int[] iconIds   = {
+            PrecisionIcons.ICON_DRIVE,
+            PrecisionIcons.ICON_COCKPIT,
+            PrecisionIcons.ICON_APPS,
+            PrecisionIcons.ICON_SETTINGS
+        };
         String[] labels = { "Drive", "Cockpit", "Apps", "Settings" };
 
         for (int i = 0; i < 4; i++) {
@@ -294,28 +308,29 @@ public final class MainActivity extends Activity {
             LinearLayout tab = new LinearLayout(this);
             tab.setOrientation(LinearLayout.VERTICAL);
             tab.setGravity(Gravity.CENTER);
-            tab.setMinimumHeight(dp(52));
-            tab.setPadding(dp(6), dp(6), dp(6), dp(6));
+            tab.setMinimumHeight(dp(54));
+            tab.setPadding(dp(6), dp(7), dp(6), dp(6));
             tab.setClickable(true);
             tab.setOnClickListener(v -> selectTab(idx));
 
-            LinearLayout iconRow = new LinearLayout(this);
-            iconRow.setOrientation(LinearLayout.HORIZONTAL);
-            iconRow.setGravity(Gravity.CENTER);
-            TextView ic = makeText(icons[i], 15f, TEXT_MUTED, true);
-            iconRow.addView(ic);
+            FrameLayout iconBox = new FrameLayout(this);
+            PrecisionIcons.IconView ic = new PrecisionIcons.IconView(this, iconIds[i], 21, TEXT_MUTED);
+            iconBox.addView(ic, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             if (i == TAB_DRIVE) {
                 driveUpdateDot = makeText("\u25CF", 8f, PrecisionUi.ACCENT_AMBER, true);
-                driveUpdateDot.setPadding(dp(3), 0, 0, dp(6));
+                FrameLayout.LayoutParams dotLp = new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+                dotLp.setMargins(0, 0, dp(2), 0);
                 driveUpdateDot.setVisibility(View.GONE);
-                iconRow.addView(driveUpdateDot);
+                iconBox.addView(driveUpdateDot, dotLp);
             }
-            tab.addView(iconRow);
+            tab.addView(iconBox, new LinearLayout.LayoutParams(dp(36), dp(24)));
 
             TextView lbl = makeText(labels[i], 11.5f, TEXT_MUTED, false);
             lbl.setSingleLine(true);
             lbl.setGravity(Gravity.CENTER);
-            lbl.setPadding(0, dp(2), 0, 0);
+            lbl.setPadding(0, dp(3), 0, 0);
             tab.addView(lbl, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -338,10 +353,14 @@ public final class MainActivity extends Activity {
                 navTabs[i].setBackground(sel
                     ? PrecisionUi.rounded(0x28E11D48, dp(12), 0x66E11D48, dp(1))
                     : null);
-                navIcons[i].setTextColor(sel ? 0xFFFF8A9B : TEXT_MUTED);
+                navIcons[i].setTint(sel ? 0xFFFF8A9B : TEXT_MUTED);
+                navIcons[i].setActive(sel);
                 navLabels[i].setTextColor(sel ? PrecisionUi.TEXT_PRIMARY : TEXT_MUTED);
                 navLabels[i].setTypeface(Typeface.create("sans-serif-medium", sel ? Typeface.BOLD : Typeface.NORMAL));
             }
+        }
+        if (welcomePreview != null) {
+            welcomePreview.setViewportActive(resumed && activeTab == TAB_COCKPIT);
         }
         if (mainScrollView != null) mainScrollView.scrollTo(0, 0);
     }
@@ -358,10 +377,10 @@ public final class MainActivity extends Activity {
         LinearLayout heroCard = makeCard();
         heroCard.addView(makeSectionLabel("VEHICLE CONNECTION"), marginBottom(12));
 
-        standbyBtn = makePrimaryBtn("\u25B6   Connect Hands-Free Standby", 0xFF15803D, 0x7786EFAC, v -> onStartStandby());
+        standbyBtn = makePrimaryBtn("Connect Hands-Free Standby", 0xFF15803D, 0x7786EFAC, v -> onStartStandby());
         heroCard.addView(standbyBtn, marginBottom(10));
 
-        stopBtn = makePrimaryBtn("\u25A0   Disconnect from Vehicle", 0xFFB91C1C, 0x77FCA5A5, v -> {
+        stopBtn = makePrimaryBtn("Disconnect from Vehicle", 0xFFB91C1C, 0x77FCA5A5, v -> {
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
             startService(new Intent(MainActivity.this, CastService.class).setAction(CastService.ACTION_STOP));
             updateUi(false, CastService.MODE_NONE, "Stopping\u2026");
@@ -512,9 +531,36 @@ public final class MainActivity extends Activity {
         colorStepSection.addView(colorHdr, marginBottom(10));
 
         colorSwatchRow = new LinearLayout(this);
-        colorSwatchRow.setOrientation(LinearLayout.HORIZONTAL);
-        colorSwatchRow.setGravity(Gravity.CENTER);
-        colorStepSection.addView(colorSwatchRow, marginBottom(14));
+        colorSwatchRow.setOrientation(LinearLayout.VERTICAL);
+        colorStepSection.addView(colorSwatchRow, marginBottom(10));
+
+        // Extended OEM Paint Collection (6 additional factory paints, on-demand ~2.5 MB each)
+        extColorHdr = new LinearLayout(this);
+        extColorHdr.setOrientation(LinearLayout.HORIZONTAL);
+        extColorHdr.setGravity(Gravity.CENTER_VERTICAL);
+        extColorHdr.setMinimumHeight(dp(44));
+        extColorHdr.setPadding(dp(12), dp(8), dp(12), dp(8));
+        extColorHdr.setBackground(PrecisionUi.rippleRounded(BG_INPUT, dp(11), BORDER_SUBTLE, dp(1), 0x22FFFFFF));
+        extColorHdr.setClickable(true);
+        extColorHdr.addView(makeText("More OEM Colors (6 On-Demand)", 12.5f, PrecisionUi.TEXT_PRIMARY, true),
+            new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        extColorChev = new PrecisionIcons.IconView(this, PrecisionIcons.ICON_CHEVRON_DOWN, 16, TEXT_MUTED);
+        extColorHdr.addView(extColorChev);
+        extColorHdr.setOnClickListener(v -> {
+            extColorsExpanded = !extColorsExpanded;
+            paintWelcomeStudio();
+        });
+        colorStepSection.addView(extColorHdr, marginBottom(8));
+
+        extColorSwatchRow = new LinearLayout(this);
+        extColorSwatchRow.setOrientation(LinearLayout.VERTICAL);
+        extColorSwatchRow.setVisibility(View.GONE);
+        colorStepSection.addView(extColorSwatchRow, marginBottom(8));
+
+        colorDownloadStatus = makeText("", 12f, PrecisionUi.ACCENT_CYAN, true);
+        colorDownloadStatus.setVisibility(View.GONE);
+        colorStepSection.addView(colorDownloadStatus, marginBottom(10));
+
         welcomeCard.addView(colorStepSection);
 
         // Step 3: Welcome Animation Style
@@ -598,8 +644,11 @@ public final class MainActivity extends Activity {
         entHdr.addView(makeText("Launcher entrance motion", 13.5f, PrecisionUi.TEXT_PRIMARY, false),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         int curEnt = Math.max(0, Math.min(AppCatalog.ENTRANCE_LABELS.length - 1, catalogState.entranceAnim));
-        entranceSummaryBadge = makeText(AppCatalog.ENTRANCE_LABELS[curEnt] + "  \u25BC", 12f, PrecisionUi.ACCENT_CYAN, true);
+        entranceSummaryBadge = makeText(AppCatalog.ENTRANCE_LABELS[curEnt], 12f, PrecisionUi.ACCENT_CYAN, true);
+        entranceSummaryBadge.setPadding(0, 0, dp(6), 0);
+        entranceChev = new PrecisionIcons.IconView(this, PrecisionIcons.ICON_CHEVRON_DOWN, 16, TEXT_MUTED);
         entHdr.addView(entranceSummaryBadge);
+        entHdr.addView(entranceChev);
         entHdr.setOnClickListener(v -> {
             entranceExpanded = !entranceExpanded;
             entranceExpandContent.setVisibility(entranceExpanded ? View.VISIBLE : View.GONE);
@@ -639,9 +688,120 @@ public final class MainActivity extends Activity {
 
     private void onSelectWelcomeModel(String newModel) {
         String curColor = PhoneUiPolicy.colorCodeForCarId(catalogState.welcomeCar);
-        catalogState.welcomeCar = PhoneUiPolicy.carIdFor(newModel, curColor);
+        String targetId = PhoneUiPolicy.carIdFor(newModel, curColor);
+        if (!WelcomeCars.isAvailableLocally(this, targetId)) {
+            // Keep instant offline UX when switching models if extended color isn't downloaded for the other model yet
+            targetId = PhoneUiPolicy.carIdFor(newModel, "black");
+        }
+        catalogState.welcomeCar = targetId;
         paintWelcomeStudio();
         saveAndSyncCatalog();
+    }
+
+    private void onTapPaintSwatch(final PhoneUiPolicy.PaintOption po) {
+        if (colorDownloadBusy) return;
+        if (!po.onDemand || WelcomeCars.isAvailableLocally(this, po.packId)) {
+            catalogState.welcomeCar = po.packId;
+            if (colorDownloadStatus != null) colorDownloadStatus.setVisibility(View.GONE);
+            paintWelcomeStudio();
+            saveAndSyncCatalog();
+            return;
+        }
+        colorDownloadBusy = true;
+        if (colorDownloadStatus != null) {
+            colorDownloadStatus.setTextColor(PrecisionUi.ACCENT_CYAN);
+            colorDownloadStatus.setText("Downloading " + po.fullName + " 3D pack (1/2)\u2026");
+            colorDownloadStatus.setVisibility(View.VISIBLE);
+        }
+        WelcomeCars.downloadPackAsync(this, po.packId, po.fullName, new WelcomeCars.DownloadCallback() {
+            @Override public void onProgress(int step, int totalSteps, String message) {
+                runOnUiThread(() -> {
+                    if (isDestroyed() || colorDownloadStatus == null) return;
+                    colorDownloadStatus.setText(message);
+                    colorDownloadStatus.setVisibility(View.VISIBLE);
+                });
+            }
+            @Override public void onComplete(boolean ok, String errorMessage) {
+                runOnUiThread(() -> {
+                    colorDownloadBusy = false;
+                    if (isDestroyed()) return;
+                    if (ok) {
+                        catalogState.welcomeCar = po.packId;
+                        if (colorDownloadStatus != null) {
+                            colorDownloadStatus.setTextColor(0xFF4ADE80);
+                            colorDownloadStatus.setText(po.fullName + " 3D ready & synced");
+                            colorDownloadStatus.setVisibility(View.VISIBLE);
+                        }
+                        paintWelcomeStudio();
+                        saveAndSyncCatalog();
+                    } else {
+                        if (colorDownloadStatus != null) {
+                            colorDownloadStatus.setTextColor(0xFFFCA5A5);
+                            colorDownloadStatus.setText(errorMessage != null ? errorMessage : "Download failed");
+                            colorDownloadStatus.setVisibility(View.VISIBLE);
+                        }
+                    }
+                });
+            }
+        });
+    }
+
+    private void populateSwatchGrid(LinearLayout container, java.util.List<PhoneUiPolicy.PaintOption> paints, String activeColor) {
+        container.removeAllViews();
+        LinearLayout curRow = null;
+        for (int i = 0; i < paints.size(); i++) {
+            if (i % 3 == 0) {
+                curRow = new LinearLayout(this);
+                curRow.setOrientation(LinearLayout.HORIZONTAL);
+                curRow.setGravity(Gravity.CENTER);
+                container.addView(curRow, (i + 3 < paints.size()) ? marginBottom(6) : new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            }
+            final PhoneUiPolicy.PaintOption po = paints.get(i);
+            boolean sel = po.code.equals(activeColor);
+            boolean local = !po.onDemand || WelcomeCars.isAvailableLocally(this, po.packId);
+            boolean lightPaint = "white".equals(po.code) || "diamond".equals(po.code) || "silver".equals(po.code);
+
+            LinearLayout cell = new LinearLayout(this);
+            cell.setOrientation(LinearLayout.VERTICAL);
+            cell.setGravity(Gravity.CENTER);
+            cell.setPadding(dp(4), dp(7), dp(4), dp(7));
+            cell.setBackground(sel
+                ? PrecisionUi.rounded(0x2238BDF8, dp(12), 0xAA38BDF8, dp(1))
+                : PrecisionUi.rippleRounded(Color.TRANSPARENT, dp(12), 0, 0, 0x22FFFFFF));
+            cell.setClickable(true);
+            cell.setOnClickListener(v -> onTapPaintSwatch(po));
+
+            FrameLayout swatchBox = new FrameLayout(this);
+            View circle = new View(this);
+            int ring = sel ? Color.WHITE : 0x55FFFFFF;
+            circle.setBackground(makeRounded(po.fillColor, dp(19), ring, dp(sel ? 2 : 1)));
+            swatchBox.addView(circle, new FrameLayout.LayoutParams(dp(38), dp(38), Gravity.CENTER));
+            if (sel) {
+                PrecisionIcons.IconView chk = new PrecisionIcons.IconView(this,
+                    PrecisionIcons.ICON_CHECK, 16, lightPaint ? 0xFF06090F : Color.WHITE);
+                swatchBox.addView(chk, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            } else if (!local) {
+                PrecisionIcons.IconView dl = new PrecisionIcons.IconView(this,
+                    PrecisionIcons.ICON_DOWNLOAD, 14, lightPaint ? 0xCC06090F : 0xDDFFFFFF);
+                swatchBox.addView(dl, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            }
+            cell.addView(swatchBox, new LinearLayout.LayoutParams(dp(44), dp(40)));
+
+            TextView lbl = makeText(po.label, 11f, sel ? PrecisionUi.TEXT_PRIMARY : TEXT_MUTED, sel);
+            lbl.setSingleLine(true);
+            lbl.setEllipsize(TextUtils.TruncateAt.END);
+            lbl.setGravity(Gravity.CENTER);
+            lbl.setPadding(0, dp(3), 0, 0);
+            cell.addView(lbl, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            clp.setMargins(i % 3 == 0 ? 0 : dp(3), 0, i % 3 == 2 ? 0 : dp(3), 0);
+            curRow.addView(cell, clp);
+        }
     }
 
     private void paintWelcomeStudio() {
@@ -659,54 +819,23 @@ public final class MainActivity extends Activity {
                 active ? 0x8893C5FD : BORDER_SUBTLE, dp(active ? 2 : 1), 0x26FFFFFF));
         }
 
-        java.util.List<PhoneUiPolicy.PaintOption> paints = PhoneUiPolicy.colorsForModel(activeModel);
-        if (paints.isEmpty()) {
+        java.util.List<PhoneUiPolicy.PaintOption> corePaints = PhoneUiPolicy.coreColorsForModel(activeModel);
+        java.util.List<PhoneUiPolicy.PaintOption> extPaints = PhoneUiPolicy.extendedColorsForModel(activeModel);
+        if (corePaints.isEmpty()) {
             colorStepSection.setVisibility(View.GONE);
         } else {
             colorStepSection.setVisibility(View.VISIBLE);
-            colorSwatchRow.removeAllViews();
             PhoneUiPolicy.PaintOption chosen = PhoneUiPolicy.findPaint(catalogState.welcomeCar);
             colorSelectedLabel.setText(chosen != null ? chosen.fullName : "");
+            if (chosen != null && chosen.onDemand) extColorsExpanded = true;
 
-            for (int i = 0; i < paints.size(); i++) {
-                final PhoneUiPolicy.PaintOption po = paints.get(i);
-                boolean sel = po.code.equals(activeColor);
-
-                LinearLayout cell = new LinearLayout(this);
-                cell.setOrientation(LinearLayout.VERTICAL);
-                cell.setGravity(Gravity.CENTER);
-                cell.setPadding(dp(4), dp(6), dp(4), dp(6));
-                cell.setBackground(sel
-                    ? PrecisionUi.rounded(0x2238BDF8, dp(12), 0xAA38BDF8, dp(1))
-                    : PrecisionUi.rippleRounded(Color.TRANSPARENT, dp(12), 0, 0, 0x22FFFFFF));
-                cell.setClickable(true);
-                cell.setOnClickListener(v -> {
-                    catalogState.welcomeCar = po.packId;
-                    paintWelcomeStudio();
-                    saveAndSyncCatalog();
-                });
-
-                FrameLayout swatchBox = new FrameLayout(this);
-                View circle = new View(this);
-                int ring = sel ? Color.WHITE : 0x55FFFFFF;
-                circle.setBackground(makeRounded(po.fillColor, dp(18), ring, dp(sel ? 2 : 1)));
-                swatchBox.addView(circle, new FrameLayout.LayoutParams(dp(36), dp(36), Gravity.CENTER));
-                if (sel) {
-                    boolean lightPaint = "white".equals(po.code);
-                    TextView chk = makeText("\u2713", 14f, lightPaint ? 0xFF06090F : Color.WHITE, true);
-                    swatchBox.addView(chk, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            populateSwatchGrid(colorSwatchRow, corePaints, activeColor);
+            if (extColorSwatchRow != null && extColorChev != null) {
+                extColorChev.setIcon(extColorsExpanded ? PrecisionIcons.ICON_CHEVRON_UP : PrecisionIcons.ICON_CHEVRON_DOWN);
+                extColorSwatchRow.setVisibility(extColorsExpanded ? View.VISIBLE : View.GONE);
+                if (extColorsExpanded) {
+                    populateSwatchGrid(extColorSwatchRow, extPaints, activeColor);
                 }
-                cell.addView(swatchBox, new LinearLayout.LayoutParams(dp(44), dp(40)));
-
-                TextView lbl = makeText(po.label, 11f, sel ? PrecisionUi.TEXT_PRIMARY : TEXT_MUTED, sel);
-                lbl.setSingleLine(true);
-                lbl.setGravity(Gravity.CENTER);
-                lbl.setPadding(0, dp(3), 0, 0);
-                cell.addView(lbl, new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-                colorSwatchRow.addView(cell, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             }
         }
 
@@ -722,7 +851,10 @@ public final class MainActivity extends Activity {
     private void paintEntranceButtons() {
         int cur = Math.max(0, Math.min(AppCatalog.ENTRANCE_LABELS.length - 1, catalogState.entranceAnim));
         if (entranceSummaryBadge != null) {
-            entranceSummaryBadge.setText(AppCatalog.ENTRANCE_LABELS[cur] + (entranceExpanded ? "  \u25B2" : "  \u25BC"));
+            entranceSummaryBadge.setText(AppCatalog.ENTRANCE_LABELS[cur]);
+        }
+        if (entranceChev != null) {
+            entranceChev.setIcon(entranceExpanded ? PrecisionIcons.ICON_CHEVRON_UP : PrecisionIcons.ICON_CHEVRON_DOWN);
         }
         for (int i = 0; i < entranceAnimBtns.length; i++) {
             if (entranceAnimBtns[i] == null) continue;
@@ -821,13 +953,17 @@ public final class MainActivity extends Activity {
         syncHdr.addView(makeText("Audio sync tuning", 13.5f, PrecisionUi.TEXT_PRIMARY, false),
             new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         int curDelay = prefs.getInt("av_delay", FrameDelay.DEFAULT_MS);
-        audioSyncBadge = makeText((curDelay == 0 ? "OFF" : (curDelay + " ms")) + "  \u25BC", 12f, PrecisionUi.ACCENT_CYAN, true);
+        audioSyncBadge = makeText(curDelay == 0 ? "OFF" : (curDelay + " ms"), 12f, PrecisionUi.ACCENT_CYAN, true);
+        audioSyncBadge.setPadding(0, 0, dp(6), 0);
+        audioSyncChev = new PrecisionIcons.IconView(this, PrecisionIcons.ICON_CHEVRON_DOWN, 16, TEXT_MUTED);
         syncHdr.addView(audioSyncBadge);
+        syncHdr.addView(audioSyncChev);
         syncHdr.setOnClickListener(v -> {
             audioSyncExpanded = !audioSyncExpanded;
             audioSyncExpand.setVisibility(audioSyncExpanded ? View.VISIBLE : View.GONE);
             int d = prefs.getInt("av_delay", FrameDelay.DEFAULT_MS);
-            audioSyncBadge.setText((d == 0 ? "OFF" : (d + " ms")) + (audioSyncExpanded ? "  \u25B2" : "  \u25BC"));
+            audioSyncBadge.setText(d == 0 ? "OFF" : (d + " ms"));
+            audioSyncChev.setIcon(audioSyncExpanded ? PrecisionIcons.ICON_CHEVRON_UP : PrecisionIcons.ICON_CHEVRON_DOWN);
         });
         connCard.addView(syncHdr, marginBottom(10));
 
@@ -853,12 +989,12 @@ public final class MainActivity extends Activity {
         networkSummaryView.setPadding(0, dp(4), 0, 0);
         netTitleCol.addView(networkSummaryView);
         netHdr.addView(netTitleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        final TextView netChev = makeText("\u25BC", 13f, TEXT_MUTED, true);
-        netHdr.addView(netChev);
+        networkChev = new PrecisionIcons.IconView(this, PrecisionIcons.ICON_CHEVRON_DOWN, 18, TEXT_MUTED);
+        netHdr.addView(networkChev);
         netHdr.setOnClickListener(v -> {
             networkExpanded = !networkExpanded;
             networkExpand.setVisibility(networkExpanded ? View.VISIBLE : View.GONE);
-            netChev.setText(networkExpanded ? "\u25B2" : "\u25BC");
+            networkChev.setIcon(networkExpanded ? PrecisionIcons.ICON_CHEVRON_UP : PrecisionIcons.ICON_CHEVRON_DOWN);
         });
         netCard.addView(netHdr);
 
@@ -938,12 +1074,12 @@ public final class MainActivity extends Activity {
         advSub.setPadding(0, dp(3), 0, 0);
         advTitleCol.addView(advSub);
         advHdr.addView(advTitleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        advancedChevron = makeText("\u25BC", 13f, TEXT_MUTED, true);
+        advancedChevron = new PrecisionIcons.IconView(this, PrecisionIcons.ICON_CHEVRON_DOWN, 18, TEXT_MUTED);
         advHdr.addView(advancedChevron);
         advHdr.setOnClickListener(v -> {
             advancedExpanded = !advancedExpanded;
             advancedContent.setVisibility(advancedExpanded ? View.VISIBLE : View.GONE);
-            advancedChevron.setText(advancedExpanded ? "\u25B2" : "\u25BC");
+            advancedChevron.setIcon(advancedExpanded ? PrecisionIcons.ICON_CHEVRON_UP : PrecisionIcons.ICON_CHEVRON_DOWN);
         });
         advCard.addView(advHdr);
 
@@ -1749,12 +1885,14 @@ public final class MainActivity extends Activity {
         refreshPhoneLoginBtn();
         rebuildAppsList();
         updateUi(CastService.isRunning, CastService.activeMode, CastService.lastStatus);
+        if (welcomePreview != null) welcomePreview.setViewportActive(activeTab == TAB_COCKPIT);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
         resumed = false;
+        if (welcomePreview != null) welcomePreview.setViewportActive(false);
         AppUpdater.listener = null;
         try { unregisterReceiver(stateReceiver); } catch (Exception ignored) { }
     }
@@ -2423,7 +2561,7 @@ public final class MainActivity extends Activity {
         final Runnable show = () -> {
             int ms = bar.getProgress() * step;
             String lbl = ms == 0 ? "OFF" : (ms + " ms");
-            if (audioSyncBadge != null) audioSyncBadge.setText(lbl + (audioSyncExpanded ? "  \u25B2" : "  \u25BC"));
+            if (audioSyncBadge != null) audioSyncBadge.setText(lbl);
         };
         bar.setProgress(prefs.getInt("av_delay", FrameDelay.DEFAULT_MS) / step);
         show.run();

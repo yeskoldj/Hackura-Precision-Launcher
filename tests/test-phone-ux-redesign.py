@@ -24,7 +24,7 @@ public class CheckPhoneUiPolicy {
         if (!ok) throw new AssertionError("FAIL: " + msg);
     }
 
-    public static void main(String[] args) {
+    public static void main(String[] args) throws Exception {
         // 1. Contextual Update Hierarchy
         // (a) Both updates available -> Phone MUST be primary (Step 1), Vehicle secondary
         PhoneUiPolicy.UpdatePlan both = PhoneUiPolicy.evaluateUpdates("5.6.24", "5.6.25", 49, 52, true);
@@ -55,26 +55,50 @@ public class CheckPhoneUiPolicy {
         expect(PhoneUiPolicy.MODEL_TLX.equals(PhoneUiPolicy.modelForCarId("tlxs-blue")), "tlxs-blue -> tlx");
         expect(PhoneUiPolicy.colorsForModel(PhoneUiPolicy.MODEL_NEUTRAL).isEmpty(), "neutral has no paint swatches");
 
+        List<PhoneUiPolicy.PaintOption> rdxCore = PhoneUiPolicy.coreColorsForModel(PhoneUiPolicy.MODEL_RDX);
+        List<PhoneUiPolicy.PaintOption> tlxCore = PhoneUiPolicy.coreColorsForModel(PhoneUiPolicy.MODEL_TLX);
+        List<PhoneUiPolicy.PaintOption> rdxExt  = PhoneUiPolicy.extendedColorsForModel(PhoneUiPolicy.MODEL_RDX);
+        List<PhoneUiPolicy.PaintOption> tlxExt  = PhoneUiPolicy.extendedColorsForModel(PhoneUiPolicy.MODEL_TLX);
+        expect(rdxCore.size() == 6 && tlxCore.size() == 6, "6 core offline OEM colors per Acura model (incl. Tiger Eye)");
+        expect(rdxExt.size() == 6 && tlxExt.size() == 6, "6 extended on-demand OEM colors per Acura model");
         List<PhoneUiPolicy.PaintOption> rdxColors = PhoneUiPolicy.colorsForModel(PhoneUiPolicy.MODEL_RDX);
         List<PhoneUiPolicy.PaintOption> tlxColors = PhoneUiPolicy.colorsForModel(PhoneUiPolicy.MODEL_TLX);
-        expect(rdxColors.size() == 5 && tlxColors.size() == 5, "5 OEM colors per Acura model");
+        expect(rdxColors.size() == 12 && tlxColors.size() == 12, "12 total OEM colors per Acura model");
         for (PhoneUiPolicy.PaintOption p : rdxColors) {
             expect(p.packId.startsWith("rdxs"), "RDX picker must NEVER include TLX packs: " + p.packId);
         }
         for (PhoneUiPolicy.PaintOption p : tlxColors) {
             expect(p.packId.startsWith("tlxs"), "TLX picker must NEVER include RDX packs: " + p.packId);
         }
+        for (PhoneUiPolicy.PaintOption p : rdxCore) expect(!p.onDemand, "core paint must be offline: " + p.packId);
+        for (PhoneUiPolicy.PaintOption p : rdxExt) expect(p.onDemand, "extended paint must be on-demand: " + p.packId);
 
-        // Round-trip preservation of every shipped pack ID
-        String[] allPacks = {"", "rdxs", "rdxs-red", "rdxs-blue", "rdxs-white", "rdxs-gray",
-                             "tlxs", "tlxs-red", "tlxs-blue", "tlxs-white", "tlxs-gray"};
+        // Round-trip preservation of every shipped & extended OEM pack ID
+        String[] allPacks = {"",
+            "rdxs", "rdxs-red", "rdxs-blue", "rdxs-white", "rdxs-gray", "rdxs-tiger",
+            "rdxs-steel", "rdxs-silver", "rdxs-gunmetal", "rdxs-fathom", "rdxs-bronze", "rdxs-diamond",
+            "tlxs", "tlxs-red", "tlxs-blue", "tlxs-white", "tlxs-gray", "tlxs-tiger",
+            "tlxs-steel", "tlxs-silver", "tlxs-gunmetal", "tlxs-fathom", "tlxs-bronze", "tlxs-diamond"};
         for (String id : allPacks) {
             String m = PhoneUiPolicy.modelForCarId(id);
             String c = PhoneUiPolicy.colorCodeForCarId(id);
             expect(id.equals(PhoneUiPolicy.carIdFor(m, c)), "pack round-trip failed for " + id);
         }
 
-        System.out.println("[OK] PhoneUiPolicy contextual update hierarchy & progressive Welcome Car checks passed.");
+        // 3. HKW1 video offset & integrity parser against EVERY bundled 3D Blender .hkw clip (6 core colors x 2 cars x 2 styles = 24 clips)
+        String welcomeDir = args[0];
+        java.io.File[] hkws = new java.io.File(welcomeDir).listFiles((d, name) -> name.endsWith(".hkw"));
+        expect(hkws != null && hkws.length == 24, "expected 24 bundled 3D .hkw clips (incl. Tiger Eye), got " + (hkws == null ? 0 : hkws.length));
+        for (java.io.File hkw : hkws) {
+            byte[] bytes = java.nio.file.Files.readAllBytes(hkw.toPath());
+            expect(WelcomeCars.isValidHkwPack(bytes), "isValidHkwPack failed for " + hkw.getName());
+            int off = WelcomeCars.videoOffset(bytes);
+            expect(off > 32 && off + 12 < bytes.length, "invalid HKW1 offset for " + hkw.getName() + ": " + off);
+        }
+        expect(!WelcomeCars.isValidHkwPack(new byte[10]), "short buffer rejected");
+        expect(!WelcomeCars.isValidHkwPack("BAD10000000000000000000000000000000".getBytes()), "bad magic rejected");
+
+        System.out.println("[OK] PhoneUiPolicy (12 OEM colors/model) + all 24 bundled 3D HKW1 MP4 header checks passed.");
     }
 }
 """
@@ -89,12 +113,21 @@ with tempfile.TemporaryDirectory() as work:
         str(PHONE_SRC / 'PhoneUiPolicy.java'),
         str(f),
     ], check=True)
-    subprocess.run([str(JDK / 'java'), '-cp', work, 'com.ysk.hackuracast.CheckPhoneUiPolicy'], check=True)
+    subprocess.run([str(JDK / 'java'), '-cp', work, 'com.ysk.hackuracast.CheckPhoneUiPolicy',
+                    str(ROOT / 'phone-app/assets/welcome')], check=True)
 
 main_src = (PHONE_SRC / 'MainActivity.java').read_text(encoding='utf-8')
+preview_src = (PHONE_SRC / 'WelcomeCarPreviewView.java').read_text(encoding='utf-8')
+icons_src = (PHONE_SRC / 'PrecisionIcons.java').read_text(encoding='utf-8')
 assert 'WelcomeCarPreviewView' in main_src and 'PhoneUiPolicy.evaluateUpdates' in main_src
 assert 'TAB_DRIVE' in main_src and 'TAB_COCKPIT' in main_src and 'TAB_APPS' in main_src and 'TAB_SETTINGS' in main_src
+assert 'PrecisionIcons.ICON_DRIVE' in main_src and 'PrecisionIcons.ICON_COCKPIT' in main_src
+assert 'PrecisionIcons.ICON_APPS' in main_src and 'PrecisionIcons.ICON_SETTINGS' in main_src
+assert '"\\u25A6"' not in main_src and '"\\u25B6"' not in main_src, 'Bottom nav must use custom vector icons, not raw Unicode box/play glyphs'
+assert 'TextureView' in preview_src and 'MediaPlayer' in preview_src and 'MediaMetadataRetriever' in preview_src
+assert 'WelcomeCars.extractVideoToCache' in preview_src and 'setViewportActive' in main_src
+assert 'drawDriveGauge' in icons_src and 'drawCockpitCar' in icons_src and 'drawAppsGrid' in icons_src and 'drawSettingsGear' in icons_src
 assert 'new PrecisionUi.ToggleRow(this,\n            "Instant release push alerts"' in main_src, \
     'Push alerts must use standard PrecisionUi.ToggleRow for visual consistency'
 assert 'Send Local Vehicle APK' not in main_src
-print('[OK] MainActivity 4-tab architecture & UI consistency invariants verified.')
+print('[OK] MainActivity 4-tab vector icons, real-3D preview & UI consistency invariants verified.')

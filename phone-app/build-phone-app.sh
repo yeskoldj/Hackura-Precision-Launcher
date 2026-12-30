@@ -41,6 +41,7 @@ echo "=== 1/5 Compiling Java sources (JDK 17 -> Android API 29-33) ==="
   "$APP_DIR/src/com/ysk/hackuracast/PhoneCoachLogic.java" \
   "$APP_DIR/src/com/ysk/hackuracast/PhoneCoachOverlay.java" \
   "$APP_DIR/src/com/ysk/hackuracast/PrecisionUi.java" \
+  "$APP_DIR/src/com/ysk/hackuracast/PrecisionIcons.java" \
   "$APP_DIR/src/com/ysk/hackuracast/PhoneUiPolicy.java" \
   "$APP_DIR/src/com/ysk/hackuracast/WelcomeCarPreviewView.java" \
   "$APP_DIR/src/com/ysk/hackuracast/FcmReleasePolicy.java" \

@@ -48,5 +48,15 @@
   "id": "tlxs-gray",
   "name": "Acura TLX Type S \u00b7 Liquid Carbon (3D)",
   "rev": 1
+ },
+ {
+  "id": "tlxs-tiger",
+  "name": "Acura TLX Type S \u00b7 Tiger Eye Pearl (3D)",
+  "rev": 1
+ },
+ {
+  "id": "rdxs-tiger",
+  "name": "Acura RDX \u00b7 Tiger Eye Pearl (3D)",
+  "rev": 1
  }
 ]
