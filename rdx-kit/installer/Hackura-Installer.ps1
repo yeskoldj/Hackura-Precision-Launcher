@@ -294,10 +294,19 @@ function Get-CarAdbSnapshot {
     $others = @()
     foreach ($id in $ids) {
         $Rdx.Serial = $id
-        $pm = Invoke-Adb @('shell', 'pm path com.honda.settings; echo RDX_RC:$?') 15
-        if ($pm.Out -match '(?m)^package:') { $cars += $id }
+        $pm = $null
+        try {
+            $pm = Invoke-Adb @('shell', 'pm path com.honda.settings; echo RDX_RC:$?') 8
+        } catch {
+            # Post-RSA Android 5.1.1 adbd can stall briefly on the first shell command; retry once before marking offline.
+            Start-Sleep -Milliseconds 500
+            try { $pm = Invoke-Adb @('shell', 'pm path com.honda.settings; echo RDX_RC:$?') 8 } catch { $pm = $null }
+        }
+        if ($null -eq $pm) { $offline += $id }
+        elseif ($pm.Out -match '(?m)^package:') { $cars += $id }
         elseif ($pm.Out -match '(?i)unauthorized') { $unauth += $id }
-        elseif ($pm.Out -match '(?i)offline|not found|closed') { $offline += $id }
+        elseif ($pm.Out -match '(?i)offline|not found|closed|timeout') { $offline += $id }
+        elseif ($pm.Code -ne 0) { $offline += $id }
         else { $others += $id }
     }
     $Rdx.Serial = $null

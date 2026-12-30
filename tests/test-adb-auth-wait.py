@@ -129,10 +129,16 @@ if args[0] == '-s' and len(args) >= 3:
     cmd = args[2:]
     joined = ' '.join(cmd)
     if 'pm path com.honda.settings' in joined:
+        st['pm_calls'] = st.get('pm_calls', 0) + 1
+        if st.get('hang_first_pm_sec', 0) > 0 and st['pm_calls'] == 1:
+            save()
+            import time
+            time.sleep(st['hang_first_pm_sec'])
         if serial in st.get('car_serials', []):
             print('package:/system/app/HondaSettings/HondaSettings.apk')
         if 'RDX_RC:$?' in joined:
             print('RDX_RC:0')
+        save()
         sys.exit(0)
     if 'getprop ro.product.model' in joined:
         print(st.get('models', {{}}).get(serial, 'Pixel Test'))
@@ -442,6 +448,37 @@ def test_syntax_ascii_and_zero_apk_changes():
     print('[7/7] PowerShell 5.1/7+ ASCII/AST & Bash syntax checks: PASS')
 
 
+def test_post_rsa_shell_timeout_never_misclassifies_car_as_phone():
+    """Regression test for PapaDane's 60s hang: if the very first post-RSA `adb shell pm path com.honda.settings`
+    stalls/times out on Android 5.1.1 adbd, the installer retries cleanly after 8s instead of hanging 60s
+    or misclassifying the Acura head unit as an Android phone."""
+    with tempfile.TemporaryDirectory() as td:
+        tdir = Path(td)
+        mock = tdir / 'mock-adb'
+        sf = tdir / 'stall.json'
+        sf.write_text(json.dumps({
+            'target_serial': 'ACURA_STALL_PM',
+            'car_serials': ['ACURA_STALL_PM'],
+            'accept_at_sec': 5,
+            'step_sec': 5,
+            'hang_first_pm_sec': 10,  # exceeds 8s first probe -> triggers 1 clean retry -> succeeds immediately!
+        }), encoding='utf-8')
+        make_timing_mock_adb(mock, sf)
+
+        r = run_ps(
+            f". '{PS1_FILE}' -EngineOnly -AdbPath '{mock}' -AuthTimeoutSec 120\n"
+            f"$res = Resolve-VehicleConnection -Adb '{mock}'\n"
+            f"if ($res.Action -ne 'connected' -or $res.Serial -ne 'ACURA_STALL_PM') {{ throw ('Expected car connected after pm retry, got: ' + ($res | ConvertTo-Json -Compress)) }}\n"
+            f"Write-Host 'POST_RSA_STALL_RECOVERED_OK'\n",
+            env_extra={'HACKURA_ADB_POLL_MS': 10, 'HACKURA_ADB_SIM_STEP_SEC': 5},
+        )
+        assert r.returncode == 0 and 'POST_RSA_STALL_RECOVERED_OK' in r.stdout, r.stdout + r.stderr
+        assert 'android phone is connected' not in r.stdout.lower(), 'Timed-out Acura was misclassified as a phone!'
+        st = json.loads(sf.read_text())
+        assert st.get('pm_calls', 0) >= 2 and st.get('kill_calls', 0) == 0, f'Expected retry with 0 kill-server: {st}'
+    print('[8/8] Post-RSA shell timeout retries cleanly (8s bound, never hangs 60s or misclassifies car): PASS')
+
+
 if __name__ == '__main__':
     test_delayed_rsa_acceptance_5_30_90_seconds()
     test_linux_installer_delayed_rsa_and_no_kill_on_retry()
@@ -450,4 +487,5 @@ if __name__ == '__main__':
     test_multiple_connected_devices_and_existing_authorized()
     test_genuine_adb_daemon_failure_triggers_recovery()
     test_syntax_ascii_and_zero_apk_changes()
-    print('PASS: All 7 ADB authorization wait & loop-prevention regression checks passed')
+    test_post_rsa_shell_timeout_never_misclassifies_car_as_phone()
+    print('PASS: All 8 ADB authorization wait & loop-prevention regression checks passed')

@@ -943,17 +943,28 @@ function Get-AdbDeviceSnapshot {
         if ($state -ne 'device') { [void]$other.Add("$serial ($state)"); continue }
 
         # Skip the Honda/Acura head unit so we never install the phone app onto the car.
-        $hondaRes = Invoke-AdbTool -Adb $Adb -Arguments @('-s', $serial, 'shell', 'pm', 'path', 'com.honda.settings') -TimeoutSec 15
+        # Use an 8s bounded probe with 1 retry so a slow post-RSA Android 5.1.1 adbd handshake never hangs 60s
+        # or misclassifies a timed-out Acura head unit as an Android phone.
+        $hondaRes = Invoke-AdbTool -Adb $Adb -Arguments @('-s', $serial, 'shell', 'pm', 'path', 'com.honda.settings') -TimeoutSec 8
+        if ($hondaRes.TimedOut) {
+            Write-InstallLog ("Honda probe timed out for " + (Format-MaskedSerial $serial) + "; retrying once after short settle...")
+            Start-Sleep -Milliseconds 500
+            $hondaRes = Invoke-AdbTool -Adb $Adb -Arguments @('-s', $serial, 'shell', 'pm', 'path', 'com.honda.settings') -TimeoutSec 8
+        }
         if ($hondaRes.ExitCode -eq 0 -and ($hondaRes.StdOut -match '(?m)^package:')) {
             [void]$cars.Add($serial)
             continue
         }
-        if ($hondaRes.ExitCode -ne 0 -and ($hondaRes.Combined -match '(?i)offline|not found|closed')) {
+        if ($hondaRes.TimedOut -or ($hondaRes.ExitCode -ne 0 -and ($hondaRes.Combined -match '(?i)offline|not found|closed|timeout|broken pipe'))) {
             [void]$offline.Add($serial)
             continue
         }
         if ($hondaRes.ExitCode -ne 0 -and ($hondaRes.Combined -match '(?i)unauthorized')) {
             [void]$unauth.Add($serial)
+            continue
+        }
+        if ($hondaRes.ExitCode -ne 0) {
+            [void]$offline.Add($serial)
             continue
         }
 
