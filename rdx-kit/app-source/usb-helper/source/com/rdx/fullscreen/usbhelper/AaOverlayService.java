@@ -477,6 +477,7 @@ public final class AaOverlayService extends Service {
         s.handler.post(new Runnable() { public void run() {
             if (s.container == null || s.testMode) return;
             s.handler.removeCallbacks(s.settingsWatch); // Home means Home: never bring AA back after it
+            if (s.launcherView != null) s.launcherView.closeMenuImmediate();
             if (s.oemYield.onUserHome()) {
                 // User pressed Home while inside native OEM IDS Individual Settings: stay minimized cleanly
                 s.homeToggle.minimizedByBack();
@@ -969,6 +970,13 @@ public final class AaOverlayService extends Service {
                     }
                     return true;
                 }
+                if (!testMode && event.getKeyCode() == KeyEvent.KEYCODE_HOME
+                        && event.getAction() == KeyEvent.ACTION_UP && !event.isCanceled()
+                        && !PermissionClickService.keysObserved) {
+                    Log.i(TAG, "HOME_KEY_WINDOW_FALLBACK (a11y offline)");
+                    onObservedHome();
+                    return true;
+                }
                 if (!testMode && isLauncherVisible() && event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
                     int back = mirrorBackHold.onKey(event.getAction(), event.getRepeatCount(), event.isCanceled(),
                         event.getEventTime() - event.getDownTime());
@@ -977,10 +985,13 @@ public final class AaOverlayService extends Service {
                         else if (standaloneLauncher) {
                             homeToggle.minimizedByBack();
                             minimizeOverlay();
+                            goHondaHome("launcher-back-short");
                         } else hideLauncherLayer();
                     } else if (back == HomeToggle.BackHold.MINIMIZE) {
+                        if (launcherView != null) launcherView.closeMenuImmediate();
                         homeToggle.minimizedByBack();
                         minimizeOverlay();
+                        goHondaHome("launcher-back-hold");
                     }
                     return true;
                 }
@@ -2731,7 +2742,14 @@ public final class AaOverlayService extends Service {
         handler.postDelayed(hideMirrorCursor, launcherView.cursorDelay());
         if (launcherView != null) {
             MotionEvent synth = MotionEvent.obtain(event.getDownTime(), event.getEventTime(), a, mirrorCursorX, mirrorCursorY, 0);
-            try { launcherView.dispatchTouchEvent(synth); } finally { synth.recycle(); }
+            try {
+                launcherView.dispatchTouchEvent(synth);
+            } catch (Throwable t) {
+                Log.e(TAG, "LAUNCHER_TOUCH_DISPATCH_ERROR (recovered without process crash)", t);
+                try { launcherView.closeMenuImmediate(); } catch (Throwable ignored) { }
+            } finally {
+                synth.recycle();
+            }
         }
         return true;
     }

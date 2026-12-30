@@ -339,6 +339,117 @@ final class CockpitLogic {
         return IDS_WIN_INDIVIDUAL;
     }
 
+    static final int OEM_WIN_NONE = 0, OEM_WIN_TRANSIENT_DIALOG = 1, OEM_WIN_YIELD_INTERACTIVE = 2, OEM_WIN_SAFETY_PRIORITY = 3;
+
+    /**
+     * Classifies Acura/Honda OEM windows for overlay-yield coordination:
+     * - OEM_WIN_SAFETY_PRIORITY: reverse/multi-view cameras, OEM disclaimers, system warnings (highest priority).
+     * - OEM_WIN_TRANSIENT_DIALOG: Dynamic Mode dial animation (VehicleIDSDialog — quiet Hackura redraws).
+     * - OEM_WIN_YIELD_INTERACTIVE: IDS Individual Settings + native comfort popups (lumbar, seat adjustment,
+     *   bolster/thigh, seat memory, HVAC/climate, heated/ventilated seat overlays) that render below TYPE_SYSTEM_ERROR
+     *   unless Hackura temporarily yields and restores when closed.
+     * Strictly scoped to Honda/Acura/SystemUI packages; never matches third-party apps, PackageInstaller,
+     * StatusBar, VolumeDialog, Keyguard, USB dialogs, or TJBALauncher.
+     */
+    static int classifyOemWindow(String pkg, String cls) {
+        String p = pkg == null ? "" : pkg.trim();
+        String c = cls == null ? "" : cls.trim();
+        if (p.isEmpty() && c.isEmpty()) return OEM_WIN_NONE;
+        if ("com.android.packageinstaller".equals(p)) return OEM_WIN_NONE;
+        if (isOemPriorityPackage(p)) return OEM_WIN_SAFETY_PRIORITY;
+        int ids = classifyIdsWindow(p, c);
+        if (ids == IDS_WIN_INDIVIDUAL) return OEM_WIN_YIELD_INTERACTIVE;
+        if (ids == IDS_WIN_DIALOG) return OEM_WIN_TRANSIENT_DIALOG;
+
+        String pl = p.toLowerCase(java.util.Locale.US);
+        String cl = c.toLowerCase(java.util.Locale.US);
+        boolean trustedOemPkg = pl.startsWith("com.honda.") || pl.startsWith("com.acura.") || "com.android.systemui".equals(pl);
+        if (!trustedOemPkg) return OEM_WIN_NONE;
+        if ("com.honda.tjba.launcher".equals(pl)
+                || "com.honda.androidauto.projection.sink".equals(pl)
+                || "com.honda.carplay".equals(pl)) return OEM_WIN_NONE;
+        // Never yield for persistent SystemUI chrome, volume HUD, USB dialogs (handled separately), or notifications
+        if ("com.android.systemui".equals(pl)) {
+            if (cl.isEmpty() || cl.contains("statusbar") || cl.contains("navigationbar")
+                    || cl.contains("keyguard") || cl.contains("volume") || cl.contains("toast")
+                    || cl.contains("usb") || cl.contains("notification") || cl.contains("recents")) {
+                return OEM_WIN_NONE;
+            }
+        }
+        if (isOemComfortPopupMatch(pl, cl)) return OEM_WIN_YIELD_INTERACTIVE;
+        return OEM_WIN_NONE;
+    }
+
+    /** Matches OEM seat/lumbar/bolster/memory/HVAC/climate/heated-ventilated seat popups under trusted Honda/Acura/SystemUI packages. */
+    static boolean isOemComfortPopupMatch(String pkgLower, String clsLower) {
+        String combined = (pkgLower == null ? "" : pkgLower) + " " + (clsLower == null ? "" : clsLower);
+        return combined.contains("lumbar")
+            || combined.contains("bolster")
+            || combined.contains("seatadjust")
+            || combined.contains("seat_adjust")
+            || combined.contains("seatmemory")
+            || combined.contains("seat_memory")
+            || combined.contains("memoryseat")
+            || combined.contains("seatheat")
+            || combined.contains("seatvent")
+            || combined.contains("seatclimate")
+            || combined.contains("heatedseat")
+            || combined.contains("ventilatedseat")
+            || combined.contains("driverposition")
+            || combined.contains("massage")
+            || (combined.contains("seat") && (combined.contains("popup") || combined.contains("dialog")
+                || combined.contains("overlay") || combined.contains("panel") || combined.contains("activity")
+                || combined.contains("control") || combined.contains("comfort") || combined.contains("thigh")))
+            || combined.contains("hvac")
+            || combined.contains("climate")
+            || combined.contains("aircon");
+    }
+
+    /** Parsed Cockpit Menu option command ("action" or "action:arg") that never throws NumberFormatException. */
+    static final class OptionCommand {
+        final String action;
+        final String arg;
+        final int intValue;
+        final boolean hasArg;
+        final boolean hasIntValue;
+
+        OptionCommand(String action, String arg, int intValue, boolean hasArg, boolean hasIntValue) {
+            this.action = action;
+            this.arg = arg;
+            this.intValue = intValue;
+            this.hasArg = hasArg;
+            this.hasIntValue = hasIntValue;
+        }
+    }
+
+    /**
+     * Safely parses Cockpit Menu commands like "tour:all", "tour:layout", "qa_toggle:connect", "theme:3", or "close".
+     * Never throws NumberFormatException on non-numeric string arguments.
+     */
+    static OptionCommand parseOptionCommand(String command) {
+        if (command == null || command.isEmpty()) {
+            return new OptionCommand("", "", 0, false, false);
+        }
+        int sep = command.indexOf(':');
+        if (sep < 0) {
+            return new OptionCommand(command, "", 0, false, false);
+        }
+        String action = command.substring(0, sep);
+        String arg = command.substring(sep + 1);
+        int parsed = 0;
+        boolean hasInt = false;
+        if (!arg.isEmpty()) {
+            try {
+                parsed = Integer.parseInt(arg);
+                hasInt = true;
+            } catch (NumberFormatException ignored) {
+                parsed = 0;
+                hasInt = false;
+            }
+        }
+        return new OptionCommand(action, arg, parsed, true, hasInt);
+    }
+
     /** True for transient system UI overlays (volume/toasts) that must not prematurely end an OEM IDS yield. */
     static boolean isTransientSystemPackage(String pkg) {
         return "com.android.systemui".equals(pkg) || "android".equals(pkg);
@@ -422,7 +533,10 @@ final class CockpitLogic {
                 return false;
             }
             if (nextPkg == null || nextPkg.isEmpty()) return false;
-            if (classifyIdsWindow(nextPkg, nextCls) != IDS_WIN_NONE) return false;
+            int oemKind = classifyOemWindow(nextPkg, nextCls);
+            if (oemKind == OEM_WIN_YIELD_INTERACTIVE || oemKind == OEM_WIN_SAFETY_PRIORITY || oemKind == OEM_WIN_TRANSIENT_DIALOG) {
+                return false;
+            }
             if (isTransientSystemPackage(nextPkg) || isOemPriorityPackage(nextPkg)) return false;
             reset();
             return true;

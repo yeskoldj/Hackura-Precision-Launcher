@@ -1921,41 +1921,53 @@ public final class CarLauncherView extends FrameLayout {
         }, 650L);
     }
 
+    /** Safe public dismissal helper so Hardware Home/Back/error recovery can always tear down an active tour. */
+    public boolean dismissTourIfOpen() {
+        if (coachOverlay == null) return false;
+        closeCoachTour();
+        return true;
+    }
+
     private void closeCoachTour() {
         if (coachOverlay == null) return;
         CoachTourOverlayView v = coachOverlay;
         coachOverlay = null;
-        removeView(v);
+        try { removeView(v); } catch (Throwable ignored) { }
     }
 
     private void openCoachTour(String categoryFilter, boolean includeSeen) {
-        if (coachOverlay != null) closeCoachTour();
-        int now = installedVersion();
-        String seen = prefs.getString("coach_tour_seen", "");
-        CoachTourLogic.Session session = CoachTourLogic.startSession(now, categoryFilter, seen, includeSeen);
-        if (!session.isActive() && !includeSeen) {
-            // If every tip was already seen and user clicked "Show me (Tour)", replay all tips cleanly.
-            session = CoachTourLogic.startSession(now, categoryFilter, seen, true);
+        try {
+            if (coachOverlay != null) closeCoachTour();
+            int now = installedVersion();
+            String seen = prefs.getString("coach_tour_seen", "");
+            CoachTourLogic.Session session = CoachTourLogic.startSession(now, categoryFilter, seen, includeSeen);
+            if (!session.isActive() && !includeSeen) {
+                // If every tip was already seen and user clicked "Show me (Tour)", replay all tips cleanly.
+                session = CoachTourLogic.startSession(now, categoryFilter, seen, true);
+            }
+            if (!session.isActive()) return;
+            coachOverlay = new CoachTourOverlayView(
+                getContext(), session, theme.accent, menuTextScale(),
+                new CoachTourOverlayView.AnchorResolver() {
+                    @Override public RectF resolveAnchor(String anchorId, int pw, int ph) {
+                        return resolveTourAnchorRect(anchorId, pw, ph);
+                    }
+                },
+                new CoachTourOverlayView.Callbacks() {
+                    @Override public void onPersistSeen(String seenCsv) {
+                        prefs.edit().putString("coach_tour_seen", seenCsv).apply();
+                    }
+                    @Override public void onFinished(String seenCsv) {
+                        prefs.edit().putString("coach_tour_seen", seenCsv).apply();
+                        closeCoachTour();
+                    }
+                });
+            addView(coachOverlay, new FrameLayout.LayoutParams(-1, -1));
+            coachOverlay.bringToFront();
+        } catch (Throwable t) {
+            android.util.Log.e("RDX.LAUNCHER", "OPEN_COACH_TOUR_FAILED cat=" + categoryFilter, t);
+            closeCoachTour();
         }
-        if (!session.isActive()) return;
-        coachOverlay = new CoachTourOverlayView(
-            getContext(), session, theme.accent, menuTextScale(),
-            new CoachTourOverlayView.AnchorResolver() {
-                @Override public RectF resolveAnchor(String anchorId, int pw, int ph) {
-                    return resolveTourAnchorRect(anchorId, pw, ph);
-                }
-            },
-            new CoachTourOverlayView.Callbacks() {
-                @Override public void onPersistSeen(String seenCsv) {
-                    prefs.edit().putString("coach_tour_seen", seenCsv).apply();
-                }
-                @Override public void onFinished(String seenCsv) {
-                    prefs.edit().putString("coach_tour_seen", seenCsv).apply();
-                    closeCoachTour();
-                }
-            });
-        addView(coachOverlay, new FrameLayout.LayoutParams(-1, -1));
-        coachOverlay.bringToFront();
     }
 
     private void closeQuickActions() {
@@ -2869,9 +2881,19 @@ public final class CarLauncherView extends FrameLayout {
         }
     }
     private void performOption(String command) {
-        String[] fields=command.split(":");
-        String action=fields[0];
-        int value=fields.length==2 ? Integer.parseInt(fields[1]) : 0;
+        try {
+            performOptionInternal(command);
+        } catch (Throwable t) {
+            android.util.Log.e("RDX.LAUNCHER", "PERFORM_OPTION_FAILED cmd=" + command, t);
+            closeCoachTour();
+        }
+    }
+
+    private void performOptionInternal(String command) {
+        CockpitLogic.OptionCommand cmd = CockpitLogic.parseOptionCommand(command);
+        String action = cmd.action;
+        int value = cmd.intValue;
+        String arg = cmd.arg;
         if ("close".equals(action)) { confirmResetSection = -1; closeMenu(); return; }
         if ("cluster_np_pick".equals(action)) {
             confirmResetSection = -1;
@@ -2949,8 +2971,8 @@ public final class CarLauncherView extends FrameLayout {
             refreshMenuContent();
             return;
         }
-        if ("qa_toggle".equals(action) && fields.length == 2) {
-            String nextCsv = QuickActionsLogic.toggleHidden(prefs.getString(key("qa_hidden"), ""), fields[1]);
+        if ("qa_toggle".equals(action) && cmd.hasArg && !arg.isEmpty()) {
+            String nextCsv = QuickActionsLogic.toggleHidden(prefs.getString(key("qa_hidden"), ""), arg);
             prefs.edit().putString(key("qa_hidden"), nextCsv).apply();
             refreshMenuContent();
             return;
@@ -2963,7 +2985,7 @@ public final class CarLauncherView extends FrameLayout {
         if ("tour".equals(action)) {
             confirmResetSection = -1;
             closeMenuImmediate();
-            final String cat = (fields.length == 2 && !"all".equals(fields[1])) ? fields[1] : null;
+            final String cat = (cmd.hasArg && !arg.isEmpty() && !"all".equals(arg)) ? arg : null;
             // Defer overlay mount by one frame so the Cockpit Menu click/dismiss completes cleanly on API 22
             post(new Runnable() {
                 @Override public void run() {
@@ -2983,7 +3005,7 @@ public final class CarLauncherView extends FrameLayout {
             return;
         }
         if ("boot".equals(action)) {
-            if (fields.length == 2) setBootInLauncherLocally(value == 1);
+            if (cmd.hasIntValue) setBootInLauncherLocally(value == 1);
             else toggleBootInLauncherLocally();
             return;
         }
