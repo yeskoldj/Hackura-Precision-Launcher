@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 52;
+    static final int LATEST_VEHICLE = 53;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -156,6 +156,7 @@ final class WhatsNew {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(53, "vehicle", "Built-in Wireless AA Anti-Freeze Hardening: acquires WIFI_MODE_FULL_HIGH_PERF WifiLock (with WAKE_LOCK) during P2P and active TCP AA sessions to prevent Android 5.1 Wi-Fi power-save stalls, pauses background wifi_scan_always_enabled alongside 5-min scan intervals (safely restored on stop/boot), adds IPTOS_LOWDELAY QoS + 256 KB TCP send buffer, raises default Audio Stutter Buffer to Low (32 frames), and triggers instant IDR keyframe recovery after >=2.5s Wi-Fi hiccups."),
         new MinorFix(0, "phone", "Upgraded Welcome Car Studio with live real-3D H.264 playback of the actual bundled Acura Blender animations (zero extra APK overhead), custom single-family automotive vector icons across the 4-tab bottom bar (Drive tachometer, Cockpit car, Apps grid, Settings gear), Tiger Eye Pearl (YR-651P) 3D welcome packs for both Acura RDX and TLX Type S, and on-demand support for 6 additional OEM paints (Modern Steel, Lunar Silver, Gunmetal, Fathom Blue, Canyon Bronze, White Diamond)."),
         new MinorFix(52, "both", "Fixed recurring startup USB permission dialog (UsbConfirmActivity) with startup scan, two-phase verified Use-by-Default checkbox commit, temporary overlay yield & Welcome deferral for manual confirmation, and automatic accessibility re-bind after OTA updates; redesigned the Android companion app with 4-tab navigation (Drive / Cockpit / Apps / Settings), progressive Welcome Car studio (Model -> OEM paint swatches -> Animation), and contextual Update hierarchy."),
         new MinorFix(49, "vehicle", "Fixed OEM IDS Individual Settings (holding the physical IDS button) appearing behind Hackura — now temporarily yields without interrupting Android Auto, media, Standby, or Split Screen and auto-restores on close; reduced Dynamic Mode animation stutter via 450ms Binder debounce and quiet-clock pauses; eliminated occluded AA GPU overdraw and SGX544 PathCache/Typeface stalls in Layout & Profiles under Wireless AA."),
@@ -192,6 +193,8 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.27", "53",
+            "53|Built-in Wireless AA Anti-Freeze Hardening: eliminates the main causes of 5\u201315s built-in Wireless AA pauses by holding WIFI_MODE_FULL_HIGH_PERF WifiLock while Wireless AA runs (preventing Android 5.1 Wi-Fi radio sleep), pausing background wifi_scan_always_enabled alongside 5-minute scan intervals (restored cleanly on stop/boot), prioritizing AA TCP traffic with IPTOS_LOWDELAY + 256 KB send buffer, enabling Low (32-frame) Audio Stutter Buffer by default, and requesting an instant fresh keyframe if a >=2.5s RF stall occurs."},
         {"5.6.26", "",
             "|Real 3D Welcome Car Studio & Automotive Vector Icons: replaces synthetic car drawings and raw Unicode tab glyphs with live real-3D H.264 playback of the bundled Acura Blender clips (instant studio poster + LIVE 3D play/pause) and crisp custom automotive vector icons (Drive tachometer, Cockpit car, 2x2 Apps grid, Settings gear).",
             "|Tiger Eye Pearl (YR-651P) & 12-Color OEM Architecture: adds signature Tiger Eye Pearl 3D welcome animations for both Acura RDX and TLX Type S offline inside the app (6 core OEM colors, 3x2 swatch grid), plus on-demand GitHub download support (~2.5 MB per paint) for 6 extended OEM colors (Modern Steel, Lunar Silver, Gunmetal, Fathom Blue, Canyon Bronze, White Diamond) without bloating the APK. Phone-only update (streams automatically over Wi-Fi to mirror21+ vehicles)."},

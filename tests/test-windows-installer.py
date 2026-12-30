@@ -405,7 +405,7 @@ def test_compat_profiles_and_ota_continuity():
     build_meta = json.loads(VEHICLE_BUILD_JSON.read_text(encoding='utf-8'))
     veh_sha = hashlib.sha256(VEHICLE_APK.read_bytes()).hexdigest().upper()
     assert veh_sha == build_meta['sha256'].upper(), 'Vehicle APK SHA-256 mismatch vs build.json'
-    assert build_meta['versionCode'] == 52
+    assert build_meta['versionCode'] == 53
     assert build_meta['universalZeroOem'] is True
     with zipfile.ZipFile(VEHICLE_APK) as zf:
         names = zf.namelist()

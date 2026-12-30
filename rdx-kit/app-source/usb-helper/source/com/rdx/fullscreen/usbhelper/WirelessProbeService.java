@@ -680,11 +680,45 @@ public final class WirelessProbeService extends Service {
     // ---------- 1. Wi-Fi Direct group ----------
 
     private boolean channelsSet;
+    private android.net.wifi.WifiManager.WifiLock wifiLock;
+    static volatile boolean wifiLockHeld;
+    static volatile boolean quietScansActive;
+
+    /** mirror53: keep the Acura Wi-Fi radio awake in WIFI_MODE_FULL_HIGH_PERF while P2P Wireless AA is active. */
+    private void acquireWifiLock() {
+        try {
+            if (wifiLock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wm != null) {
+                    wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Hackura:WirelessP2p");
+                    wifiLock.setReferenceCounted(false);
+                }
+            }
+            if (wifiLock != null && !wifiLock.isHeld()) {
+                wifiLock.acquire();
+                wifiLockHeld = true;
+                log("P4_WIFILOCK_ACQUIRED mode=FULL_HIGH_PERF");
+            }
+        } catch (RuntimeException e) {
+            log("P4_WIFILOCK_FAILED " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void releaseWifiLock() {
+        try {
+            if (wifiLock != null && wifiLock.isHeld()) {
+                wifiLock.release();
+                log("P4_WIFILOCK_RELEASED");
+            }
+        } catch (RuntimeException ignored) { }
+        wifiLockHeld = false;
+    }
 
     private void startGroup() {
         p2p = (WifiP2pManager) getSystemService(WIFI_P2P_SERVICE);
         if (p2p == null) { status = "no Wi-Fi Direct"; log("P4_NO_P2P"); return; }
         if (channel == null) channel = p2p.initialize(this, Looper.getMainLooper(), null);
+        acquireWifiLock();
         if (AppSettings.variantQuiet(variant) && AppSettings.feature(this, AppSettings.WIRELESS_QUIET_SCANS)) quietScans();
         if (AppSettings.variantQuiet(variant)) pauseStation();
         if (AppSettings.variant5GHz(variant) && !AppSettings.setP2pChannelsSet(this, true)) log("P4_5GHZ_SKIPPED (recovery flag not saved)");
@@ -778,7 +812,12 @@ public final class WirelessProbeService extends Service {
                 log("P4_TCP_CONNECTED n=" + n + " fromGroupNetwork=" + fromGroup + (fromGroup ? " (PASS: a device on the head unit's Wi-Fi reached it)" : ""));
                 // T200: run Android Auto on it (the phone waits for the head unit to start the protocol).
                 if (fromGroup) {
-                    try { c.setTcpNoDelay(true); c.setKeepAlive(true); } catch (IOException ignored) { }
+                    try {
+                        c.setTcpNoDelay(true);
+                        c.setKeepAlive(true);
+                        c.setSendBufferSize(256 * 1024);
+                        c.setTrafficClass(0x10); // IPTOS_LOWDELAY / WMM low-latency priority
+                    } catch (IOException | RuntimeException ignored) { }
                     String owner = tcpOwner();
                     if (!ownerAllowed(WirelessProbeService.this, owner)) {
                         log("T240_TCP_POLICY_REFUSED (disabled or unknown/ambiguous bootstrap owner)");
@@ -996,12 +1035,19 @@ public final class WirelessProbeService extends Service {
     }
 
     /**
-     * T300 test (T290 car log: the head unit's station Wi-Fi scanned every 10 s during wireless AA, each scan taking the radio off
-     * the group channel). Raises Android's scan intervals while wireless AA runs. Global settings need WRITE_SECURE_SETTINGS
-     * (granted at the test visit); the old values are saved first and put back at stop and at boot.
+     * T300/mirror53: the head unit's station Wi-Fi & always-on background scanner scanned every ~10 s during wireless AA,
+     * taking the single radio off the 5 GHz group channel for 5-15 s. Raises Android's scan intervals to 5 min and pauses
+     * wifi_scan_always_enabled while wireless AA runs. Global settings need WRITE_SECURE_SETTINGS (granted at install);
+     * exact original values are saved first and restored at stop, crash, and boot.
      */
-    static final String[] SCAN_KEYS = {"wifi_scan_interval_p2p_connected_ms", "wifi_supplicant_scan_interval_ms", "wifi_framework_scan_interval_ms"};
+    static final String[] SCAN_KEYS = {
+        "wifi_scan_interval_p2p_connected_ms",
+        "wifi_supplicant_scan_interval_ms",
+        "wifi_framework_scan_interval_ms",
+        "wifi_scan_always_enabled"
+    };
     static final String QUIET_SCAN_MS = "300000";
+    static final String[] SCAN_QUIET_VALUES = {QUIET_SCAN_MS, QUIET_SCAN_MS, QUIET_SCAN_MS, "0"};
     /** Pure, host-tested: "key=value;key=;" (empty = was unset). */
     static String encodeScanSettings(String[] keys, String[] values) { StringBuilder b = new StringBuilder(); for (int i = 0; i < keys.length; i++) b.append(keys[i]).append('=').append(values[i] == null ? "" : values[i]).append(';'); return b.toString(); }
     static String[][] decodeScanSettings(String s) {
@@ -1018,11 +1064,15 @@ public final class WirelessProbeService extends Service {
             for (int i = 0; i < SCAN_KEYS.length; i++) old[i] = android.provider.Settings.Global.getString(cr, SCAN_KEYS[i]);
             if (!AppSettings.setSavedScanSettings(this, encodeScanSettings(SCAN_KEYS, old))) { log("T300_SCANS_SKIPPED old values not saved"); return; }
             int ok = 0;
-            for (String k : SCAN_KEYS) if (android.provider.Settings.Global.putString(cr, k, QUIET_SCAN_MS)) ok++;
-            log("T300_SCANS_QUIETED " + ok + "/" + SCAN_KEYS.length + " intervalMs=" + QUIET_SCAN_MS + " (old " + encodeScanSettings(SCAN_KEYS, old) + ")");
-        } catch (RuntimeException e) { log("T300_SCANS_REFUSED " + e.getClass().getSimpleName() + " (needs the secure-settings grant)"); restoreScans(); }
+            for (int i = 0; i < SCAN_KEYS.length; i++) {
+                if (android.provider.Settings.Global.putString(cr, SCAN_KEYS[i], SCAN_QUIET_VALUES[i])) ok++;
+            }
+            quietScansActive = (ok > 0);
+            log("T300_SCANS_QUIETED " + ok + "/" + SCAN_KEYS.length + " intervalMs=" + QUIET_SCAN_MS + " scanAlways=0 (old " + encodeScanSettings(SCAN_KEYS, old) + ")");
+        } catch (RuntimeException e) { quietScansActive = false; log("T300_SCANS_REFUSED " + e.getClass().getSimpleName() + " (needs WRITE_SECURE_SETTINGS grant)"); restoreScans(); }
     }
     private void restoreScans() {
+        quietScansActive = false;
         String saved = AppSettings.savedScanSettings(this);
         if (saved.isEmpty()) return;
         int ok = 0, n = 0;
@@ -1160,6 +1210,7 @@ public final class WirelessProbeService extends Service {
         removeOurGroup();
         restoreScans();
         restoreStation();
+        releaseWifiLock();
         if (channelsSet || AppSettings.p2pChannelsSet(this)) resetChannels("stop");
         status = "off";
         if (was) log("P4_STOPPED");
@@ -1170,6 +1221,7 @@ public final class WirelessProbeService extends Service {
         if (running || groupCreated) shutDown();
         // Destroyed by Android mid-restore: one last reconnect request, then let go (Honda reconnects known phones by itself).
         finishHondaReconnect("destroy");
+        releaseWifiLock();
         stopDiagnostics();
         handler.removeCallbacksAndMessages(null);
         super.onDestroy();

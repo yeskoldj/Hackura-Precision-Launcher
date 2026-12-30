@@ -103,12 +103,14 @@ final class AppSettings {
     static boolean setSavedScanSettings(Context c, String v) { return prefs(c).edit().putString("p4_saved_scan_settings", v).commit(); }
     /**
      * T290 "stutter fix" (AAWireless Audio Stutter Fix / aa-proxy audio_max_unacked): how many music frames the phone may send
-     * ahead of the car's acknowledgements, so it can catch up faster after a Wi-Fi gap. Index 0 = 16 (unchanged behaviour).
+     * ahead of the car's acknowledgements, so it can catch up faster after a Wi-Fi gap.
+     * mirror53: defaults to Low (32 frames) so built-in Wireless AA rides out brief 5 GHz RF hiccups without stalling.
      */
     static final String[] STUTTER_NAMES = {"Off", "Low", "High", "Max"};
     static final int[] STUTTER_FRAMES = {16, 32, 64, 128};
-    static int stutterIndex(Context c) { int v = prefs(c).getInt("stutter_fix", 0); return v >= 0 && v < STUTTER_FRAMES.length ? v : 0; }
-    static boolean setStutterIndex(Context c, int v) { return prefs(c).edit().putInt("stutter_fix", v >= 0 && v < STUTTER_FRAMES.length ? v : 0).commit(); }
+    static final int STUTTER_DEFAULT = 1;
+    static int stutterIndex(Context c) { int v = prefs(c).getInt("stutter_fix", STUTTER_DEFAULT); return v >= 0 && v < STUTTER_FRAMES.length ? v : STUTTER_DEFAULT; }
+    static boolean setStutterIndex(Context c, int v) { return prefs(c).edit().putInt("stutter_fix", v >= 0 && v < STUTTER_FRAMES.length ? v : STUTTER_DEFAULT).commit(); }
     static boolean variantInsecure(int v) { return v == 1 || v >= 3; }
     static boolean variantQuiet(int v) { return v >= 3; }
     static boolean variant5GHz(int v) { return v == 4 || v == 5; }

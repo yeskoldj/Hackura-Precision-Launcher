@@ -98,6 +98,34 @@ public final class AaSessionService extends Service
     private volatile java.net.Socket pendingSocket;
     private volatile java.net.Socket connectingSocket; // T200: closed by STOP/shutdown/destroy, so a stop always cancels a connect
     private volatile boolean tcpMode;                  // a Wi-Fi session is connecting or running
+    private android.net.wifi.WifiManager.WifiLock tcpWifiLock;
+
+    private void acquireTcpWifiLock() {
+        try {
+            if (tcpWifiLock == null) {
+                android.net.wifi.WifiManager wm = (android.net.wifi.WifiManager) getApplicationContext().getSystemService(WIFI_SERVICE);
+                if (wm != null) {
+                    tcpWifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF, "Hackura:AaTcpSession");
+                    tcpWifiLock.setReferenceCounted(false);
+                }
+            }
+            if (tcpWifiLock != null && !tcpWifiLock.isHeld()) {
+                tcpWifiLock.acquire();
+                log("TCP_WIFILOCK_ACQUIRED mode=FULL_HIGH_PERF");
+            }
+        } catch (RuntimeException e) {
+            log("TCP_WIFILOCK_FAILED " + e.getClass().getSimpleName());
+        }
+    }
+
+    private void releaseTcpWifiLock() {
+        try {
+            if (tcpWifiLock != null && tcpWifiLock.isHeld()) {
+                tcpWifiLock.release();
+                log("TCP_WIFILOCK_RELEASED");
+            }
+        } catch (RuntimeException ignored) { }
+    }
     private String tcpOwner; // T240: owner captured at admission, never the currently selected Settings row
     static final String ACTION_POLICY_CHANGED = "aa.session.POLICY_CHANGED";
     static void policyChanged(android.content.Context c) {
@@ -143,6 +171,8 @@ public final class AaSessionService extends Service
     /** Starts the AA session on an already-connected socket (both the phone's hand-off and the head-unit-server test). */
     private void beginTcpSession(java.net.Socket s, String how) {
         log("T200_TCP_SESSION_START via=" + how);
+        acquireTcpWifiLock();
+        try { s.setTcpNoDelay(true); s.setKeepAlive(true); s.setSendBufferSize(256 * 1024); s.setTrafficClass(0x10); } catch (IOException | RuntimeException ignored) { }
         sessionPeerPort = s.getPort(); // T290 (CODEX-T290): the freeze recorder reads this socket's queues, not another one
         tcpStatus = "connected - starting AA";
         pendingSocket = s;
@@ -1247,8 +1277,14 @@ public final class AaSessionService extends Service
                             procBase = nowTicks; lastScan = now; scans++;
                         }
                     } else if (stallSince != 0) {
-                        log("T280_FREEZE_END ms=" + (lastGalMs - stallSince) + " " + line);
+                        long freezeMs = lastGalMs - stallSince;
+                        log("T280_FREEZE_END ms=" + freezeMs + " " + line);
                         stallSince = 0; procBase = null;
+                        // mirror53: immediately ask the phone for a fresh IDR keyframe after >=2.5s Wi-Fi stalls
+                        // so the display resumes crisp right away instead of staying smeared until the next GOP.
+                        if (freezeMs >= 2500 && !AaOverlayService.minimizedNow() && !nativeFocus) {
+                            pictureLost();
+                        }
                     }
                     history.addLast(line);
                     while (history.size() > 8) history.removeFirst();
@@ -1891,6 +1927,7 @@ public final class AaSessionService extends Service
         }
 
         running = false;
+        releaseTcpWifiLock();
         AaMediaSourceService.sessionChanged();
         if (transport != null) transport.close();
         if (pendingSocket != null) { try { pendingSocket.close(); } catch (IOException ignored) { } pendingSocket = null; tcpStatus = "ended"; }
@@ -1982,6 +2019,7 @@ public final class AaSessionService extends Service
     public void onDestroy() {
         destroyed = true;
         cancelTcpConnect("destroy");
+        releaseTcpWifiLock();
         if (pendingSocket != null && !running) { try { pendingSocket.close(); } catch (IOException ignored) { } pendingSocket = null; }
         if (current == this) current = null;
         if (running) shutdown();

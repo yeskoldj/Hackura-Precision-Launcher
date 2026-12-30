@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 52,
+  "latestVehiclePublished": 53,
   "highlights": [
     {
       "id": "independent_welcome",
@@ -172,6 +172,11 @@
     }
   ],
   "minorFixes": [
+    {
+      "minVehicle": 53,
+      "scope": "vehicle",
+      "text": "Built-in Wireless AA Anti-Freeze Hardening: acquires WIFI_MODE_FULL_HIGH_PERF WifiLock (with WAKE_LOCK) during P2P and active TCP AA sessions to prevent Android 5.1 Wi-Fi power-save stalls, pauses background wifi_scan_always_enabled alongside 5-min scan intervals (safely restored on stop/boot), adds IPTOS_LOWDELAY QoS + 256 KB TCP send buffer, raises default Audio Stutter Buffer to Low (32 frames), and triggers instant IDR keyframe recovery after >=2.5s Wi-Fi hiccups."
+    },
     {
       "minVehicle": 0,
       "scope": "phone",

@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rdx.fullscreen.usbhelper" android:versionCode="52" android:versionName="0.9-T400-mirror52">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.rdx.fullscreen.usbhelper" android:versionCode="53" android:versionName="0.9-T400-mirror53">
  <uses-sdk android:minSdkVersion="21" android:targetSdkVersion="22"/>
  <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
  <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
@@ -16,6 +16,8 @@
  <uses-permission android:name="android.permission.BLUETOOTH"/>
  <uses-permission android:name="android.permission.ACCESS_WIFI_STATE"/>
  <uses-permission android:name="android.permission.CHANGE_WIFI_STATE"/>
+ <!-- mirror53: WIFI_MODE_FULL_HIGH_PERF WifiLock prevents Android 5.1 Wi-Fi power-save stalls during Wireless AA. -->
+ <uses-permission android:name="android.permission.WAKE_LOCK"/>
  <!-- T160 P4: TCP listener for the wireless test (the phone connects over the head unit's Wi-Fi). -->
  <uses-permission android:name="android.permission.INTERNET"/>
  <!-- T270: call-state logging during wireless Android Auto (dangerous level, granted at install on API 22). -->
