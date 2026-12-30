@@ -25,6 +25,7 @@ final class AppSettings {
         REMEMBER_PHONE = "f_remember_phone", TURN_BY_TURN = "f_turn_by_turn", NAV_VOLUME = "f_nav_volume",
         DRIVE_START = "f_drive_start", SIDE_ASSISTANT = "f_side_assistant", SIDE_RETURN = "f_side_return", TALK_VOICE = "f_talk_voice", TALK_HOLD = "f_talk_hold", STEADY_CURSOR = "o_steady_cursor", AUTO_DISMISS = "o_auto_dismiss", STUCK_PROTECT = "o_stuck_protect", WIRELESS_AA = "o_wireless_aa", BOOT_BLACKOUT = "f_boot_blackout", WIRELESS_TEST = "f_wireless_test", WIRELESS_BOOT_DELAY = "f_wireless_boot_delay", WIRELESS_QUIET_SCANS = "o_wireless_quiet_scans", // T310: default ON (T300 car: scans 10 s -> 5 min, no freezes)
         WARMUP_MASK = "o_warmup_mask", // T394: Hackura logo + muted audio over the first seconds of a wireless session, to hide the Wi-Fi-association stutter
+        CONTINUOUS_DIAG_REC = "f_continuous_diag_rec",
         BTN_HOME = "b_home", BTN_BACK_HOLD = "b_back_hold", BTN_SIDE_HOLD = "b_side_hold", BTN_NIGHT_HOLD = "b_night_hold",
         BTN_SKIP = "b_skip", BTN_PLAY = "b_play";
     /** Car-passed options, default ON. */
@@ -36,9 +37,9 @@ final class AppSettings {
         "Talk button opens Gemini", "Steady cursor", "Side-strip scroll (large pane)", "Auto-dismiss Honda warning", "Stuck-screen protection", "Wireless Android Auto", "Home: Honda Home", "Hold Back: Honda screen", "Hold side panel: Settings",
         "Hold skip-forward: map colours", "Console and wheel skip", "Knob and power: play / pause", "Fewer car Wi-Fi scans", "Wireless start-up logo"};
     /** Test switches, default OFF, in Settings-screen order. */
-    static final String[] FEATURES = {SIDE_ASSISTANT, TALK_HOLD, WIRELESS_ANNOUNCE, CAR_GPS, BOOT_BLACKOUT, WIRELESS_TEST, WIRELESS_BOOT_DELAY};
+    static final String[] FEATURES = {SIDE_ASSISTANT, TALK_HOLD, WIRELESS_ANNOUNCE, CAR_GPS, BOOT_BLACKOUT, WIRELESS_TEST, WIRELESS_BOOT_DELAY, CONTINUOUS_DIAG_REC};
     static final String[] FEATURE_NAMES = {"Side-panel press opens Gemini", "Hold talk button: Gemini",
-        "Wireless announce (P3)", "Car GPS to phone (T25)", "Black screen at boot (old)", "Wireless test (P4)", "Wireless: wait 30 s after boot (test)"};
+        "Wireless announce (P3)", "Car GPS to phone (T25)", "Black screen at boot (old)", "Wireless test (P4)", "Wireless: wait 30 s after boot (test)", "Continuous diagnostic recording"};
 
     /**
      * Settings version. T190 (operator request): an update KEEPS every switch the owner set; only switches that are new
@@ -131,6 +132,13 @@ final class AppSettings {
 
     static int volumeSize(Context c) { return validVolumeSize(prefs(c).getInt("volume_size", VOLUME_SIZE_DEFAULT)); }
     static boolean setVolumeSize(Context c, int size) { return prefs(c).edit().putInt("volume_size", validVolumeSize(size)).commit(); }
+
+    static int diagStorageLimitMb(Context c) {
+        return DiagRecorderLogic.validStorageMb(prefs(c).getInt("diag_storage_mb", DiagRecorderLogic.DEFAULT_STORAGE_MB));
+    }
+    static boolean setDiagStorageLimitMb(Context c, int mb) {
+        return prefs(c).edit().putInt("diag_storage_mb", DiagRecorderLogic.validStorageMb(mb)).commit();
+    }
 
     static boolean isOption(String key) {
         for (String o : OPTIONS) if (o.equals(key)) return true;

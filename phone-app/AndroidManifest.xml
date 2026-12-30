@@ -109,6 +109,12 @@
             android:exported="false"
             android:initOrder="100" />
 
+        <provider
+            android:name=".DiagExportProvider"
+            android:authorities="com.ysk.hackuracast.diagexport"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
         <receiver
             android:name="com.google.firebase.iid.FirebaseInstanceIdReceiver"
             android:exported="true"

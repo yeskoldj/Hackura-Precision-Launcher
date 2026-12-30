@@ -24,6 +24,7 @@ public final class PersistentBootService extends Service {
     private static final long REARM_COOLDOWN_MS = 60000L;
 
     static void startOnce(android.content.Context c, String via) {
+        DiagRecorder.startIfEnabled(c, "boot-" + via);
         WirelessProbeService.startDaily(c); // T220: everyday wireless rides every boot path (idempotent)
         if (!PersistentMode.isEnabled(c)) return;
         long now = android.os.SystemClock.elapsedRealtime();

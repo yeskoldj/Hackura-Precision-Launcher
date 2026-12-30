@@ -90,6 +90,12 @@ public final class MirrorReceiver {
     public static final int TYPE_OTA_FINISH = 15;
     /** Server -> Client OTA status: [0x22][1B code: 0=progress,1=ok,2=err][2B utf8_len][utf8_msg]. */
     public static final int CTRL_OTA_STATUS = 0x22;
+    /** Continuous Diagnostic Recording Wi-Fi control over existing authenticated TCP 5299 link. */
+    public static final int TYPE_DIAG_CMD = 16;
+    /** Server -> Client diagnostic metadata JSON: [0x23][4B big-endian len][utf8_json]. */
+    public static final int CTRL_DIAG_META = 0x23;
+    /** Server -> Client diagnostic ZIP stream chunk: [0x24][4B big-endian len][raw_bytes]. */
+    public static final int CTRL_DIAG_CHUNK = 0x24;
     public static final int OTA_STATUS_PROGRESS = 0;
     public static final int OTA_STATUS_OK = 1;
     public static final int OTA_STATUS_ERR = 2;
@@ -110,6 +116,7 @@ public final class MirrorReceiver {
         void onMediaMeta(String json);
         java.io.File otaStagingDir();
         String onOtaStaged(java.io.File apkFile, String expectedSha256);
+        void onDiagCommand(String json);
     }
 
     public interface SurfaceCallback {
@@ -306,6 +313,45 @@ public final class MirrorReceiver {
             if (len > 0) System.arraycopy(utf8, 0, pkt, 4, len);
             enqueueControl(pkt);
         } catch (Exception ignored) { }
+    }
+
+    /** Reliably sends a framed diagnostic metadata JSON packet (4B big-endian len) without dropping chunks. */
+    public boolean sendDiagMeta(String json) {
+        try {
+            byte[] utf8 = (json == null ? "{}" : json).getBytes("UTF-8");
+            byte[] pkt = new byte[5 + utf8.length];
+            pkt[0] = (byte) CTRL_DIAG_META;
+            pkt[1] = (byte) ((utf8.length >>> 24) & 0xFF);
+            pkt[2] = (byte) ((utf8.length >>> 16) & 0xFF);
+            pkt[3] = (byte) ((utf8.length >>> 8) & 0xFF);
+            pkt[4] = (byte) (utf8.length & 0xFF);
+            if (utf8.length > 0) System.arraycopy(utf8, 0, pkt, 5, utf8.length);
+            return enqueueControlBlocking(pkt);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Reliably sends a framed diagnostic ZIP chunk without silently dropping bytes under backpressure. */
+    public boolean sendDiagChunk(byte[] buf, int off, int len) {
+        if (buf == null || len <= 0) return true;
+        byte[] pkt = new byte[5 + len];
+        pkt[0] = (byte) CTRL_DIAG_CHUNK;
+        pkt[1] = (byte) ((len >>> 24) & 0xFF);
+        pkt[2] = (byte) ((len >>> 16) & 0xFF);
+        pkt[3] = (byte) ((len >>> 8) & 0xFF);
+        pkt[4] = (byte) (len & 0xFF);
+        System.arraycopy(buf, off, pkt, 5, len);
+        return enqueueControlBlocking(pkt);
+    }
+
+    private boolean enqueueControlBlocking(byte[] data) {
+        if (activeClient == null || stopping) return false;
+        try {
+            return ctrlQueue.offer(data, 5000L, java.util.concurrent.TimeUnit.MILLISECONDS);
+        } catch (InterruptedException e) {
+            return false;
+        }
     }
 
     private void enqueueControl(byte[] data) {
@@ -600,6 +646,10 @@ public final class MirrorReceiver {
                 }
                 if (type == TYPE_MEDIA_META && payload != null) {
                     host.onMediaMeta(new String(payload, "UTF-8"));
+                    continue;
+                }
+                if (type == TYPE_DIAG_CMD && payload != null) {
+                    host.onDiagCommand(new String(payload, "UTF-8"));
                     continue;
                 }
                 if (type == TYPE_OTA_START && payload != null && payload.length >= 72) {
