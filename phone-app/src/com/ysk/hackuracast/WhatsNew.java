@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 53;
+    static final int LATEST_VEHICLE = 54;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -195,7 +195,7 @@ final class WhatsNew {
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
         {"5.6.29", "54",
-            "54|Feature Tour & Quick Actions Freeze Fix + OEM Seat/Lumbar Popups: fixes the deterministic NumberFormatException crash when launching any Interactive Feature Tour category or Quick Actions toggle, adds crash-isolated touch dispatch and guaranteed Back-Hold escape to Honda Home without rebooting, and temporarily yields Hackura for native Acura seat, lumbar, memory, and climate/HVAC popups (auto-restoring cleanly on close).",
+            "54|Feature Tour & Quick Actions Freeze Fix + OEM Seat/Lumbar Popups: fixes the deterministic NumberFormatException crash when launching any Feature Tour category or Quick Actions toggle, adds crash-isolated touch dispatch and guaranteed Back-Hold escape to Honda Home without rebooting, and temporarily yields Hackura for native Acura seat, lumbar, memory, and climate/HVAC popups (auto-restoring cleanly on close).",
             "54|Pure OEM Split Screen, Volume HUD & YouTube MID Artwork Fixes: removes the red Split Screen divider line and matches native Coolwalk 1920x720 card geometry & rounded corners; suppresses false Volume HUD popups triggered by notification/guidance DSP swaps; and fixes stale YouTube/SPA album artwork on Now Playing MID when tracks change.",
             "54|Optional Continuous Diagnostic Recording & Phone Wi-Fi ZIP Export: enable rotating 16/32/64 MB crash-safe diagnostic logs under Developer / Diagnostics (OFF by default, zero overhead when disabled, privacy-sanitized) with automatic freeze/Wi-Fi/audio/IDS incident markers, and download or share sanitized ZIP reports directly from Hackura Launcher over Wi-Fi (no laptop needed).",
             "|Windows, Linux & macOS Installer Reliability Overhaul: adds a 120-second ADB RSA authorization wait without kill-server loops, 8-second post-RSA shell stall retry (eliminating 60-second hangs), macOS Bash 3.2 compatibility, Linux udev no-permissions guidance, and zero-JDK certificate pre-checks."},

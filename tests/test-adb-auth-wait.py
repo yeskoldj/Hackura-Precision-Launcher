@@ -498,7 +498,7 @@ def test_proactive_cross_platform_installer_hardening():
         mock_ver.write_text(
             "#!/usr/bin/env bash\n"
             "if [ \"$1\" = \"devices\" ]; then\n"
-            "  echo 'adb server version (41) doesn'\''t match this client (40); killing...' >&2\n"
+            "  echo \"adb server version (41) doesn't match this client (40); killing...\" >&2\n"
             "  echo '* daemon started successfully' >&2\n"
             "  echo 'List of devices attached'\n"
             "  echo 'ACURA_VER01\tdevice'\n"
