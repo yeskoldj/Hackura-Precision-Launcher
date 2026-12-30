@@ -178,7 +178,7 @@ final class WelcomeCars {
             } catch (IOException e) {
                 String msg = e.getMessage() != null ? e.getMessage() : "Network error";
                 if (msg.contains("404")) {
-                    msg = displayName + " 3D pack is still uploading to GitHub \u2014 try again shortly.";
+                    msg = displayName + " 3D pack is coming soon \u2014 request it in the community to prioritize it!";
                 }
                 cb.onComplete(false, msg);
             }
