@@ -19,8 +19,8 @@ public class CheckNews {
     static void expect(boolean ok) { if (!ok) throw new AssertionError(); }
     public static void main(String[] a) {
         String now = a[0];
-        String update = WhatsNew.since("5.6.26", now, 53);
-        has(update, "Version " + now); not(update, "Version 5.6.26  "); not(update, "needs vehicle");
+        String update = WhatsNew.since("5.6.27", now, 53);
+        has(update, "Version " + now); not(update, "Version 5.6.27  "); not(update, "needs vehicle");
         has(WhatsNew.since("5.6.25", now, 52), "(needs vehicle mirror53)");
         has(WhatsNew.since("5.6.23", now, 49), "(needs vehicle mirror52)");
         has(WhatsNew.since("5.6.22", now, 48), "(needs vehicle mirror49)");

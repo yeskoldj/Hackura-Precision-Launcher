@@ -173,6 +173,11 @@
   ],
   "minorFixes": [
     {
+      "minVehicle": 0,
+      "scope": "phone",
+      "text": "Welcome Car Studio polish: displays full official Acura OEM paint names (2-line uniform swatches) with verified factory paint codes (NH-893P, R-568P, B-621P, NH-883P, NH-885M, YR-651P, plus extended OEM codes) and clear Coming Soon guidance for on-demand colors rendered by community request."
+    },
+    {
       "minVehicle": 53,
       "scope": "vehicle",
       "text": "Built-in Wireless AA Anti-Freeze Hardening: acquires WIFI_MODE_FULL_HIGH_PERF WifiLock (with WAKE_LOCK) during P2P and active TCP AA sessions to prevent Android 5.1 Wi-Fi power-save stalls, pauses background wifi_scan_always_enabled alongside 5-min scan intervals (safely restored on stop/boot), adds IPTOS_LOWDELAY QoS + 256 KB TCP send buffer, raises default Audio Stutter Buffer to Low (32 frames), and triggers instant IDR keyframe recovery after >=2.5s Wi-Fi hiccups."
