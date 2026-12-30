@@ -109,6 +109,19 @@ def main() -> int:
     assert "OVERLAY_YIELDED_OEM_IDS" in overlay and "OVERLAY_RESTORED_OEM_IDS" in overlay, "AaOverlayService missing OEM IDS yield/restore"
     assert "!s.oemYield.isYielded()" in overlay, "Side-Panel must not be consumed while yielded to OEM IDS"
     assert "syncTextureViewAlpha()" in overlay and "if (!surfaceReady)" in overlay, "Hidden TextureView overdraw guard missing or unsafe"
+    # Regression guard for Startup=AA Wireless AA black-screen bug:
+    # OVERLAY_UPGRADED_IN_PLACE, addWarmupMask, removeWarmupMask, and initLauncherLayer
+    # MUST call syncTextureViewAlpha() so textureView never stays stuck at alpha=0f when launcherLayer hides.
+    upgrade_idx = overlay.index("OVERLAY_UPGRADED_IN_PLACE")
+    upgrade_block = overlay[overlay.rindex("shouldUpgradeOverlayInPlace", 0, upgrade_idx):upgrade_idx]
+    assert "launcherLayer.setVisibility(View.GONE)" in upgrade_block and "syncTextureViewAlpha();" in upgrade_block, \
+        "OVERLAY_UPGRADED_IN_PLACE must call syncTextureViewAlpha() after hiding launcherLayer"
+    add_mask_block = overlay[overlay.index("private void addWarmupMask()"):overlay.index("private void removeWarmupMask()")]
+    rem_mask_block = overlay[overlay.index("private void removeWarmupMask()"):overlay.index("WARMUP_MASK hidden")]
+    assert "syncTextureViewAlpha();" in add_mask_block and "syncTextureViewAlpha();" in rem_mask_block, \
+        "addWarmupMask/removeWarmupMask must call syncTextureViewAlpha()"
+    init_block = overlay[overlay.index("private void initLauncherLayer()"):overlay.index("LAUNCHER_READY visible=")]
+    assert "syncTextureViewAlpha();" in init_block, "initLauncherLayer must call syncTextureViewAlpha()"
 
     tour = (VEH_SRC / "CoachTourOverlayView.java").read_text(encoding="utf-8")
     assert "drawRoundRect(" not in tour and "drawPath(" not in tour and "setFillType(" not in tour, "CoachTourOverlayView must avoid SGX544 PathCache masks"

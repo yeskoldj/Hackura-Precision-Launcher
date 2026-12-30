@@ -267,12 +267,14 @@ public final class AaOverlayService extends Service {
         if (welcomeActive()) welcome.bringToFront();
         if (volumeHud != null) volumeHud.bringToFront();
         warmupMask = mask;
+        syncTextureViewAlpha();
         Log.i(TAG, "WARMUP_MASK shown");
     }
     private void removeWarmupMask() {
         final View mask = warmupMask;
         if (mask == null) return;
         warmupMask = null;
+        syncTextureViewAlpha();
         if (!welcomeActive()) {
             if (isLauncherVisible() && launcherView != null) {
                 launcherView.playEntranceAnimation();
@@ -808,6 +810,7 @@ public final class AaOverlayService extends Service {
                         && !launcherView.shouldStartInLauncher() && mirrorLayer == null && !launcherView.isMenuOpen()) {
                     launcherLayer.setVisibility(View.GONE);
                 }
+                syncTextureViewAlpha();
                 if (playingWelcome) {
                     welcome.bringToFront();
                     if (volumeHud != null) volumeHud.bringToFront();
@@ -2236,6 +2239,7 @@ public final class AaOverlayService extends Service {
         if (layer.getVisibility() == View.VISIBLE) {
             layer.bringToFront();
         }
+        syncTextureViewAlpha();
         layer.post(new Runnable() {
             @Override public void run() {
                 if (destroyed || launcherView != animTarget) return;
