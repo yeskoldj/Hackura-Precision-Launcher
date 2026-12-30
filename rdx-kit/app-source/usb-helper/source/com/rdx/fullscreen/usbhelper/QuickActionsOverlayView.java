@@ -156,6 +156,7 @@ final class QuickActionsOverlayView extends FrameLayout {
         if (QuickActionsLogic.ACT_BRIGHTNESS.equals(id)) return "\u2600";
         if (QuickActionsLogic.ACT_SMART_RESUME.equals(id)) return "\u21BB";
         if (QuickActionsLogic.ACT_DRIVER.equals(id)) return "\u25C8";
+        if (QuickActionsLogic.ACT_SLEEP.equals(id)) return "\u263E";
         if (QuickActionsLogic.ACT_UPDATES.equals(id)) return "\u2193";
         return "\u2605";
     }

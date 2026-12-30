@@ -33,6 +33,7 @@ import java.util.concurrent.atomic.AtomicLong;
  */
 final class DiagRecorder {
 
+    private static volatile boolean metricsOnly;
     private static final String TAG = "RDX.DIAGREC";
     private static final int QUEUE_CAP = 256;
     private static final int PRE_CONTEXT_LINES = 20;
@@ -58,8 +59,8 @@ final class DiagRecorder {
     private static volatile String sessionStamp = "";
 
     private static Thread writerThread;
-    private static Thread logcatThread;
-    private static Thread heartbeatThread;
+    private static volatile Thread logcatThread;
+    private static volatile Thread heartbeatThread;
     private static volatile java.lang.Process logcatProc;
 
     private DiagRecorder() { }
@@ -82,6 +83,7 @@ final class DiagRecorder {
     static void setEnabled(Context c, boolean enabled, String reason) {
         if (c == null) return;
         Context app = c.getApplicationContext();
+        if (!enabled) CommunityVehicle.forget(app);
         AppSettings.setFeature(app, AppSettings.CONTINUOUS_DIAG_REC, enabled);
         if (enabled) start(app, reason);
         else stop("toggle-off");
@@ -98,6 +100,12 @@ final class DiagRecorder {
                 return;
             }
             appCtx = c.getApplicationContext();
+            metricsOnly = "community".equals(reason) && !AppSettings.feature(appCtx,AppSettings.CONTINUOUS_DIAG_REC);
+            if (metricsOnly) {
+                running=true;
+                startReaders();
+                return;
+            }
             storageDir = storageDir(appCtx);
             if (storageDir == null || !storageDir.isDirectory()) {
                 Log.w(TAG, "DIAG_REC_NO_STORAGE");
@@ -118,6 +126,14 @@ final class DiagRecorder {
             writerThread.setDaemon(true);
             writerThread.start();
 
+            startReaders();
+            enqueueDirect("SESSION_START", "reason=" + reason + " limitMb=" + limitMb
+                + " recoveredCrashSegs=" + recovered + " appVer=" + appVersionName(appCtx));
+            Log.i(TAG, "DIAG_REC_STARTED reason=" + reason + " limitMb=" + limitMb + " recovered=" + recovered);
+        }
+    }
+
+    private static void startReaders() {
             logcatThread = new Thread(new LogcatTailLoop(), "rdx-diag-logcat");
             logcatThread.setDaemon(true);
             logcatThread.start();
@@ -125,11 +141,6 @@ final class DiagRecorder {
             heartbeatThread = new Thread(new HeartbeatLoop(), "rdx-diag-hb");
             heartbeatThread.setDaemon(true);
             heartbeatThread.start();
-
-            enqueueDirect("SESSION_START", "reason=" + reason + " limitMb=" + limitMb
-                + " recoveredCrashSegs=" + recovered + " appVer=" + appVersionName(appCtx));
-            Log.i(TAG, "DIAG_REC_STARTED reason=" + reason + " limitMb=" + limitMb + " recovered=" + recovered);
-        }
     }
 
     static void stop(String reason) {
@@ -166,6 +177,8 @@ final class DiagRecorder {
      */
     static void markIncident(String type, String summary) {
         if (!running) return;
+        CommunityVehicle.event(type);
+        if (metricsOnly) return;
         String cleanType = (type == null || type.trim().isEmpty()) ? "INCIDENT" : type.trim().toUpperCase(Locale.US);
         String cleanSum = DiagRecorderLogic.sanitizeLine(summary == null ? "" : summary);
         if (cleanSum == null) cleanSum = "(sanitized)";
@@ -207,6 +220,7 @@ final class DiagRecorder {
         long limitBytes = (long) limitMb * 1024L * 1024L;
         long remMin = DiagRecorderLogic.estimateRemainingMinutes(used, limitBytes, observedBytesPerMin());
         int incCount = DiagRecorderLogic.readRecentIncidents(dir, 200).size();
+        if (running && metricsOnly) return "REC ON · Community metrics only";
         String prefix = (enabled && running) ? "REC ON" : (enabled ? "ARMED" : "OFF");
         return prefix + " \u00B7 " + DiagRecorderLogic.formatMb(used) + " / " + limitMb + " MB"
             + " \u00B7 " + DiagRecorderLogic.formatDurationMinutes(remMin)
@@ -218,7 +232,7 @@ final class DiagRecorder {
         int limitMb = AppSettings.diagStorageLimitMb(c);
         File dir = storageDir(c);
         return DiagRecorderLogic.buildStatusJson(
-            dir, enabled, limitMb, running, observedBytesPerMin(), droppedLines.get(), appVersionName(c));
+            dir, enabled || CommunityVehicle.active(), limitMb, running, observedBytesPerMin(), droppedLines.get(), appVersionName(c));
     }
 
     static int clearStoredLogs(Context c) {
@@ -254,6 +268,7 @@ final class DiagRecorder {
     }
 
     private static void enqueueDirect(String cat, String msg) {
+        if (metricsOnly) return;
         String clean = DiagRecorderLogic.sanitizeLine(msg);
         if (clean == null) return;
         String ts = new SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(new Date());
@@ -272,6 +287,10 @@ final class DiagRecorder {
             droppedLines.incrementAndGet();
             queue.offer(line);
         }
+    }
+
+    static int vehicleVersion(Context c) throws Exception {
+        return c.getPackageManager().getPackageInfo(c.getPackageName(),0).versionCode;
     }
 
     private static String appVersionName(Context c) {
@@ -382,13 +401,13 @@ final class DiagRecorder {
     private static final class LogcatTailLoop implements Runnable {
         @Override public void run() {
             Process.setThreadPriority(Process.THREAD_PRIORITY_LOWEST);
-            while (running) {
+            while (running && Thread.currentThread()==logcatThread) {
                 java.lang.Process p = null;
                 BufferedReader br = null;
                 try {
                     p = Runtime.getRuntime().exec(new String[] {
                         "logcat", "-v", "time", "-T", "1",
-                        "RDX.AA:I", "RDX.AUDIO:I", "RDX.AAOVERLAY:I", "RDX.MIRROR:I",
+                        "RDX.AA:I", "RDX.SESSION:I", "RDX.AUDIO:I", "RDX.AAOVERLAY:I", "RDX.MIRROR:I",
                         "RDX.USB:I", "RDX.PERSIST:I", "RDX.WIFI:I", "RDX.OTA:I",
                         "RDX.IDS:I", "RDX.MID:I", "RDX.LAUNCHER:I", "RDX.SETTINGS:I",
                         "AndroidRuntime:E", "MediaCodec:W", "AudioFlinger:W", "AudioTrack:W", "*:S"
@@ -396,7 +415,13 @@ final class DiagRecorder {
                     logcatProc = p;
                     br = new BufferedReader(new InputStreamReader(p.getInputStream(), StandardCharsets.UTF_8), 8192);
                     String line;
-                    while (running && (line = br.readLine()) != null) {
+                    while (running && Thread.currentThread()==logcatThread && (line = br.readLine()) != null) {
+                        if (Thread.currentThread()!=logcatThread) return;
+                        if (metricsOnly) {
+                            if (line.contains("FATAL EXCEPTION")) CommunityVehicle.event("CRASH");
+                            else if (line.contains("AUDIO_UNDERRUN") || line.contains("underrun")) CommunityVehicle.event("AUDIO_UNDERRUN");
+                            continue;
+                        }
                         String clean = DiagRecorderLogic.sanitizeLine(line);
                         if (clean == null) continue;
                         synchronized (preRing) {
@@ -414,7 +439,7 @@ final class DiagRecorder {
                 } finally {
                     if (br != null) try { br.close(); } catch (IOException ignored) { }
                     if (p != null) try { p.destroy(); } catch (Throwable ignored) { }
-                    logcatProc = null;
+                    if (logcatProc == p) logcatProc = null;
                 }
                 if (running) {
                     try { Thread.sleep(3000L); } catch (InterruptedException e) { return; }
@@ -434,12 +459,16 @@ final class DiagRecorder {
             while (running) {
                 try {
                     Thread.sleep(HEARTBEAT_INTERVAL_MS);
+                    if (Thread.currentThread()!=heartbeatThread) return;
+                    CommunityVehicle.expire(appCtx);
                     if (!running) break;
                     int cpuPct = sampleCpuPercent();
                     long[] mem = sampleMemMb();
                     long[] net = sampleWifiDropsAndRetrans();
                     Runtime rt = Runtime.getRuntime();
                     long heapMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L);
+                    CommunityStats stats=CommunityVehicle.current();
+                    if (stats!=null) stats.sample(cpuPct,mem[0],mem[1],heapMb,net[0],net[1]);
                     String line = "cpu=" + cpuPct + "% memAvail=" + mem[0] + "/" + mem[1] + "MB heap=" + heapMb
                         + "MB wifiDrops+=" + net[0] + " tcpRetrans+=" + net[1];
                     enqueueDirect("SYS_HB", line);

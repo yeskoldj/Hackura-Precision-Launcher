@@ -1,0 +1,4 @@
+.wrangler/
+wrangler.jsonc
+*.private.sql
+.dev.vars*

@@ -62,9 +62,9 @@ public class CheckSmartQuickPresets {
         ok(SmartResumeLogic.resolve(true, appSnap, now, true, true, false, "", true).action == SmartResumeLogic.MODE_APP, "restore app");
 
         // 3) Quick Actions customization & brightness stepping
-        ok(QuickActionsLogic.visibleActions("").size() == 7, "all 7 quick actions visible by default");
+        ok(QuickActionsLogic.visibleActions("").size() == 8, "all 8 quick actions visible by default");
         String h1 = QuickActionsLogic.toggleHidden("", QuickActionsLogic.ACT_UPDATES);
-        ok(QuickActionsLogic.visibleActions(h1).size() == 6, "hiding 1 leaves 6");
+        ok(QuickActionsLogic.visibleActions(h1).size() == 7, "hiding 1 leaves 7");
         // Never allow hiding the final remaining action
         String hid = "";
         for (QuickActionsLogic.ActionSpec a : QuickActionsLogic.ALL_ACTIONS) hid = QuickActionsLogic.toggleHidden(hid, a.id);

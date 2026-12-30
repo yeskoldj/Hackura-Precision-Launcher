@@ -32,13 +32,15 @@ public final class SportCockpitView extends View {
         void onClose();
     }
 
-    private static final long FRAME_MS = 33L; // ~30 fps smooth central cockpit UI (low CPU on Jacinto 6)
+    private static final long FRAME_MS = 50L; // ~20 fps smooth central cockpit UI (low CPU/GPU on Jacinto 6)
+    private static final Typeface CONDENSED_BOLD = Typeface.create("sans-serif-condensed", Typeface.BOLD);
 
     private final TelemetryBus bus;
     private final Listener listener;
     private final Handler main = new Handler(Looper.getMainLooper());
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint text = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final RectF tmpRect = new RectF();
 
     private boolean running;
     private boolean kmh;
@@ -68,6 +70,7 @@ public final class SportCockpitView extends View {
         super(context);
         this.bus = bus;
         this.listener = listener;
+        text.setTypeface(CONDENSED_BOLD);
         setClickable(true);
     }
 
@@ -80,12 +83,28 @@ public final class SportCockpitView extends View {
         invalidate();
     }
 
+    private void syncTicker() {
+        boolean shouldRun = isAttachedToWindow() && isShown();
+        if (shouldRun && !running) {
+            running = true;
+            main.removeCallbacks(ticker);
+            main.post(ticker);
+        } else if (!shouldRun && running) {
+            running = false;
+            main.removeCallbacks(ticker);
+        }
+    }
+
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        running = true;
-        main.removeCallbacks(ticker);
-        main.post(ticker);
+        syncTicker();
+    }
+
+    @Override
+    protected void onVisibilityChanged(View changedView, int visibility) {
+        super.onVisibilityChanged(changedView, visibility);
+        syncTicker();
     }
 
     @Override
@@ -124,26 +143,28 @@ public final class SportCockpitView extends View {
     private void drawHeader(Canvas c, int w, float pad, float headerH, SportCockpitTheme theme, long now) {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(theme.cardBg);
-        c.drawRoundRect(new RectF(pad, pad, w - pad, pad + headerH), 18f, 18f, paint);
+        tmpRect.set(pad, pad, w - pad, pad + headerH);
+        c.drawRoundRect(tmpRect, 18f, 18f, paint);
 
         // Accent left bar
         paint.setColor(theme.accent);
-        c.drawRoundRect(new RectF(pad, pad, pad + 8f, pad + headerH), 4f, 4f, paint);
+        tmpRect.set(pad, pad, pad + 8f, pad + headerH);
+        c.drawRoundRect(tmpRect, 4f, 4f, paint);
 
         text.setColor(theme.textPrimary);
-        text.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(30f);
-        c.drawText("SPORT COCKPIT", pad + 26f, pad + 47f, text);
+        text.setTextSize(32f);
+        c.drawText("SPORT COCKPIT", pad + 26f, pad + 48f, text);
 
         // IDS Mode Badge
         String idsTxt = "IDS: " + TelemetrySample.idsModeLabel(theme.idsMode);
         paint.setColor(theme.accent);
-        c.drawRoundRect(new RectF(pad + 270f, pad + 16f, pad + 460f, pad + headerH - 16f), 14f, 14f, paint);
+        tmpRect.set(pad + 276f, pad + 14f, pad + 476f, pad + headerH - 14f);
+        c.drawRoundRect(tmpRect, 14f, 14f, paint);
         text.setColor(Color.WHITE);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(21f);
-        c.drawText(idsTxt, pad + 365f, pad + 45f, text);
+        text.setTextSize(22f);
+        c.drawText(idsTxt, pad + 376f, pad + 45f, text);
 
         // Solar/LCD Day/Night + Audio OEM status pill
         TelemetrySample audio = bus.resolveReal(TelemetrySample.CH_AUDIO_STATE, now);
@@ -153,23 +174,24 @@ public final class SportCockpitView extends View {
         String envTxt = (theme.night ? "NIGHT" : "DAY") + " (" + theme.dayNightSource + ")  |  " + audioTxt;
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.RIGHT);
-        text.setTextSize(20f);
-        c.drawText(envTxt, w - pad - 150f, pad + 45f, text);
+        text.setTextSize(22f);
+        c.drawText(envTxt, w - pad - 154f, pad + 45f, text);
 
         // Close button
-        btnClose.set(w - pad - 124f, pad + 14f, w - pad - 14f, pad + headerH - 14f);
+        btnClose.set(w - pad - 130f, pad + 12f, w - pad - 12f, pad + headerH - 12f);
         paint.setColor(0xFF283244);
         c.drawRoundRect(btnClose, 12f, 12f, paint);
         text.setColor(Color.WHITE);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(20f);
-        c.drawText("CLOSE", btnClose.centerX(), btnClose.centerY() + 7f, text);
+        text.setTextSize(22f);
+        c.drawText("CLOSE", btnClose.centerX(), btnClose.centerY() + 8f, text);
     }
 
     private void drawGForceCard(Canvas c, float x, float y, float cw, float ch, SportCockpitTheme theme, long now) {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(theme.cardBg);
-        c.drawRoundRect(new RectF(x, y, x + cw, y + ch), 20f, 20f, paint);
+        tmpRect.set(x, y, x + cw, y + ch);
+        c.drawRoundRect(tmpRect, 20f, 20f, paint);
 
         TelemetrySample rawG = bus.resolveReal(TelemetrySample.CH_G_FORCE, now);
         boolean live = rawG.isUsable(now);
@@ -177,21 +199,22 @@ public final class SportCockpitView extends View {
 
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(18f);
-        c.drawText("NATIVE G-METER", x + 22f, y + 34f, text);
+        text.setTextSize(21f);
+        c.drawText("NATIVE G-METER", x + 22f, y + 36f, text);
 
         // Provenance + Hz badge
         text.setColor(live ? 0xFF22C55E : 0xFFF59E0B);
         text.setTextAlign(Paint.Align.RIGHT);
+        text.setTextSize(21f);
         String badge = live
-            ? String.format(Locale.US, "%s %.1fHz LIVE", rawG.sourceLabel(), rawG.updateHz)
+            ? String.format(Locale.US, "%s %.1fHz", rawG.sourceLabel(), rawG.updateHz)
             : rawG.sourceLabel() + " " + rawG.statusBadge(now);
-        c.drawText(badge, x + cw - 22f, y + 34f, text);
+        c.drawText(badge, x + cw - 22f, y + 36f, text);
 
-        // Radar circle
-        float r = Math.min(cw * 0.34f, ch * 0.28f);
+        // Radar circle sized cleanly to leave spacious automotive-grade numeric readouts below
+        float r = Math.min(cw * 0.29f, ch * 0.24f);
         float cx = x + cw * 0.5f;
-        float cy = y + 54f + r + 10f;
+        float cy = y + 54f + r + 8f;
 
         paint.setStyle(Paint.Style.STROKE);
         paint.setColor(theme.trackBg);
@@ -220,31 +243,36 @@ public final class SportCockpitView extends View {
         }
 
         // Numeric readouts strictly show REAL raw OEM values (never interpolated dot coords)
-        float statsY = cy + r + 42f;
+        float statsY = cy + r + 44f;
         text.setColor(theme.textPrimary);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(26f);
+        text.setTextSize(30f);
         c.drawText(live ? String.format(Locale.US, "LAT %+.2fg   LONG %+.2fg", rawG.value, rawG.value2) : "WAITING FOR OEM G-FORCES",
             cx, statsY, text);
 
         PerformanceTelemetryLogic perf = bus.performance();
         text.setColor(theme.accent);
-        text.setTextSize(20f);
-        c.drawText(String.format(Locale.US, "PEAK %.2fg  |  LAT %.2f  ACC %.2f  BRK %.2f",
-            bus.getPeakTotalG(), perf.getPeakLatG(), perf.getPeakAccelG(), perf.getPeakBrakeG()), cx, statsY + 34f, text);
+        text.setTextSize(24f);
+        c.drawText(String.format(Locale.US, "PEAK %.2fg   |   LAT %.2fg",
+            bus.getPeakTotalG(), perf.getPeakLatG()), cx, statsY + 38f, text);
+        text.setColor(theme.textMuted);
+        text.setTextSize(23f);
+        c.drawText(String.format(Locale.US, "ACC %.2fg   |   BRK %.2fg",
+            perf.getPeakAccelG(), perf.getPeakBrakeG()), cx, statsY + 70f, text);
 
-        btnResetPeak.set(x + 24f, y + ch - 62f, x + cw - 24f, y + ch - 16f);
+        btnResetPeak.set(x + 22f, y + ch - 66f, x + cw - 22f, y + ch - 16f);
         paint.setColor(theme.trackBg);
         c.drawRoundRect(btnResetPeak, 12f, 12f, paint);
         text.setColor(theme.textPrimary);
-        text.setTextSize(19f);
-        c.drawText("RESET PEAKS & TIMERS", btnResetPeak.centerX(), btnResetPeak.centerY() + 7f, text);
+        text.setTextSize(22f);
+        c.drawText("RESET PEAKS & TIMERS", btnResetPeak.centerX(), btnResetPeak.centerY() + 8f, text);
     }
 
     private void drawDriveCard(Canvas c, float x, float y, float cw, float ch, SportCockpitTheme theme, long now) {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(theme.cardBg);
-        c.drawRoundRect(new RectF(x, y, x + cw, y + ch), 20f, 20f, paint);
+        tmpRect.set(x, y, x + cw, y + ch);
+        c.drawRoundRect(tmpRect, 20f, 20f, paint);
 
         TelemetrySample spd = bus.resolveReal(TelemetrySample.CH_SPEED_MPS, now);
         TelemetrySample alt = bus.resolveReal(TelemetrySample.CH_ALTITUDE_M, now);
@@ -253,22 +281,23 @@ public final class SportCockpitView extends View {
 
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(18f);
-        c.drawText("SPEED & NAVIGATION TELEMETRY", x + 22f, y + 34f, text);
+        text.setTextSize(20f);
+        c.drawText("SPEED & TELEMETRY", x + 22f, y + 36f, text);
 
         text.setColor(spd.isUsable(now) ? 0xFF22C55E : 0xFFF59E0B);
         text.setTextAlign(Paint.Align.RIGHT);
-        c.drawText(spd.sourceLabel() + " " + spd.statusBadge(now), x + cw - 22f, y + 34f, text);
+        text.setTextSize(20f);
+        c.drawText(spd.sourceLabel() + " " + spd.statusBadge(now), x + cw - 22f, y + 36f, text);
 
         // Big central digital speed
         text.setColor(theme.textPrimary);
         text.setTextAlign(Paint.Align.CENTER);
         text.setTextSize(96f);
-        c.drawText(spd.isUsable(now) ? String.valueOf(dispSpd) : "--", x + cw * 0.5f, y + 148f, text);
+        c.drawText(spd.isUsable(now) ? String.valueOf(dispSpd) : "--", x + cw * 0.5f, y + 144f, text);
 
         text.setColor(theme.accent);
-        text.setTextSize(22f);
-        c.drawText(kmh ? "KM/H" : "MPH", x + cw * 0.5f, y + 180f, text);
+        text.setTextSize(24f);
+        c.drawText(kmh ? "KM/H" : "MPH", x + cw * 0.5f, y + 178f, text);
 
         // Altitude + Compass + OEM Speed Limit row (with unit conversion & staleness guard)
         TelemetrySample lim = bus.resolveReal(TelemetrySample.CH_SPEED_LIMIT, now);
@@ -279,47 +308,50 @@ public final class SportCockpitView extends View {
         String dirTxt = bear.isUsable(now) ? CockpitLogic.compassHeading((float) bear.value) + " (" + Math.round(bear.value) + "\u00B0)" : "--";
         String limTxt = limVal > 0 ? ("  |  LIM " + limVal) : "";
         text.setColor(overLim ? 0xFFFF0033 : theme.textPrimary);
-        text.setTextSize(20f);
-        c.drawText("ALT " + altTxt + "  |  HDG " + dirTxt + limTxt, x + cw * 0.5f, y + 216f, text);
+        text.setTextSize(22f);
+        c.drawText("ALT " + altTxt + "  |  HDG " + dirTxt + limTxt, x + cw * 0.5f, y + 214f, text);
 
         // $0 Native GPS Performance Timers (100% real GPS + OEM G-Force, zero simulated values)
         PerformanceTelemetryLogic perf = bus.performance();
-        float boxTop = y + 236f;
+        float boxTop = y + 232f;
         float boxBottom = y + ch - 82f;
-        RectF perfBox = new RectF(x + 18f, boxTop, x + cw - 18f, boxBottom);
+        float boxLeft = x + 18f;
+        float boxRight = x + cw - 18f;
+        tmpRect.set(boxLeft, boxTop, boxRight, boxBottom);
         paint.setColor(theme.surfaceBg);
-        c.drawRoundRect(perfBox, 14f, 14f, paint);
+        c.drawRoundRect(tmpRect, 14f, 14f, paint);
 
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(15f);
-        c.drawText("PERFORMANCE TIMERS  (GPS REAL)", perfBox.left + 14f, perfBox.top + 24f, text);
+        text.setTextSize(18f);
+        c.drawText("PERFORMANCE TIMERS (GPS)", boxLeft + 14f, boxTop + 28f, text);
 
         String st = perf.stateLabel();
         text.setColor("RUN LIVE".equals(st) ? theme.accent : ("ARMED".equals(st) ? 0xFF22C55E : 0xFFF59E0B));
         text.setTextAlign(Paint.Align.RIGHT);
-        c.drawText(st, perfBox.right - 14f, perfBox.top + 24f, text);
+        text.setTextSize(18f);
+        c.drawText(st, boxRight - 14f, boxTop + 28f, text);
 
-        float cellW = (perfBox.width() - 28f) / 3f;
-        float row1Y = perfBox.top + 82f;
-        float row2Y = perfBox.top + 174f;
+        float cellW = (boxRight - boxLeft - 28f) / 3f;
+        float row1Y = boxTop + 86f;
+        float row2Y = boxTop + 180f;
         paint.setColor(0x1EFFFFFF);
-        c.drawLine(perfBox.left + 16f, perfBox.top + 128f, perfBox.right - 16f, perfBox.top + 128f, paint);
-        drawPerfCell(c, perfBox.left + 14f, row1Y, cellW,
+        c.drawLine(boxLeft + 16f, boxTop + 132f, boxRight - 16f, boxTop + 132f, paint);
+        drawPerfCell(c, boxLeft + 14f, row1Y, cellW,
             kmh ? "0-50 KM/H" : "0-30 MPH",
             PerformanceTelemetryLogic.formatTimeSec(perf.getBest0to30Ms(kmh)), "", theme);
-        drawPerfCell(c, perfBox.left + 14f + cellW, row1Y, cellW,
+        drawPerfCell(c, boxLeft + 14f + cellW, row1Y, cellW,
             kmh ? "0-100 KM/H" : "0-60 MPH",
             PerformanceTelemetryLogic.formatTimeSec(perf.getBest0to60Ms(kmh)), "", theme);
-        drawPerfCell(c, perfBox.left + 14f + cellW * 2f, row1Y, cellW,
+        drawPerfCell(c, boxLeft + 14f + cellW * 2f, row1Y, cellW,
             kmh ? "100-0 BRK" : "60-0 BRK",
             PerformanceTelemetryLogic.formatDist(perf.getBestBrakeDistM(), kmh), "", theme);
 
-        drawPerfCell(c, perfBox.left + 14f, row2Y, cellW * 1.5f,
+        drawPerfCell(c, boxLeft + 14f, row2Y, cellW * 1.5f,
             "1/8 MILE",
             PerformanceTelemetryLogic.formatTimeSec(perf.getBestEighthMs()),
             PerformanceTelemetryLogic.formatTrap(perf.getBestEighthTrapMps(), kmh), theme);
-        drawPerfCell(c, perfBox.left + 14f + cellW * 1.5f, row2Y, cellW * 1.5f,
+        drawPerfCell(c, boxLeft + 14f + cellW * 1.5f, row2Y, cellW * 1.5f,
             "1/4 MILE",
             PerformanceTelemetryLogic.formatTimeSec(perf.getBestQuarterMs()),
             PerformanceTelemetryLogic.formatTrap(perf.getBestQuarterTrapMps(), kmh), theme);
@@ -329,68 +361,72 @@ public final class SportCockpitView extends View {
         TelemetrySample boost = bus.resolveReal(TelemetrySample.CH_BOOST_PSI, now);
         TelemetrySample cool = bus.resolveReal(TelemetrySample.CH_COOLANT_C, now);
 
-        RectF engBox = new RectF(x + 18f, y + ch - 70f, x + cw - 18f, y + ch - 16f);
+        float engLeft = x + 18f, engTop = y + ch - 70f, engRight = x + cw - 18f, engBottom = y + ch - 16f;
+        float engCenterY = (engTop + engBottom) * 0.5f;
+        tmpRect.set(engLeft, engTop, engRight, engBottom);
         paint.setColor(theme.surfaceBg);
-        c.drawRoundRect(engBox, 12f, 12f, paint);
+        c.drawRoundRect(tmpRect, 12f, 12f, paint);
 
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(14f);
-        c.drawText("OBD-II", engBox.left + 12f, engBox.centerY() + 5f, text);
+        text.setTextSize(18f);
+        c.drawText("OBD-II", engLeft + 14f, engCenterY + 7f, text);
 
         text.setColor(theme.textPrimary);
         text.setTextAlign(Paint.Align.RIGHT);
-        text.setTextSize(19f);
+        text.setTextSize(22f);
         String line = (boost.isUsable(now) ? String.format(Locale.US, "%.1f PSI", boost.value) : "-- PSI")
             + "  |  " + (rpm.isUsable(now) ? Math.round(rpm.value) + " RPM" : "-- RPM")
             + "  |  " + (cool.isUsable(now) ? Math.round(cool.value) + "C" : "--C");
-        c.drawText(line, engBox.right - 12f, engBox.centerY() + 6f, text);
+        c.drawText(line, engRight - 14f, engCenterY + 7f, text);
     }
 
     private void drawPerfCell(Canvas c, float x, float y, float w, String label, String val, String sub, SportCockpitTheme theme) {
         float cx = x + w * 0.5f;
         text.setTextAlign(Paint.Align.CENTER);
         text.setColor(theme.textMuted);
-        text.setTextSize(13f);
-        c.drawText(label, cx, y - 18f, text);
+        text.setTextSize(18f);
+        c.drawText(label, cx, y - 22f, text);
         text.setColor(val.startsWith("--") ? 0xFF64748B : theme.textPrimary);
-        text.setTextSize(26f);
+        text.setTextSize(30f);
         c.drawText(val, cx, y + 12f, text);
         if (sub != null && !sub.isEmpty()) {
             text.setColor(theme.accent);
-            text.setTextSize(14f);
-            c.drawText(sub, cx, y + 30f, text);
+            text.setTextSize(18f);
+            c.drawText(sub, cx, y + 34f, text);
         }
     }
 
     private void drawControlHealthCard(Canvas c, float x, float y, float cw, float ch, SportCockpitTheme theme, long now) {
         paint.setStyle(Paint.Style.FILL);
         paint.setColor(theme.cardBg);
-        c.drawRoundRect(new RectF(x, y, x + cw, y + ch), 20f, 20f, paint);
+        tmpRect.set(x, y, x + cw, y + ch);
+        c.drawRoundRect(tmpRect, 20f, 20f, paint);
 
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(18f);
-        c.drawText("MID CLUSTER DESIGNS (120\u00D7120 NATIVE)", x + 22f, y + 34f, text);
+        text.setTextSize(21f);
+        c.drawText("CLUSTER MID DESIGNS (120\u00D7120)", x + 22f, y + 36f, text);
 
         float bw = (cw - 56f) * 0.5f;
-        float bh = 54f;
-        drawModeBtn(c, btnMode5, x + 20f, y + 52f, bw, bh, "G + SPEED", SportCockpitMidRenderer.MID_SPORT_G_SPEED, theme);
-        drawModeBtn(c, btnMode6, x + 36f + bw, y + 52f, bw, bh, "G-RADAR PRO", SportCockpitMidRenderer.MID_G_RADAR_PRO, theme);
-        drawModeBtn(c, btnMode7, x + 20f, y + 118f, cw - 40f, bh, "IDS PERF BAR", SportCockpitMidRenderer.MID_IDS_PERF_BAR, theme);
+        float bh = 58f;
+        drawModeBtn(c, btnMode5, x + 20f, y + 54f, bw, bh, "G + SPEED", SportCockpitMidRenderer.MID_SPORT_G_SPEED, theme);
+        drawModeBtn(c, btnMode6, x + 36f + bw, y + 54f, bw, bh, "G-RADAR PRO", SportCockpitMidRenderer.MID_G_RADAR_PRO, theme);
+        drawModeBtn(c, btnMode7, x + 20f, y + 124f, cw - 40f, bh, "IDS PERF BAR", SportCockpitMidRenderer.MID_IDS_PERF_BAR, theme);
 
-        // Telemetry Health Table
-        float hy = y + 206f;
+        // Telemetry Health Table (large automotive-grade typography readable from driver seat)
+        float hy = y + 224f;
         text.setColor(theme.textMuted);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(16f);
-        c.drawText("TELEMETRY BUS HEALTH", x + 22f, hy, text);
-        hy += 28f;
-        drawHealthRow(c, x + 22f, cw - 44f, hy, "G-Force", bus.resolveReal(TelemetrySample.CH_G_FORCE, now), now, theme); hy += 28f;
-        drawHealthRow(c, x + 22f, cw - 44f, hy, "Speed", bus.resolveReal(TelemetrySample.CH_SPEED_MPS, now), now, theme); hy += 28f;
-        drawHealthRow(c, x + 22f, cw - 44f, hy, "IDS Mode", bus.resolveReal(TelemetrySample.CH_IDS_MODE, now), now, theme); hy += 28f;
-        drawHealthRow(c, x + 22f, cw - 44f, hy, "Solar", bus.resolveReal(TelemetrySample.CH_SOLAR_ELEVATION, now), now, theme); hy += 26f;
-        drawHealthRow(c, x + 22f, cw - 44f, hy, "OEM Limit", bus.resolveReal(TelemetrySample.CH_SPEED_LIMIT, now), now, theme); hy += 26f;
+        text.setTextSize(21f);
+        c.drawText("TELEMETRY SENSORS", x + 22f, hy, text);
+        hy += 42f;
+        float rowStep = 44f;
+        drawHealthRow(c, x + 22f, cw - 44f, hy, "G-Force", bus.resolveReal(TelemetrySample.CH_G_FORCE, now), now, theme); hy += rowStep;
+        drawHealthRow(c, x + 22f, cw - 44f, hy, "Speed", bus.resolveReal(TelemetrySample.CH_SPEED_MPS, now), now, theme); hy += rowStep;
+        drawHealthRow(c, x + 22f, cw - 44f, hy, "IDS Mode", bus.resolveReal(TelemetrySample.CH_IDS_MODE, now), now, theme); hy += rowStep;
+        drawHealthRow(c, x + 22f, cw - 44f, hy, "Solar", bus.resolveReal(TelemetrySample.CH_SOLAR_ELEVATION, now), now, theme); hy += rowStep;
+        drawHealthRow(c, x + 22f, cw - 44f, hy, "OEM Limit", bus.resolveReal(TelemetrySample.CH_SPEED_LIMIT, now), now, theme); hy += rowStep;
         drawHealthRow(c, x + 22f, cw - 44f, hy, "OBD-II", bus.resolveReal(TelemetrySample.CH_RPM, now), now, theme);
     }
 
@@ -400,20 +436,21 @@ public final class SportCockpitView extends View {
         c.drawRoundRect(r, 12f, 12f, paint);
         text.setColor(Color.WHITE);
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(18f);
-        c.drawText(label, r.centerX(), r.centerY() + 6f, text);
+        text.setTextSize(21f);
+        c.drawText(label, r.centerX(), r.centerY() + 8f, text);
     }
 
     private void drawHealthRow(Canvas c, float x, float w, float y, String name, TelemetrySample s, long now, SportCockpitTheme theme) {
         text.setColor(theme.textPrimary);
         text.setTextAlign(Paint.Align.LEFT);
-        text.setTextSize(17f);
+        text.setTextSize(24f);
         c.drawText(name, x, y, text);
 
         String status = s.statusBadge(now);
         text.setColor("LIVE".equals(status) ? 0xFF22C55E : ("SIM".equals(status) ? 0xFFF59E0B : 0xFF94A3B8));
         text.setTextAlign(Paint.Align.RIGHT);
-        String detail = s.sourceLabel() + " | " + status + (s.updateHz > 0.05f ? String.format(Locale.US, " %.1fHz", s.updateHz) : "");
+        text.setTextSize(23f);
+        String detail = s.sourceLabel() + " \u00B7 " + status + (s.updateHz > 0.05f ? String.format(Locale.US, " %.1fHz", s.updateHz) : "");
         c.drawText(detail, x + w, y, text);
     }
 

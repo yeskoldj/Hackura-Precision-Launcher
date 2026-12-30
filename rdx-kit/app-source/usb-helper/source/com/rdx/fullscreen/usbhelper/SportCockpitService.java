@@ -74,7 +74,7 @@ public final class SportCockpitService extends Service {
     };
     private WindowManager wm;
     private SportCockpitView view;
-    private boolean lcdNight = true;
+    private volatile boolean lcdNight = true;
     private boolean simEnabled = false;
     private int currentMidMode = SportCockpitMidRenderer.MID_SPORT_G_SPEED;
 

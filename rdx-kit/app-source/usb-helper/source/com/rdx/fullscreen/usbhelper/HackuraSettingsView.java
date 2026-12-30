@@ -630,9 +630,9 @@ final class HackuraSettingsView extends LinearLayout {
                         }
                     }),
                 toggleTile("Continuous Recording", DiagRecorder.uiSummary(ctx),
-                    AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC), new OnClickListener() {
+                    AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC) || CommunityVehicle.active(), new OnClickListener() {
                         @Override public void onClick(View v) {
-                            boolean next = !AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC);
+                            boolean next = !CommunityVehicle.active() && !AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC);
                             DiagRecorder.setEnabled(ctx, next, "settings-toggle");
                             log("SETTINGS_CONTINUOUS_DIAG_REC=" + next);
                             handler.postDelayed(new Runnable() { public void run() { if (page == DEVELOPER) refresh(); } }, 350);

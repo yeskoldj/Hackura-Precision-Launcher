@@ -133,7 +133,39 @@ def main() -> int:
     preview_block = launcher[launcher.index("class AppPanelPreviewView"):launcher.index("class AppPanelPreviewView") + 7000]
     assert preview_block.count("Typeface.create(") == 2, f"Expected only 2 static PREVIEW_BOLD Typeface.create calls, found {preview_block.count('Typeface.create(')}"
 
-    print("[OK] OEM IDS yield/restore, Dynamic Mode lag mitigation & Wireless AA GPU freeze safeguards verified.")
+    # Head-unit lightweighting & Sport View readability regression guards
+    assert "public void setClockPaused(boolean paused)" in launcher and "if (clockPaused) return;" in launcher, \
+        "CarLauncherView must support pausing clockTick while hidden behind fullscreen AA"
+    assert "launcherView.setClockPaused(!launcherShown);" in overlay, \
+        "AaOverlayService must pause launcher clockTick whenever launcher is not visibly active"
+
+    sport_view = (VEH_SRC / "SportCockpitView.java").read_text(encoding="utf-8")
+    on_draw_part = sport_view[sport_view.index("protected void onDraw("):]
+    assert "new RectF(" not in on_draw_part and "Typeface.create(" not in on_draw_part, \
+        "SportCockpitView.onDraw must have zero RectF/Typeface allocations"
+    assert "protected void onVisibilityChanged(" in sport_view and "syncTicker();" in sport_view, \
+        "SportCockpitView must stop its animation ticker when hidden (sportOverlay GONE)"
+    health_row = sport_view[sport_view.index("private void drawHealthRow("):]
+    assert "setTextSize(24f)" in health_row and "setTextSize(23f)" in health_row, \
+        "SportCockpitView right-column telemetry rows must use automotive-readable >=23f typography"
+
+    mid_rnd = (VEH_SRC / "SportCockpitMidRenderer.java").read_text(encoding="utf-8")
+    mid_draw_part = mid_rnd[mid_rnd.index("private static void drawSplitGSpeed("):]
+    assert "new Paint(" not in mid_draw_part and "new RectF(" not in mid_draw_part and "Typeface.create(" not in mid_draw_part, \
+        "SportCockpitMidRenderer draw methods must reuse Paint/RectF/Typeface (zero per-frame GC)"
+    assert "public static String sportFrameSignature(" in mid_rnd, "SportCockpitMidRenderer missing sportFrameSignature dirty-check"
+
+    nav_bridge = (VEH_SRC / "HondaNavBridge.java").read_text(encoding="utf-8")
+    assert "pushGaugeFrame(false);" in nav_bridge and "sportMode ? 200L" in nav_bridge and "sportFrameSignature(" in nav_bridge, \
+        "HondaNavBridge must use 200ms cadence and sportFrameSignature dirty-check for Sport MID"
+
+    sport_svc = (VEH_SRC / "SportCockpitService.java").read_text(encoding="utf-8")
+    watcher = (VEH_SRC / "NightModeWatcher.java").read_text(encoding="utf-8")
+    assert "nightWatcher.start();" in sport_svc and "listeners.remove(this)" in watcher
+    assert "if (!listeners.isEmpty()) return true;" in watcher and "dispatch(reported)" in watcher
+
+
+    print("[OK] OEM IDS yield/restore, Dynamic Mode lag mitigation, Sport View readability & head-unit lightweighting safeguards verified.")
     return 0
 
 
