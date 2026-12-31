@@ -200,9 +200,13 @@ final class AppSettings {
     }
 
     /** Back to the defaults: options on, test switches off, standard density, volume display on, medium panel. */
+    /** Pictures per second asked from Android Auto: 60 (Smooth) or 30 (Performance, half the work). Applies on the next connection. */
+    static int videoFps(Context c) { return prefs(c).getInt("video_fps", 60) == 30 ? 30 : 60; }
+    static boolean setVideoFps(Context c, int fps) { return prefs(c).edit().putInt("video_fps", fps == 30 ? 30 : 60).commit(); }
+
     static boolean resetAll(Context c) {
         SharedPreferences.Editor e = prefs(c).edit().putInt("dpi", DPI_DEFAULT)
-            .putBoolean("volume_display", true).putInt("volume_size", VOLUME_SIZE_DEFAULT).putInt("night_override", 0);
+            .putBoolean("volume_display", true).putInt("volume_size", VOLUME_SIZE_DEFAULT).putInt("night_override", 0).putInt("video_fps", 60);
         for (String o : OPTIONS) e.putBoolean(o, true);
         for (String f : FEATURES) e.putBoolean(f, false);
         return e.commit();

@@ -56,13 +56,26 @@ public class CheckCrop {
     if (!NavMapCrop.blank(px) || !NavMapCrop.blank(null)) throw new AssertionError("black frame");
     for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | ((i % 200) * 0x010101);
     if (NavMapCrop.blank(px)) throw new AssertionError("real map");
-    int[] gap = new int[NavMapCrop.SHOT_H];
-    java.util.Arrays.fill(gap, 0xFF000000);
-    if (NavMapCrop.left(gap) != NavMapCrop.LEFT) throw new AssertionError("split screen");
+    int w = NavMapCrop.GAP_W; int[] gap = new int[w * NavMapCrop.SHOT_H];
+    for (int start : new int[]{2, 5}) for (int color : new int[]{0xFF000000, 0xFFE8EAED}) {
+      for (int i = 0; i < gap.length; i++) gap[i] = i % w >= start && i % w < start + 3 ? color : 0xFF000000 | (90 + (i / w) % 120) * 0x010101;
+      if (NavMapCrop.left(gap, color) != NavMapCrop.LEFT) throw new AssertionError("split screen " + start);
+    }
     java.util.Arrays.fill(gap, 0xFF1D2C3A);
-    if (NavMapCrop.left(gap) != NavMapCrop.LEFT_FULL) throw new AssertionError("full screen at night");
-    for (int y = 0; y < gap.length; y++) gap[y] = y % 3 == 0 ? 0xFF000000 : 0xFFF2EFE9;
-    if (NavMapCrop.left(gap) != NavMapCrop.LEFT_FULL) throw new AssertionError("full screen by day");
+    if (NavMapCrop.left(gap, 0xFF000000) != NavMapCrop.LEFT_FULL) throw new AssertionError("full screen at night");
+    for (int i = 0; i < gap.length; i++) gap[i] = (i / w) % 9 == 0 ? 0xFF9AA0A6 : 0xFFF2EFE9;
+    if (NavMapCrop.left(gap, 0xFFF2EFE9) != NavMapCrop.LEFT_FULL) throw new AssertionError("full screen by day");
+    if (NavMapCrop.changed(px, px.clone()) || !NavMapCrop.changed(null, px)) throw new AssertionError("same picture");
+    int[] moved = px.clone(); for (int i = 0; i < 2000; i++) moved[i] ^= 0x00808080;
+    if (!NavMapCrop.changed(px, moved)) throw new AssertionError("moved map");
+    NavMapCrop.Pace pace = new NavMapCrop.Pace();
+    for (int i = 0; i < 40; i++) pace.took(15);
+    if (pace.waitMs() != NavMapCrop.Pace.MIN_MS) throw new AssertionError("fast unit " + pace.waitMs());
+    pace.took(200); if (pace.waitMs() < 900) throw new AssertionError("must back off");
+    for (int i = 0; i < 40; i++) pace.took(15);
+    if (pace.waitMs() != NavMapCrop.Pace.MIN_MS) throw new AssertionError("one slow reading must not last");
+    for (int i = 0; i < 40; i++) pace.took(70);
+    if (pace.waitMs() < 1300) throw new AssertionError("slow unit must rest");
     if (NavMapCrop.LEFT_FULL + NavMapCrop.SIZE > 635) throw new AssertionError("full screen crop leaves the map");
   }
 }

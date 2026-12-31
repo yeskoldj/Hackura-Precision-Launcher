@@ -49,7 +49,7 @@ public final class HondaNavProviderService extends Service {
     static volatile boolean liveNavSpeed = true;
     /** What the cluster shows while navigating. The HUD receives the same picture. */
     static final int NAV_VIEW_ARROW = 0, NAV_VIEW_MAP = 1;
-    static final long NAV_MAP_MAX_AGE_MS = 2500L;
+    static final long NAV_MAP_MAX_AGE_MS = 5000L;
     static volatile int liveNavView = NAV_VIEW_ARROW;
     static volatile Bitmap liveNavMap;
     static volatile long liveNavMapAt;
@@ -287,8 +287,8 @@ public final class HondaNavProviderService extends Service {
         Canvas c = new Canvas(bmp);
         c.drawBitmap(map, null, new RectF(0f, 0f, w, h), new Paint(Paint.FILTER_BITMAP_FLAG));
         Paint plate = new Paint(Paint.ANTI_ALIAS_FLAG);
-        plate.setColor(0xD9000000);
-        float r = w * 0.07f, side0 = w * 0.44f;
+        plate.setColor(0xB3000000);
+        float r = w * 0.07f, side0 = w * 0.32f;
         c.drawRoundRect(new RectF(0f, 0f, side0, side0), r, r, plate);
         int a = Math.round(side0);
         Bitmap arrow = renderTurnArrowBitmap(a, a, event, side, turnNumber, accent, false, 0, kmh, -1);

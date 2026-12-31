@@ -134,7 +134,6 @@ final class HondaNavBridge {
         if (now - lastDistAt < NavCue.MAX_FILL_MS) scheduleCue();
     }};
 
-    private static final long MAP_TICK_MS = 500L, MAP_TICK_SLOW_MS = 1500L;
     private boolean mapScheduled;
     /** Refreshes the Mini Map while guidance is active and that view is selected. Stops itself otherwise. */
     private final Runnable mapTick = new Runnable() { public void run() {
@@ -154,7 +153,7 @@ final class HondaNavBridge {
     private void scheduleMap() {
         if (mapScheduled || HondaNavProviderService.liveNavView != HondaNavProviderService.NAV_VIEW_MAP) return;
         mapScheduled = true;
-        worker.postDelayed(mapTick, AaOverlayService.navMapSlow ? MAP_TICK_SLOW_MS : MAP_TICK_MS);
+        worker.postDelayed(mapTick, AaOverlayService.navMapPace.waitMs());
     }
 
     // Live GPS + sprint + trip state for Cluster MID Gauge (managed on worker thread)

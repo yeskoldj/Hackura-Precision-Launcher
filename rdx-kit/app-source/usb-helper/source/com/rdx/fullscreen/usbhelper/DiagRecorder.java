@@ -469,7 +469,7 @@ final class DiagRecorder {
                     long heapMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L);
                     CommunityStats stats=CommunityVehicle.current();
                     if (stats!=null) stats.sample(cpuPct,mem[0],mem[1],heapMb,net[0],net[1]);
-                    String line = "cpu=" + cpuPct + "% memAvail=" + mem[0] + "/" + mem[1] + "MB heap=" + heapMb
+                    String line = "cpu=" + cpuPct + "% hackura=" + ownPct + "% memAvail=" + mem[0] + "/" + mem[1] + "MB heap=" + heapMb
                         + "MB wifiDrops+=" + net[0] + " tcpRetrans+=" + net[1];
                     enqueueDirect("SYS_HB", line);
                     if (cpuPct >= 92 || (mem[1] > 0 && mem[0] > 0 && mem[0] < 90)) {
@@ -479,6 +479,18 @@ final class DiagRecorder {
                     return;
                 } catch (Throwable ignored) { }
             }
+        }
+
+        private int ownPct = -1;
+        private long prevOwn = -1L;
+
+        /** User plus system ticks of this process: fields 14 and 15 of /proc/self/stat. */
+        private long ownCpuTicks() {
+            String line = readFirstLine("/proc/self/stat");
+            int end = line == null ? -1 : line.lastIndexOf(')');
+            if (end < 0) return -1L;
+            String[] f = line.substring(end + 1).trim().split("\\s+");
+            try { return Long.parseLong(f[11]) + Long.parseLong(f[12]); } catch (RuntimeException e) { return -1L; }
         }
 
         private int sampleCpuPercent() {
@@ -500,6 +512,11 @@ final class DiagRecorder {
                 long di = Math.max(0L, idle - prevCpuIdle);
                 pct = (int) Math.max(0L, Math.min(100L, ((dt - di) * 100L) / dt));
             }
+            // Hackura's own share of the same period, on the same 0-100 scale, to tell our load from the rest of the car.
+            long own = ownCpuTicks();
+            ownPct = prevOwn >= 0L && own >= prevOwn && prevCpuTotal >= 0L && total > prevCpuTotal
+                ? (int) Math.min(100L, (own - prevOwn) * 100L / (total - prevCpuTotal)) : -1;
+            prevOwn = own;
             prevCpuTotal = total;
             prevCpuIdle = idle;
             return pct;

@@ -894,7 +894,8 @@ public final class AaSessionService extends Service
             // Video service (ID 1) — 1920x1080 nominal with 360px margin = 1920x720 active
             videoSink = new VideoSink(this);
             int layoutDpi = features.dpi;
-            videoSink.initialize(receiver.handle(), DPI, layoutDpi);
+            int videoFps = AppSettings.videoFps(this);
+            videoSink.initialize(receiver.handle(), DPI, layoutDpi, videoFps);
             log("SETTINGS_APPLIED layoutDpi=" + layoutDpi);
             receiver.register(videoSink);
 
@@ -977,7 +978,7 @@ public final class AaSessionService extends Service
             decoder.surface(surface);
 
             log("Protocol stack initialized: receiver + video + input + sensors + 2×audio + mic + decoder");
-            log("LOCAL_CONFIG index0 enum3 1920x1080 margins0/360 active1920x720 dpi" + features.dpi + " fps60");
+            log("LOCAL_CONFIG index0 enum3 1920x1080 margins0/360 active1920x720 dpi" + features.dpi + " fps" + videoFps);
 
             if (pendingSocket != null) {
                 // T200: AA over Wi-Fi (phone head-unit server); same GAL framing as USB.

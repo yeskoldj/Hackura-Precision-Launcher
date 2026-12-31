@@ -257,6 +257,14 @@ final class HackuraSettingsView extends LinearLayout {
                             refresh();
                         }
                     }));
+        final boolean light = AppSettings.videoFps(ctx) == 30;
+        screen.add(valueTile("Android Auto Video", light ? "30 fps, less work for the car" : "60 fps, more fluid but heavier",
+            light ? "Performance" : "Smooth", new OnClickListener() {
+                @Override public void onClick(View v) {
+                    log("SETTINGS_VIDEO_FPS=" + (light ? 60 : 30) + " ok=" + AppSettings.setVideoFps(ctx, light ? 60 : 30));
+                    refresh();
+                }
+            }));
         screen.add(featureToggleTile("Separate Navigation Volume", "Voice directions get their own volume", AppSettings.NAV_VOLUME));
         screen.add(toggleTile("Volume Popup", "Style is in Cockpit Menu > Appearance",
                 AppSettings.volumeDisplay(ctx), new OnClickListener() {

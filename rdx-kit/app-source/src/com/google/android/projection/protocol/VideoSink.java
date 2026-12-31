@@ -23,12 +23,14 @@ public final class VideoSink {
     public void initialize(long receiver,int realDpi) { initialize(receiver,realDpi,229); }
     /** layoutDpi is what Android Auto uses to size its UI (higher = bigger elements). */
     private int layoutDpi=229;
-    public void initialize(long receiver,int realDpi,int layoutDpi) {
+    public void initialize(long receiver,int realDpi,int layoutDpi) { initialize(receiver,realDpi,layoutDpi,60); }
+    /** fps: 60, or 30 to give the head unit half the pictures to decode and draw. The fallback stays as stock. */
+    public void initialize(long receiver,int realDpi,int layoutDpi,int fps) {
         this.layoutDpi=layoutDpi;
         if(nativeInit(1,receiver,false)!=0) throw new IllegalStateException("Video nativeInit rejected");
         created=true; nativeSetMaxUnackedFrames(16);
         // Candidate A, index0: VIDEO_1920x1080 enum3, active1920x720, total height margin360.
-        nativeAddSupportedConfiguration(3,60,0,360,layoutDpi,realDpi,0,10000);
+        nativeAddSupportedConfiguration(3,fps==30?30:60,0,360,layoutDpi,realDpi,0,10000);
         // Unchanged stock fallback, index1: VIDEO_800x480 enum1, active800x430.
         nativeAddSupportedConfiguration(1,60,0,50,143,realDpi,0,10000);
         nativeSetCodecType(3); // MEDIA_CODEC_VIDEO_H264_BP

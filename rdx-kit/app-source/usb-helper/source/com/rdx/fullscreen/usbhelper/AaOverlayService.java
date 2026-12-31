@@ -3139,9 +3139,11 @@ public final class AaOverlayService extends Service {
         Log.i(TAG, "MIRROR_LAYER_SHOWN " + width + "x" + height + " fill=" + fill);
     }
 
-    /** Reading the picture back took too long on this head unit: ask for it less often. */
-    static volatile boolean navMapSlow;
+    /** Adapts to how long this head unit really takes; one slow reading no longer slows the map for the whole drive. */
+    static final NavMapCrop.Pace navMapPace = new NavMapCrop.Pace();
     private Bitmap navMapShot;
+    private int[] navMapLast;
+    private int navMapReads, navMapPushes;
 
     /** Cuts the area around the car from the Android Auto map for the cluster. Nothing is stored or sent anywhere. */
     static void captureNavMap(final Handler replyOn, final Runnable ready) {
@@ -3153,18 +3155,24 @@ public final class AaOverlayService extends Service {
                 long before = SystemClock.elapsedRealtime();
                 if (s.navMapShot == null) s.navMapShot = Bitmap.createBitmap(NavMapCrop.SHOT_W, NavMapCrop.SHOT_H, Bitmap.Config.ARGB_8888);
                 s.textureView.getBitmap(s.navMapShot);
+                navMapPace.took(SystemClock.elapsedRealtime() - before);
+                if (++s.navMapReads % 60 == 0) Log.i("RDX.MID", "NAV_MAP_PACE readMs=" + navMapPace.averageMs()
+                    + " everyMs=" + navMapPace.waitMs() + " reads=" + s.navMapReads + " pushes=" + s.navMapPushes);
+                int[] gap = new int[NavMapCrop.GAP_W * NavMapCrop.SHOT_H];
+                s.navMapShot.getPixels(gap, 0, NavMapCrop.GAP_W, NavMapCrop.GAP_X, 0, NavMapCrop.GAP_W, NavMapCrop.SHOT_H);
+                int canvas = s.navMapShot.getPixel(NavMapCrop.SHOT_W - 1, NavMapCrop.SHOT_H / 2);
                 int[] px = new int[NavMapCrop.SIZE * NavMapCrop.SIZE];
-                int[] gap = new int[NavMapCrop.SHOT_H];
-                s.navMapShot.getPixels(gap, 0, 1, NavMapCrop.GAP_X, 0, 1, NavMapCrop.SHOT_H);
-                s.navMapShot.getPixels(px, 0, NavMapCrop.SIZE, NavMapCrop.left(gap), NavMapCrop.TOP, NavMapCrop.SIZE, NavMapCrop.SIZE);
-                long took = SystemClock.elapsedRealtime() - before;
-                if (took > 60L && !navMapSlow) { navMapSlow = true; Log.i("RDX.MID", "NAV_MAP_SLOW readbackMs=" + took); }
+                s.navMapShot.getPixels(px, 0, NavMapCrop.SIZE, NavMapCrop.left(gap, canvas), NavMapCrop.TOP, NavMapCrop.SIZE, NavMapCrop.SIZE);
                 if (NavMapCrop.blank(px)) return;
-                HondaNavProviderService.liveNavMap = Bitmap.createBitmap(px, NavMapCrop.SIZE, NavMapCrop.SIZE, Bitmap.Config.ARGB_8888);
+                boolean fresh = HondaNavProviderService.liveNavMap == null || NavMapCrop.changed(s.navMapLast, px);
                 HondaNavProviderService.liveNavMapAt = SystemClock.elapsedRealtime();
+                if (!fresh) return; // same picture (stopped car): the cluster keeps the one it has
+                s.navMapLast = px;
+                s.navMapPushes++;
+                HondaNavProviderService.liveNavMap = Bitmap.createBitmap(px, NavMapCrop.SIZE, NavMapCrop.SIZE, Bitmap.Config.ARGB_8888);
                 replyOn.post(ready);
             } catch (RuntimeException | OutOfMemoryError e) {
-                navMapSlow = true;
+                navMapPace.took(200L);
                 Log.w("RDX.MID", "NAV_MAP_FAILED " + e.getClass().getSimpleName());
             }
         }});
