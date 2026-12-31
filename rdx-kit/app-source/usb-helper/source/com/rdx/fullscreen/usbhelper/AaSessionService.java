@@ -1432,6 +1432,8 @@ public final class AaSessionService extends Service
     }
 
     private void readLoop() {
+        // It carries the music as well as the picture: keep it ahead of screens and menus.
+        try { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DISPLAY); } catch (RuntimeException ignored) { }
         byte[] data = new byte[65544];
         int frameCount = 0;
         lastGalMs = SystemClock.uptimeMillis();

@@ -16,4 +16,11 @@ public final class PcmFrames {
         }
         return true;
     }
+    /** Shortest silence worth reporting, and the longest gap between two checks that still counts as playing. */
+    static final long GAP_MIN_MS = 80L, GAP_WINDOW_MS = 3000L;
+    /** Pure, host-tested: milliseconds of silence between two checks of the playback head; 0 when none or not comparable. */
+    public static long lostMs(long wallMs, long playedMs) {
+        long lost = wallMs - playedMs;
+        return wallMs <= 0 || wallMs > GAP_WINDOW_MS || playedMs < 0 || lost < GAP_MIN_MS ? 0 : lost;
+    }
 }

@@ -263,7 +263,12 @@ public final class AudioSink {
         Log.i(TAG,"Audio guidance drained id="+serviceId+" session="+session+" playedBytes="+played);
     }
 
+    private long gapWallMs, gapHeadMs; // worker thread only
+    private int gapGen = -1;
+
     private void playLoop(){
+        // Audio must not wait behind maps and menus when the processor is full.
+        try{android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_AUDIO);}catch(RuntimeException e){Log.w(TAG,"AUDIO_PRIORITY_REFUSED id="+serviceId);}
         try{
             while(!stopping){
                 if(PREBUFFER_MS>0 && audioType!=1 && !primed){
@@ -373,12 +378,15 @@ public final class AudioSink {
                         long trackMs=(sampleRate>0 && framesSinceFlush>head)?(framesSinceFlush-head)*1000L/sampleRate:0;
                         long playedMs=sampleRate>0?head*1000L/sampleRate:0;
                         Log.i(TAG,"AUDIO_LATENCY id="+serviceId+" presMs="+presentationLatencyMs()+" trackMs="+trackMs+" queuedMs="+queuedMs()+" playedMs="+playedMs+" resyncedGen="+resyncFiredGen);
+                        long lost=gapGen==gen && gapHeadMs>0 ? PcmFrames.lostMs(nowMs-gapWallMs,playedMs-gapHeadMs) : 0;
+                        if(lost>0)Log.i(TAG,"AUDIO_UNDERRUN id="+serviceId+" lostMs="+lost+" trackMs="+trackMs+" queuedMs="+queuedMs());
+                        gapWallMs=nowMs;gapHeadMs=playedMs;gapGen=gen;
                     }
                     if(resyncFiredGen!=gen && sampleRate>0 && head>=(long)sampleRate*AUDIO_RESYNC_DELAY_MS/1000
                             && focusAllowed && frame.session==activeSession && !stopping){
                         resyncFiredGen=gen; // latch first so a caught exception cannot re-loop every write
                         if(audioGeneration.get()==gen){ // re-check: nothing bumped the generation (release/stop) since we read head
-                            try{ player.pause(); player.flush(); player.play(); framesSinceFlush=0;
+                            try{ player.pause(); player.flush(); player.play(); framesSinceFlush=0; gapGen=-1;
                                 Log.i(TAG,"T380_AUDIO_RESYNC id="+serviceId+" afterPlayedMs="+(sampleRate>0?head*1000L/sampleRate:0)); }
                             catch(IllegalStateException e){ Log.w(TAG,"T380_AUDIO_RESYNC_SKIPPED id="+serviceId+": "+e); }
                         }
