@@ -10,7 +10,19 @@ final class NavMapCrop {
     /** Columns where split screen leaves the gap between the map card and the music card (1280-1306 in full size). */
     static final int GAP_X = 425, GAP_W = 13;
 
+    /** Chosen in Cockpit Menu: how far the view moves to the left (Waze and Uber Driver draw the car further left than Google Maps). */
+    static final int[] SHIFT = { 0, 27, 46 };
+    /** Side of the square for Standard and Close. A smaller square makes the road and the car look bigger. */
+    static final int[] ZOOM = { SIZE, 100 };
+
     private NavMapCrop() { }
+
+    /** x, y and side of the square to copy, always inside the picture. */
+    static int[] area(int left, int shift, int zoom) {
+        int side = ZOOM[Math.max(0, Math.min(ZOOM.length - 1, zoom))];
+        int x = left - SHIFT[Math.max(0, Math.min(SHIFT.length - 1, shift))] + (SIZE - side) / 2;
+        return new int[] { Math.max(0, Math.min(SHOT_W - side, x)), TOP + (SIZE - side) / 2, side };
+    }
 
     /**
      * Left edge of the crop for this frame. gap = GAP_W columns from GAP_X, row by row; canvas = one pixel of the outer

@@ -51,6 +51,8 @@ public final class HondaNavProviderService extends Service {
     static final int NAV_VIEW_ARROW = 0, NAV_VIEW_MAP = 1;
     static final long NAV_MAP_MAX_AGE_MS = 5000L;
     static volatile int liveNavView = NAV_VIEW_ARROW;
+    /** Mini Map position and zoom chosen by the driver, see NavMapCrop.area. */
+    static volatile int liveNavMapShift, liveNavMapZoom;
     static volatile Bitmap liveNavMap;
     static volatile long liveNavMapAt;
     static volatile int navEvent = HondaNavBridge.STRAIGHT;

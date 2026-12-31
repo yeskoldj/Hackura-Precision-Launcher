@@ -3161,15 +3161,17 @@ public final class AaOverlayService extends Service {
                 int[] gap = new int[NavMapCrop.GAP_W * NavMapCrop.SHOT_H];
                 s.navMapShot.getPixels(gap, 0, NavMapCrop.GAP_W, NavMapCrop.GAP_X, 0, NavMapCrop.GAP_W, NavMapCrop.SHOT_H);
                 int canvas = s.navMapShot.getPixel(NavMapCrop.SHOT_W - 1, NavMapCrop.SHOT_H / 2);
-                int[] px = new int[NavMapCrop.SIZE * NavMapCrop.SIZE];
-                s.navMapShot.getPixels(px, 0, NavMapCrop.SIZE, NavMapCrop.left(gap, canvas), NavMapCrop.TOP, NavMapCrop.SIZE, NavMapCrop.SIZE);
+                int[] area = NavMapCrop.area(NavMapCrop.left(gap, canvas), HondaNavProviderService.liveNavMapShift, HondaNavProviderService.liveNavMapZoom);
+                int side = area[2];
+                int[] px = new int[side * side];
+                s.navMapShot.getPixels(px, 0, side, area[0], area[1], side, side);
                 if (NavMapCrop.blank(px)) return;
                 boolean fresh = HondaNavProviderService.liveNavMap == null || NavMapCrop.changed(s.navMapLast, px);
                 HondaNavProviderService.liveNavMapAt = SystemClock.elapsedRealtime();
                 if (!fresh) return; // same picture (stopped car): the cluster keeps the one it has
                 s.navMapLast = px;
                 s.navMapPushes++;
-                HondaNavProviderService.liveNavMap = Bitmap.createBitmap(px, NavMapCrop.SIZE, NavMapCrop.SIZE, Bitmap.Config.ARGB_8888);
+                HondaNavProviderService.liveNavMap = Bitmap.createBitmap(px, side, side, Bitmap.Config.ARGB_8888);
                 replyOn.post(ready);
             } catch (RuntimeException | OutOfMemoryError e) {
                 navMapPace.took(200L);

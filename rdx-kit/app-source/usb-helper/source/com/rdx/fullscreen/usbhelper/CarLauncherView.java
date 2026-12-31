@@ -2747,8 +2747,18 @@ public final class CarLauncherView extends FrameLayout {
             cell(navRow, "Speed", 21, Color.WHITE, 0.8f, null, false);
             choice(navRow, "Off", "cluster_nav_speed:0", setting("cluster_nav_speed", 1) == 0);
             choice(navRow, "On", "cluster_nav_speed:1", setting("cluster_nav_speed", 1) == 1);
+            if (setting("cluster_nav_view", 0) == 1) {
+                LinearLayout mapRow = row(panel, 62);
+                cell(mapRow, "Map View", 21, Color.WHITE, 0.9f, null, false);
+                choice(mapRow, "Standard", "cluster_map_shift:0", setting("cluster_map_shift", 0) == 0);
+                choice(mapRow, "Left", "cluster_map_shift:1", setting("cluster_map_shift", 0) == 1);
+                choice(mapRow, "More Left", "cluster_map_shift:2", setting("cluster_map_shift", 0) == 2);
+                cell(mapRow, "Zoom", 21, Color.WHITE, 0.7f, null, false);
+                choice(mapRow, "Standard", "cluster_map_zoom:0", setting("cluster_map_zoom", 0) == 0);
+                choice(mapRow, "Close", "cluster_map_zoom:1", setting("cluster_map_zoom", 0) == 1);
+            }
             note(panel, setting("cluster_nav_view", 0) == 1
-                ? "Mini Map copies the Android Auto screen. Keep Google Maps or Waze open there. The HUD shows the same picture."
+                ? "Keep the map on the large side of Android Auto. If your car sits on the left of the Mini Map, choose Left or More Left. The HUD shows the same picture."
                 : "The HUD shows the same picture as the cluster.");
 
             subHeader(panel, "UNITS");
@@ -3682,6 +3692,8 @@ public final class CarLauncherView extends FrameLayout {
             } catch (Throwable ignored) { }
         }
         HondaNavProviderService.liveNavView = setting("cluster_nav_view", 0);
+        HondaNavProviderService.liveNavMapShift = setting("cluster_map_shift", 0);
+        HondaNavProviderService.liveNavMapZoom = setting("cluster_map_zoom", 0);
         HondaNavBridge.configureClusterGauge(getContext(), cm, clusterTopMode(),
             setting("speed_kmh", 0) == 1, setting("cluster_trip", 0) == 1,
             setting("cluster_nav_speed", 1) == 1, setting("hours", 0) == 1, theme.accent,

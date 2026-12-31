@@ -78,6 +78,16 @@ public class CheckCrop {
     if (pace.waitMs() != NavMapCrop.Pace.MIN_MS) throw new AssertionError("one slow reading must not last");
     for (int i = 0; i < 40; i++) pace.took(70);
     if (pace.waitMs() < 1300) throw new AssertionError("slow unit must rest");
+    int[] std = NavMapCrop.area(NavMapCrop.LEFT, 0, 0);
+    if (std[0] != NavMapCrop.LEFT || std[1] != NavMapCrop.TOP || std[2] != NavMapCrop.SIZE) throw new AssertionError("Standard must not change");
+    // Marker measured at x 929-936 of 1920 in Waze and Uber Driver with the side panel open.
+    for (int z = 0; z < 2; z++) {
+      int[] s = NavMapCrop.area(NavMapCrop.LEFT, 1, z);
+      if (Math.abs((s[0] + s[2] / 2) * 3 - 932) > 12) throw new AssertionError("Left must center the car, zoom " + z);
+      if (s[1] + s[2] > NavMapCrop.TOP + NavMapCrop.SIZE) throw new AssertionError("zoom leaves the map");
+    }
+    int[] odd = NavMapCrop.area(10, 9, -3);
+    if (odd[0] < 0 || odd[2] != NavMapCrop.SIZE) throw new AssertionError("bad settings must stay inside");
     if (NavMapCrop.LEFT_FULL + NavMapCrop.SIZE > 635) throw new AssertionError("full screen crop leaves the map");
   }
 }
