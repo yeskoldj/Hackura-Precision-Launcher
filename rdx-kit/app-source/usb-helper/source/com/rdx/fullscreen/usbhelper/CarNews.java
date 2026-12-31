@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 56;
+    static final int LATEST_VEHICLE_PUBLISHED = 57;
 
     static final class Highlight {
         final String id;
@@ -58,6 +58,13 @@ final class CarNews {
     /** Synchronized with shared/release-notes.json (verified by tests/test-whats-new.py). */
     static final Highlight[] HIGHLIGHTS = {
         new Highlight(
+            "cluster_mini_map",
+            "Mini Map on the Cluster",
+            "During a route, show the live Google Maps or Waze map on the cluster with the next turn on top, or keep the turn arrow.",
+            "Open Cockpit Menu -> Cluster & Sport -> During a Route and pick Mini Map. Keep the map open on the Android Auto screen.",
+            "Cockpit Menu -> Cluster & Sport -> During a Route",
+            "gauge", "vehicle", 57, "5.6.32", false),
+        new Highlight(
             "independent_welcome",
             "Independent Cinematic Welcome",
             "Plays once per genuine vehicle ignition cycle across wired AA, wireless AA, dongles, Bluetooth-only, or zero phone connected — starting with a vehicle-neutral Hackura Precision intro until you choose your Acura model & color.",
@@ -75,8 +82,8 @@ final class CarNews {
             "now_playing_mid",
             "Now Playing MID",
             "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
-            "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
-            "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
+            "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
+            "Cockpit Menu -> Cluster & Sport -> Now Playing",
             "gauge", "both", 42, "5.6.16", false),
         new Highlight(
             "themed_volume_hud",
@@ -158,6 +165,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(57, "vehicle", "Mini Map on the cluster during a route, a bigger turn arrow, and a simpler Cockpit Menu that groups the choices that replace each other."),
         new MinorFix(56, "vehicle", "New turn arrow with distance bars (Beta), IDS Bar that keeps following the dial (Beta), MID Trip in your MPH or KM/H setting, centered 0-60 gauge and an option to rotate the G-Force axes."),
         new MinorFix(0, "phone", "Welcome Car Studio polish: displays full official Acura OEM paint names (2-line uniform swatches) with verified factory paint codes (NH-893P, R-568P, B-621P, NH-883P, NH-885M, YR-651P, plus extended OEM codes) and clear Coming Soon guidance for on-demand colors rendered by community request."),
         new MinorFix(53, "vehicle", "Built-in Wireless AA Anti-Freeze Hardening: acquires WIFI_MODE_FULL_HIGH_PERF WifiLock (with WAKE_LOCK) during P2P and active TCP AA sessions to prevent Android 5.1 Wi-Fi power-save stalls, pauses background wifi_scan_always_enabled alongside 5-min scan intervals (safely restored on stop/boot), adds IPTOS_LOWDELAY QoS + 256 KB TCP send buffer, raises default Audio Stutter Buffer to Low (32 frames), and triggers instant IDR keyframe recovery after >=2.5s Wi-Fi hiccups."),
@@ -181,6 +189,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror57: Mini Map on the cluster, bigger turn arrow and a simpler Cockpit Menu.",
             "mirror56: New turn arrow with distance bars (Beta), IDS Bar that follows the dial (Beta), MID Trip units, centered 0-60 gauge and G-Force axes option.",
             "mirror55: Reliability release — fixes the black picture when the car starts straight into Android Auto; closes Android Auto without blocking the screen and starts the next session only after the previous one has finished; keeps the phone in use connected when an unknown device connects and hands the screen over cleanly between phones; prevents stuck touches and buttons; adds the Sleep Screen quick action; redraws Sport View and the cluster only when something changes; removes the '0.0 km' that some cars showed in Now Playing Media Only; and adds Community Diagnostics, off by default.",
             "mirror54: Consolidated Stability, Installer & Continuous Diagnostics Release — fixes P0 Interactive Feature Tour & Quick Actions NumberFormatException crash (safe OptionCommand parser + crash-isolated touch dispatch + guaranteed Back-Hold->Honda Home zero-reboot recovery); adds P1 OEM Seat/Lumbar/HVAC/Comfort popup temporary overlay yield & auto-restore (plus privacy-safe OEM_WIN_EVENT diagnostic logging); removes the red Split Screen divider seam and matches exact OEM Coolwalk 1920x720 card geometry & rounded corners; suppresses false Volume HUD popups on notification/guidance DSP preset swaps; eliminates stale YouTube/SPA album artwork on Now Playing MID track changes; adds optional Continuous Diagnostic Recording (disabled by default under Developer / Diagnostics, rotating 16/32/64 MB logs, crash-safe recovery, incident markers, strict privacy sanitization, and laptop-free Wi-Fi ZIP download/share in Hackura Launcher); and hardens Windows/Linux/macOS installers with a 120s ADB RSA authorization wait (zero kill-server loop), 8s post-RSA shell stall retry, macOS Bash 3.2 compatibility, Linux udev no-permissions guidance, and zero-JDK certificate pre-checks.",

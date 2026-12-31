@@ -242,7 +242,7 @@ final class HackuraSettingsView extends LinearLayout {
 
         addSubHeader(content, "AUDIO & VOLUME HUD");
         addTileGrid(content, 2,
-            toggleTile("Volume Popup", "Precision volume bar over Android Auto",
+            toggleTile("Volume Popup", "Style is in Cockpit Menu > Appearance",
                 AppSettings.volumeDisplay(ctx), new OnClickListener() {
                     @Override public void onClick(View v) {
                         boolean on = !AppSettings.volumeDisplay(ctx);
@@ -263,7 +263,7 @@ final class HackuraSettingsView extends LinearLayout {
         addSubHeader(content, "TOUCHPAD & MAINTENANCE");
         addTileGrid(content, 2,
             featureToggleTile("Absolute Touchpad", "1:1 finger position on main pad", AppSettings.ABSOLUTE_TOUCH),
-            featureToggleTile("Steady Cursor", "Stabilize cursor while pressing pad", AppSettings.STEADY_CURSOR),
+            featureToggleTile("Steady Cursor", "Direct pointer mode only", AppSettings.STEADY_CURSOR),
             featureToggleTile("Side-Strip Scroll", "Scroll lists using the right strip", AppSettings.SIDE_SCROLL),
             dangerTile(
                 resetArmed ? "Tap Again to Reset All" : "Reset All Settings",
@@ -382,8 +382,8 @@ final class HackuraSettingsView extends LinearLayout {
             featureToggleTile("Home \u2192 Honda Home", "Minimize Hackura to Acura Home", AppSettings.BTN_HOME),
             featureToggleTile("Hold Back \u2192 Honda Screen", "Long-press Back returns to Acura UI", AppSettings.BTN_BACK_HOLD),
             featureToggleTile("Side Panel (Hidden) \u2192 AA", "Short press returns to minimized AA", AppSettings.SIDE_RETURN),
-            featureToggleTile("Side Panel (Visible) \u2192 Gemini", "Assistant instead of Launcher toggle", AppSettings.SIDE_ASSISTANT),
-            featureToggleTile("Hold Side Panel \u2192 Settings", "Long press opens Hackura Settings", AppSettings.BTN_SIDE_HOLD));
+            featureToggleTile("Side Panel (Visible) \u2192 Gemini", "Replaces Button Mode in Cockpit Menu", AppSettings.SIDE_ASSISTANT),
+            featureToggleTile("Hold Side Panel \u2192 Settings", "Not used while Button Mode is Hybrid", AppSettings.BTN_SIDE_HOLD));
 
         addSubHeader(content, "MEDIA & VOICE CONTROLS");
         addTileGrid(content, 2,

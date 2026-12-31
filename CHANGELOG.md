@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.32** | Update from the app | **Yes: mirror57 (1-Tap Wi-Fi OTA)** — Mini Map on the cluster, bigger turn arrow & simpler Cockpit Menu |
 | **5.6.31** | Update from the app | **Yes: mirror56 (1-Tap Wi-Fi OTA)** — Beta: new turn arrow with distance bars and IDS Bar tracking; MID Trip units, centered 0-60 gauge, G-Force axes option & Connection Doctor by setup |
 | **5.6.30** | Update from the app | **Yes: mirror55 (1-Tap Wi-Fi OTA)** — Android Auto startup black screen fix, session closing that never blocks the car screen, phone link and input reliability, Sleep Screen & support for the future shared project address |
 | **5.6.29** | Update from the app | **Yes: mirror54 (1-Tap Wi-Fi OTA)** — P0 Feature Tour & Quick Actions freeze fix + Back-Hold zero-reboot recovery, P1 OEM seat/lumbar/climate popup yield, Pure OEM Coolwalk Split Screen (no red seam), Volume HUD notification fix, YouTube Now Playing MID artwork fix, optional Continuous Diagnostic Recording + Phone Wi-Fi ZIP export & Windows/Linux/macOS ADB RSA 120s installer overhaul |
@@ -45,6 +46,14 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.32 / Vehicle mirror57] - 2026-12-30
+
+- **Mini Map on the cluster:** during a route, choose Turn Arrow or Mini Map. The map is copied from the Android Auto screen; nothing is saved or sent. If the picture stops, the arrow comes back.
+- **Cluster & Sport menu:** one group for what shows without a route and one for what shows during a route. Only the settings of the selected view are shown.
+- **Turn arrow:** bigger, without our distance bars, because Honda already shows its own. It now also shows with the cluster gauge off.
+- **Cockpit Menu:** clearer groups for Theme Color, Layout Preset, App Panels, Side Panel Button and Quick Actions. Showing or hiding apps now lives only in Home & Layout.
+- **Restore Defaults for Quick Actions** no longer changes Smart Resume.
 
 ## [Phone 5.6.31 / Vehicle mirror56] - 2026-12-30
 

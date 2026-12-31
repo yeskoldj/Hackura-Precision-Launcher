@@ -94,7 +94,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 # Verify UI wiring & SharedPreferences type-safety invariants
 lv = (veh_src / 'CarLauncherView.java').read_text()
-assert 'LAYOUT PRESET' in lv and 'SMART RESUME & QUICK ACTIONS' in lv and 'openQuickActions()' in lv
+assert 'LAYOUT PRESET' in lv and '"SMART RESUME"' in lv and '"QUICK ACTIONS BUTTONS"' in lv and 'openQuickActions()' in lv
 assert '.putStringSet(key("hidden"),' in lv, 'applyLayoutPreset MUST store hidden as StringSet, never String!'
 assert '.putString(key("hidden"),' not in lv, 'Forbidden putString(key("hidden")) causes fatal ClassCastException!'
 assert 'catch (ClassCastException corrupted)' in lv and 'REPAIRED_PREF_SET' in lv, 'ids() must self-heal mirror38 corrupted hidden pref!'

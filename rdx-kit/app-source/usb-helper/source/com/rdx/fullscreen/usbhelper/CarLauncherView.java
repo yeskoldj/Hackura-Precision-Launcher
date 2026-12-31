@@ -2569,21 +2569,27 @@ public final class CarLauncherView extends FrameLayout {
         boolean exp = SportCockpitService.EXPERIMENTAL_FEATURES;
         switch(section) {
         case 0: // 1. Appearance (Theme & Display, Wallpaper, Animations)
-            subHeader(panel, "THEME & DISPLAY");
+            subHeader(panel, "THEME COLOR");
+            note(panel, "Pick one color for Hackura.");
             menuThemeRow = row(panel, 94);
             buildSwatches();
             if (exp) {
                 LinearLayout smartThemeRow = row(panel, 60);
-                cell(smartThemeRow, "IDS Theme Sync", 21, Color.WHITE, 1.25f, null, false);
+                cell(smartThemeRow, "Match Drive Mode", 21, Color.WHITE, 1.35f, null, false);
                 choice(smartThemeRow, "Off", "ids_theme_sync:0", setting("ids_theme_sync", 1) == 0);
                 choice(smartThemeRow, "On", "ids_theme_sync:1", setting("ids_theme_sync", 1) == 1);
-                cell(smartThemeRow, "Auto Day/Night", 21, Color.WHITE, 1.25f, null, false);
-                choice(smartThemeRow, "Off", "auto_day_night:0", setting("auto_day_night", 1) == 0);
-                choice(smartThemeRow, "On", "auto_day_night:1", setting("auto_day_night", 1) == 1);
+                cell(smartThemeRow, "Sport Colors", 21, Color.WHITE, 1.15f, null, false);
+                choice(smartThemeRow, "Night", "auto_day_night:0", setting("auto_day_night", 1) == 0);
+                choice(smartThemeRow, "Auto", "auto_day_night:1", setting("auto_day_night", 1) == 1);
+                note(panel, setting("ids_theme_sync", 1) == 1
+                    ? "Match Drive Mode is on: Snow, Comfort, Sport and Sport+ replace your color in Sport View and Sport gauges."
+                    : "Sport View and Sport gauges always use your color.");
             }
+            subHeader(panel, "DISPLAY");
             optionsH(panel, 60, "Brightness", "dim", setting("dim", 2), "60%", "80%", "100%");
             optionsH(panel, 60, "Text Size", "text_size", textSizeMode(), "Standard", "Large", "Extra Large");
-            optionsH(panel, 60, "Volume HUD", "vol_hud_style", volumeHudStyle(), "Precision Pill", "Compact Slim", "Bottom Bar");
+            optionsH(panel, 60, "Volume Popup", "vol_hud_style", volumeHudStyle(), "Precision Pill", "Compact Slim", "Bottom Bar");
+            if (!AppSettings.volumeDisplay(getContext())) note(panel, "Volume Popup is off in Hackura Settings > General, so this style is not used.");
             subHeader(panel, "WALLPAPER");
             LinearLayout wallRow = row(panel, 62);
             cell(wallRow, "Wallpaper", 21, Color.WHITE, 1.1f, null, false);
@@ -2608,7 +2614,7 @@ public final class CarLauncherView extends FrameLayout {
             cell(clkRow1, "Sport", 21, Color.WHITE, 1f, "clock_style:2", clockStyle() == 2);
             cell(clkRow1, "Stacked", 21, Color.WHITE, 1f, "clock_style:3", clockStyle() == 3);
             LinearLayout clkRow2 = row(panel, 60);
-            cell(clkRow2, "More Styles", 21, Color.WHITE, 1.2f, null, false);
+            cell(clkRow2, "", 21, Color.WHITE, 1.2f, null, false);
             cell(clkRow2, "Classic", 21, Color.WHITE, 1f, "clock_style:4", clockStyle() == 4);
             cell(clkRow2, "GT Digital", 21, Color.WHITE, 1f, "clock_style:5", clockStyle() == 5);
             cell(clkRow2, "Tacho", 21, Color.WHITE, 1f, "clock_style:6", clockStyle() == 6);
@@ -2621,8 +2627,7 @@ public final class CarLauncherView extends FrameLayout {
             choice(fmtDate, "Hidden", "date:0", setting("date", 1) == 0);
             choice(fmtDate, "Visible", "date:1", setting("date", 1) == 1);
 
-            subHeader(panel, "LAYOUT");
-            optionsH(panel, 62, "Idle Widget", "widget", widgetMode(), "Quick", "Trip", "Status", "Clean", "Speed");
+            subHeader(panel, "POSITION & STARTUP");
             LinearLayout layRow = row(panel, 62);
             cell(layRow, "Panel Position", 21, Color.WHITE, 1.15f, null, false);
             choice(layRow, "Left", "side:0", panelSide() == 0);
@@ -2632,6 +2637,7 @@ public final class CarLauncherView extends FrameLayout {
             choice(layRow, "Android Auto", "boot:0", !startInLauncher);
 
             subHeader(panel, "LAYOUT PRESET");
+            note(panel, "A preset sets the widget, layout mode and visible apps together. Change any of them and it becomes Custom.");
             int curPreset = activeLayoutPreset();
             LinearLayout preRow = row(panel, 62);
             cell(preRow, "Preset", 21, Color.WHITE, 1.0f, null, false);
@@ -2640,6 +2646,7 @@ public final class CarLauncherView extends FrameLayout {
             choice(preRow, "Full", "preset:2", curPreset == CockpitLogic.PRESET_FULL);
             cell(preRow, curPreset == CockpitLogic.PRESET_CUSTOM ? "\u25CF Custom" : "Custom",
                 19, curPreset == CockpitLogic.PRESET_CUSTOM ? 0xFFFDE68A : 0xFF64748B, 0.9f, null, false);
+            optionsH(panel, 62, "Idle Widget", "widget", widgetMode(), "Quick", "Trip", "Status", "Clean", "Speed");
 
             subHeader(panel, "APP PANELS");
             appPanelsAnchor[0] = panel.getChildAt(panel.getChildCount() - 1);
@@ -2694,65 +2701,73 @@ public final class CarLauncherView extends FrameLayout {
             break;
 
         case 2: // 3. Cluster & Sport (Instrument Cluster, Navigation, Sport Cockpit)
-            subHeader(panel, "INSTRUMENT CLUSTER");
-            optionsH(panel, 62, "MID Gauge", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", setting("speed_kmh", 0) == 1 ? "0-100" : "0-60", "Speed+Clk");
-            optionsH(panel, 62, "MID Top Line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
-            LinearLayout spdRow = row(panel, 62);
-            cell(spdRow, "Speed Units", 21, Color.WHITE, 1.2f, null, false);
-            choice(spdRow, "MPH", "speed_kmh:0", setting("speed_kmh", 0) == 0);
-            choice(spdRow, "KM/H", "speed_kmh:1", setting("speed_kmh", 0) == 1);
-            cell(spdRow, "MID Trip", 21, Color.WHITE, 1.0f, null, false);
-            choice(spdRow, "Off", "cluster_trip:0", setting("cluster_trip", 0) == 0);
-            choice(spdRow, setting("speed_kmh", 0) == 1 ? "Trip km" : "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
-
-            subHeader(panel, "NOW PLAYING MID");
-            boolean npActive = clusterMode() == NowPlayingMidLogic.MID_NOW_PLAYING;
+            int cMode = clusterMode();
+            boolean npActive = cMode == NowPlayingMidLogic.MID_NOW_PLAYING;
             int npStyle = nowPlayingMidStyle();
-            LinearLayout npRow = row(panel, 62);
-            cell(npRow, "Display Mode", 21, Color.WHITE, 1.15f, null, false);
-            choice(npRow, "Off", "cluster_np_off:0", !npActive);
-            choice(npRow, "Media Only", "cluster_np_pick:0", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_ONLY);
-            choice(npRow, "Media + Speed", "cluster_np_pick:1", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_SPEED);
-            choice(npRow, "Media + Road Info", "cluster_np_pick:2", npActive && npStyle == NowPlayingMidLogic.STYLE_MEDIA_ROAD);
-            TextView npHint = new TextView(getContext());
-            npHint.setText("Artwork, song, artist & progress on the Acura 120\u00D7120 MID (AA, Spotify, YouTube, Plex). Active navigation always takes priority.");
-            npHint.setTextColor(0xFF94A3B8);
-            npHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * CockpitLogic.menuTextScale(textSizeMode()));
-            LinearLayout.LayoutParams npHintLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            npHintLp.setMargins(8, 2, 8, 8);
-            panel.addView(npHint, npHintLp);
-
-            subHeader(panel, "NAVIGATION");
-            LinearLayout navRow = row(panel, 62);
-            cell(navRow, "Nav MID", 21, Color.WHITE, 1.25f, null, false);
-            choice(navRow, "Arrow + Speed", "cluster_nav_speed:1", setting("cluster_nav_speed", 1) == 1);
-            choice(navRow, "Arrow Only", "cluster_nav_speed:0", setting("cluster_nav_speed", 1) == 0);
-            optionsH(panel, 62, "Nav View", "cluster_nav_view", setting("cluster_nav_view", 0), "Precision", "Classic", "Mini Map (Beta)");
-            TextView mapHint = new TextView(getContext());
-            mapHint.setText("Mini Map copies the map from the Android Auto screen. Keep Google Maps or Waze open there.");
-            mapHint.setTextColor(0xFF94A3B8);
-            mapHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * CockpitLogic.menuTextScale(textSizeMode()));
-            LinearLayout.LayoutParams mapHintLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            mapHintLp.setMargins(8, 2, 8, 8);
-            panel.addView(mapHint, mapHintLp);
-
+            subHeader(panel, "WITHOUT A ROUTE");
+            note(panel, "Pick one. It stays on the cluster until a route starts.");
+            LinearLayout showRow = row(panel, 62);
+            choice(showRow, "Off", "cluster_mid:0", cMode == 0);
+            choice(showRow, "Digital", "cluster_mid:1", cMode == 1);
+            choice(showRow, "Sport Arc", "cluster_mid:2", cMode == 2);
+            choice(showRow, "Speed + Clock", "cluster_mid:4", cMode == 4);
+            choice(showRow, "Now Playing", "cluster_np_pick:" + npStyle, npActive);
+            LinearLayout showRow2 = row(panel, 62);
+            choice(showRow2, setting("speed_kmh", 0) == 1 ? "0-100" : "0-60", "cluster_mid:3", cMode == 3);
             if (exp) {
-                subHeader(panel, "SPORT COCKPIT");
+                choice(showRow2, "G + Speed", "cluster_mid:5", cMode == 5);
+                choice(showRow2, "G-Radar", "cluster_mid:6", cMode == 6);
+                choice(showRow2, "IDS Bar", "cluster_mid:7", cMode == 7);
+                cell(showRow2, "", 22, Color.WHITE, 1f, null, false);
+            }
+            // Settings of the selected view only: the rest would do nothing right now.
+            if (npActive) {
+                LinearLayout npRow = row(panel, 62);
+                cell(npRow, "Now Playing", 21, Color.WHITE, 1.15f, null, false);
+                choice(npRow, "Media Only", "cluster_np_pick:0", npStyle == NowPlayingMidLogic.STYLE_MEDIA_ONLY);
+                choice(npRow, "Media + Speed", "cluster_np_pick:1", npStyle == NowPlayingMidLogic.STYLE_MEDIA_SPEED);
+                choice(npRow, "Media + Road Info", "cluster_np_pick:2", npStyle == NowPlayingMidLogic.STYLE_MEDIA_ROAD);
+            } else if (cMode != 0) {
+                optionsH(panel, 62, "Top Line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
+            }
+            if (exp && (cMode == 5 || cMode == 6)) {
                 LinearLayout axes = row(panel, 62);
                 cell(axes, "G-Force Axes", 21, Color.WHITE, 1.2f, null, false);
                 choice(axes, "Honda", "g_axes:0", setting("g_axes", 0) == 0);
                 choice(axes, "Rotate 90°", "g_axes:1", setting("g_axes", 0) == 1);
-                LinearLayout sportRow = row(panel, 64);
-                cell(sportRow, "Sport MID", 21, Color.WHITE, 1.15f, null, false);
-                cell(sportRow, "G + Speed", 20, Color.WHITE, 1f, "cluster_mid:5", clusterMode() == 5);
-                cell(sportRow, "G-Radar", 20, Color.WHITE, 1f, "cluster_mid:6", clusterMode() == 6);
-                cell(sportRow, "IDS Bar", 20, Color.WHITE, 1f, "cluster_mid:7", clusterMode() == 7);
-                cell(sportRow, "Open Sport View", 20, Color.WHITE, 1.25f, "sport_ui", false);
+            }
+
+            subHeader(panel, "DURING A ROUTE");
+            LinearLayout navRow = row(panel, 62);
+            cell(navRow, "Show", 21, Color.WHITE, 0.8f, null, false);
+            choice(navRow, "Turn Arrow", "cluster_nav_view:0", setting("cluster_nav_view", 0) == 0);
+            choice(navRow, "Mini Map", "cluster_nav_view:1", setting("cluster_nav_view", 0) == 1);
+            cell(navRow, "Speed", 21, Color.WHITE, 0.8f, null, false);
+            choice(navRow, "Off", "cluster_nav_speed:0", setting("cluster_nav_speed", 1) == 0);
+            choice(navRow, "On", "cluster_nav_speed:1", setting("cluster_nav_speed", 1) == 1);
+            note(panel, setting("cluster_nav_view", 0) == 1
+                ? "Mini Map copies the Android Auto screen. Keep Google Maps or Waze open there. The HUD shows the same picture."
+                : "The HUD shows the same picture as the cluster.");
+
+            subHeader(panel, "UNITS");
+            LinearLayout spdRow = row(panel, 62);
+            cell(spdRow, "Speed Units", 21, Color.WHITE, 1.2f, null, false);
+            choice(spdRow, "MPH", "speed_kmh:0", setting("speed_kmh", 0) == 0);
+            choice(spdRow, "KM/H", "speed_kmh:1", setting("speed_kmh", 0) == 1);
+            cell(spdRow, "Cluster Trip", 21, Color.WHITE, 1.0f, null, false);
+            choice(spdRow, "Off", "cluster_trip:0", setting("cluster_trip", 0) == 0);
+            choice(spdRow, setting("speed_kmh", 0) == 1 ? "Trip km" : "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
+            if (exp) {
+                subHeader(panel, "SPORT VIEW");
+                LinearLayout svRow = row(panel, 62);
+                cell(svRow, "Full-screen G-meter, speed and timers", 21, Color.WHITE, 2.6f, null, false);
+                choice(svRow, "Open Sport View", "sport_ui", false);
             }
             break;
 
         case 3: // 4. Apps & Media (App Manager, Playback)
-            subHeader(panel, "APP MANAGER");
+            subHeader(panel, "APP ORDER & FAVORITES");
+            note(panel, "Favorites go first. To show or hide apps, use Home & Layout > App Panels.");
             List<AppItem> items = arranged(true);
             java.util.Set<String> stars = ids("favorites"), hidden = ids("hidden");
             int perPage = 4;
@@ -2761,9 +2776,9 @@ public final class CarLauncherView extends FrameLayout {
             for (int i = appPage * perPage; i < Math.min(items.size(), appPage * perPage + perPage); i++) {
                 AppItem item = items.get(i);
                 LinearLayout line = row(panel, 62);
-                cell(line, item.name, 22, Color.WHITE, 2.1f, null, false);
+                boolean appHidden = hidden.contains(item.id);
+                cell(line, appHidden ? item.name + "  (hidden)" : item.name, 22, appHidden ? 0xFF64748B : Color.WHITE, 2.6f, null, false);
                 choice(line, "Favorite", "star:" + i, stars.contains(item.id));
-                choice(line, hidden.contains(item.id) ? "Hidden" : "Visible", "hide:" + i, !hidden.contains(item.id));
                 for (int dir = -1; dir <= 1; dir += 2) {
                     int to = i + dir;
                     boolean can = to >= 0 && to < items.size() && stars.contains(item.id) == stars.contains(items.get(to).id);
@@ -2795,6 +2810,16 @@ public final class CarLauncherView extends FrameLayout {
             choice(sbRow, "Hybrid", "side_btn_mode:2", curBtnMode == QuickSwitcherLogic.MODE_HYBRID);
             cell(sbRow, "Restore Defaults", 19, 0xFFCBD5E1, 1.15f, "switcher_reset", false);
 
+            note(panel, curBtnMode == QuickSwitcherLogic.MODE_DIRECT
+                ? "Direct Cycle: short press cycles screens immediately; hold opens Hackura Settings."
+                : (curBtnMode == QuickSwitcherLogic.MODE_QUICK_SWITCHER
+                    ? "Quick Switcher: short press opens the switcher; press again to advance; Back closes."
+                    : "Hybrid: short press cycles screens; hold (~0.7s) opens Quick Switcher. Previews are parked-only."));
+            if (AppSettings.feature(getContext(), AppSettings.SIDE_ASSISTANT)) {
+                note(panel, "Not in use: a short press opens Gemini. Turn off Side Panel > Gemini in Hackura Settings > Buttons.");
+            }
+            if (curBtnMode != QuickSwitcherLogic.MODE_DIRECT) {
+            subHeader(panel, "QUICK SWITCHER");
             optionsH(panel, 60, "Overlay Timeout", "switcher_timeout",
                 QuickSwitcherLogic.normalizeTimeoutChoice(setting("switcher_timeout", QuickSwitcherLogic.TIMEOUT_8S)),
                 "Off", "5 s", "8 s", "12 s", "20 s");
@@ -2814,20 +2839,19 @@ public final class CarLauncherView extends FrameLayout {
                 ViewGroup.LayoutParams.MATCH_PARENT, 168);
             qsLp.setMargins(0, 6, 12, 10);
             panel.addView(qsPreview, qsLp);
+            }
 
-            note(panel, curBtnMode == QuickSwitcherLogic.MODE_DIRECT
-                ? "Direct Cycle: short press cycles screens immediately; hold opens Hackura Settings."
-                : (curBtnMode == QuickSwitcherLogic.MODE_QUICK_SWITCHER
-                    ? "Quick Switcher: short press opens the switcher; press again to advance; Back closes."
-                    : "Hybrid: short press cycles screens; hold (~0.7s) opens Quick Switcher. Previews are parked-only."));
 
-            subHeader(panel, "SMART RESUME & QUICK ACTIONS");
+            subHeader(panel, "SMART RESUME");
             LinearLayout srRow = row(panel, 60);
             cell(srRow, "Smart Resume", 21, Color.WHITE, 1.35f, null, false);
             choice(srRow, "Off", "smart_resume:0", !smartResumeEnabled());
             choice(srRow, "On", "smart_resume:1", smartResumeEnabled());
-            cell(srRow, "Restore Defaults", 19, 0xFFCBD5E1, 1.2f, "qa_reset", false);
             note(panel, "Smart Resume restores your last compatible app or Split Screen session after Standby reconnects.");
+            subHeader(panel, "QUICK ACTIONS BUTTONS");
+            LinearLayout qaHead = row(panel, 56);
+            cell(qaHead, "Turn on as many as you want.", 19, 0xFFB9C7DA, 3.2f, null, false);
+            cell(qaHead, "Restore Defaults", 19, 0xFFCBD5E1, 1.2f, "qa_reset", false);
             java.util.Set<String> qaHidden = QuickActionsLogic.decodeHidden(prefs.getString(key("qa_hidden"), ""));
             for (int qi = 0; qi < QuickActionsLogic.ALL_ACTIONS.length; qi += 2) {
                 LinearLayout qaRow = row(panel, 56);
@@ -3026,7 +3050,7 @@ public final class CarLauncherView extends FrameLayout {
             return;
         }
         if ("qa_reset".equals(action)) {
-            prefs.edit().remove(key("qa_hidden")).putInt(key("smart_resume"), 1).apply();
+            prefs.edit().remove(key("qa_hidden")).apply();
             refreshMenuContent();
             return;
         }

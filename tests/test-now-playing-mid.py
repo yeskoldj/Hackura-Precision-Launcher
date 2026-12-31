@@ -185,7 +185,7 @@ tour_txt = (veh_src / 'CoachTourLogic.java').read_text()
 assert 'MID_NOW_PLAYING' in bridge_txt and 'notifyMediaChanged()' in bridge_txt
 assert 'wantedGaugeMode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR' in bridge_txt, 'Now Playing must not run at 7.9 FPS Sport rate'
 assert prov_txt.index('if (navActive)') < prov_txt.index('MID_NOW_PLAYING'), 'Active navigation must take priority in 0x0c provider'
-assert 'NOW PLAYING MID' in clv_txt and 'Media Only' in clv_txt and 'Media + Speed' in clv_txt and 'Media + Road Info' in clv_txt
+assert '"Now Playing", "cluster_np_pick:"' in clv_txt and 'Media Only' in clv_txt and 'Media + Speed' in clv_txt and 'Media + Road Info' in clv_txt
 assert 'Jono' not in clv_txt, 'Cockpit Menu UI should stay clean without personal credits'
 assert 'NowPlayingMidRenderer.updateAaState' in aa_txt and 'NowPlayingMidRenderer.updateAaMetadata' in aa_txt
 assert 'NowPlayingMidRenderer.updateCarMedia' in ov_txt and 'NowPlayingMidRenderer.clearCarMedia' in ov_txt

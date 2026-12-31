@@ -33,14 +33,14 @@ assert bridge.count('HondaNavProviderService.navDistance = -1;') == 1
 assert 'HondaNavProviderService.navDistance = cue;' in bridge
 assert 'liveKmh, navDistance)' in (src / 'HondaNavProviderService.java').read_text()
 
-# Nav views: three choices, default Precision, and the Mini Map never outlives its picture
+# Nav views: arrow or Mini Map, default arrow, and the Mini Map never outlives its picture
 service = (src / 'HondaNavProviderService.java').read_text()
 assert 'NavCue.lit' not in service, 'Honda draws its own distance bar'
 view = service[service.index('static Bitmap renderNavView'):service.index('static Bitmap renderMiniMapBitmap')]
-assert 'now - liveNavMapAt < NAV_MAP_MAX_AGE_MS' in view and 'renderClassicTurnArrow' in view and 'renderTurnArrowBitmap' in view
-assert 'liveNavView = NAV_VIEW_PRECISION' in service
+assert 'now - liveNavMapAt < NAV_MAP_MAX_AGE_MS' in view and 'renderTurnArrowBitmap' in view
+assert 'liveNavView = NAV_VIEW_ARROW' in service
 launcher = (src / 'CarLauncherView.java').read_text()
-assert '"cluster_nav_view", setting("cluster_nav_view", 0), "Precision", "Classic", "Mini Map (Beta)"' in launcher
+assert '"Turn Arrow", "cluster_nav_view:0"' in launcher and '"Mini Map", "cluster_nav_view:1"' in launcher
 assert launcher.index('HondaNavProviderService.liveNavView = setting(') < launcher.index('HondaNavBridge.configureClusterGauge(')
 assert '"cluster_nav_view"' in (src / 'CockpitLogic.java').read_text()
 assert 'HondaNavProviderService.liveNavMap = null;' in bridge

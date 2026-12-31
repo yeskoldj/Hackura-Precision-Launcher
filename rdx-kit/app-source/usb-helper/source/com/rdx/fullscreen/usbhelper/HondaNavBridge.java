@@ -810,7 +810,7 @@ final class HondaNavBridge {
     }
 
     private int cueDistance(long now) {
-        return hasLastNavDist && HondaNavProviderService.liveNavView == HondaNavProviderService.NAV_VIEW_PRECISION ? NavCue.estimate(lastDistMeters, gaugeSpeedMps, now - lastDistAt) : -1;
+        return hasLastNavDist && HondaNavProviderService.liveNavView == HondaNavProviderService.NAV_VIEW_ARROW ? NavCue.estimate(lastDistMeters, gaugeSpeedMps, now - lastDistAt) : -1;
     }
 
     private void scheduleCue() {
@@ -830,7 +830,7 @@ final class HondaNavBridge {
                 hasLastNavDist = true;
                 lastDistAt = SystemClock.elapsedRealtime();
                 sendRouteInfo(meters, seconds, displayE3, unit);
-                if (HondaNavProviderService.liveNavView == HondaNavProviderService.NAV_VIEW_PRECISION) {
+                if (HondaNavProviderService.liveNavView == HondaNavProviderService.NAV_VIEW_ARROW) {
                     if (registeredBitmaps && lastCueStep == -1) pushNavFrame(true);
                     scheduleCue();
                 }

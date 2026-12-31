@@ -1,7 +1,19 @@
 {
   "schemaVersion": 1,
-  "latestVehiclePublished": 56,
+  "latestVehiclePublished": 57,
   "highlights": [
+    {
+      "id": "cluster_mini_map",
+      "title": "Mini Map on the Cluster",
+      "summary": "During a route, show the live Google Maps or Waze map on the cluster with the next turn on top, or keep the turn arrow.",
+      "howTo": "Open Cockpit Menu -> Cluster & Sport -> During a Route and pick Mini Map. Keep the map open on the Android Auto screen.",
+      "settingsPath": "Cockpit Menu -> Cluster & Sport -> During a Route",
+      "icon": "gauge",
+      "scope": "vehicle",
+      "minVehicle": 57,
+      "minPhone": "5.6.32",
+      "controlChange": false
+    },
     {
       "id": "independent_welcome",
       "title": "Independent Cinematic Welcome",
@@ -30,8 +42,8 @@
       "id": "now_playing_mid",
       "title": "Now Playing MID",
       "summary": "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
-      "howTo": "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
-      "settingsPath": "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
+      "howTo": "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
+      "settingsPath": "Cockpit Menu -> Cluster & Sport -> Now Playing",
       "icon": "gauge",
       "scope": "both",
       "minVehicle": 42,

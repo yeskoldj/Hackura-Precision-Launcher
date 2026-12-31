@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 56;
+    static final int LATEST_VEHICLE = 57;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -56,6 +56,13 @@ final class WhatsNew {
     /** Synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final Highlight[] HIGHLIGHTS = {
         new Highlight(
+            "cluster_mini_map",
+            "Mini Map on the Cluster",
+            "During a route, show the live Google Maps or Waze map on the cluster with the next turn on top, or keep the turn arrow.",
+            "Open Cockpit Menu -> Cluster & Sport -> During a Route and pick Mini Map. Keep the map open on the Android Auto screen.",
+            "Cockpit Menu -> Cluster & Sport -> During a Route",
+            "gauge", "vehicle", 57, "5.6.32", false),
+        new Highlight(
             "independent_welcome",
             "Independent Cinematic Welcome",
             "Plays once per genuine vehicle ignition cycle across wired AA, wireless AA, dongles, Bluetooth-only, or zero phone connected — starting with a vehicle-neutral Hackura Precision intro until you choose your Acura model & color.",
@@ -73,8 +80,8 @@ final class WhatsNew {
             "now_playing_mid",
             "Now Playing MID",
             "Show live album artwork, song title, artist, and playback progress on the Acura 120x120 speedometer MID in Media Only, Media + Speed, or Media + Road Info mode.",
-            "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing MID. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
-            "Cockpit Menu -> Cluster & Sport -> Now Playing MID",
+            "Enable under Cockpit Menu -> Cluster & Sport -> Now Playing. Works with Android Auto and Car Browser apps (Spotify, YouTube, Plex); active navigation always takes priority.",
+            "Cockpit Menu -> Cluster & Sport -> Now Playing",
             "gauge", "both", 42, "5.6.16", false),
         new Highlight(
             "themed_volume_hud",
@@ -194,6 +201,11 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.32", "57",
+            "57|Mini Map on the Cluster: during a route, choose Turn Arrow or Mini Map. It copies the live map from the Android Auto screen, so keep Google Maps or Waze open there.",
+            "57|Simpler Cluster & Sport Menu: one group for what shows without a route and one for what shows during a route. You only see the settings of the view you picked.",
+            "57|Bigger Turn Arrow: our distance bars are gone because Honda already shows its own.",
+            "57|Clearer Cockpit Menu: Theme Color, Layout Preset, App Panels, Side Panel Button and Quick Actions now say what each choice changes."},
         {"5.6.31", "56",
             "56|New Turn Arrow (Beta): one solid arrow in your theme color, with five distance bars that empty as you get close to the turn. Not confirmed in every car yet, so tell us how it looks on your cluster and HUD.",
             "56|IDS Bar Tracking (Beta): the bar keeps following the dial through Snow, Comfort, Sport and Sport+ while you turn it. Individual is not supported yet.",
