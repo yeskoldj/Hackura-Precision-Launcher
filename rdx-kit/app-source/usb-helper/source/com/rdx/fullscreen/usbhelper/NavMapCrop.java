@@ -3,8 +3,8 @@ package com.rdx.fullscreen.usbhelper;
 /** Where the car and the road ahead sit in the 1920x720 Android Auto map, measured at one third of that size. */
 final class NavMapCrop {
     static final int SHOT_W = 640, SHOT_H = 240;
-    /** Square right of the directions panel and left of the map buttons, with the car near the bottom. */
-    static final int LEFT = 238, TOP = 62, SIZE = 144;
+    /** Square between the directions panel and the edge of the map card, with the car near the bottom centre. */
+    static final int LEFT = 272, TOP = 84, SIZE = 132;
 
     private NavMapCrop() { }
 

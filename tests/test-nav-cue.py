@@ -49,7 +49,8 @@ public class CheckCrop {
   public static void main(String[] a) {
     if (NavMapCrop.LEFT + NavMapCrop.SIZE > NavMapCrop.SHOT_W || NavMapCrop.TOP + NavMapCrop.SIZE > NavMapCrop.SHOT_H) throw new AssertionError("outside");
     int left = NavMapCrop.LEFT * 3, right = (NavMapCrop.LEFT + NavMapCrop.SIZE) * 3;
-    if (left < 690 || right > 1170) throw new AssertionError("covers the panel or the buttons");
+    if (left < 752 || right > 1280) throw new AssertionError("covers the panel or leaves the map card");
+    if (Math.abs((left + right) / 2 - 1014) > 12 || NavMapCrop.TOP * 3 + NavMapCrop.SIZE * 3 < 640) throw new AssertionError("car is not at the bottom centre");
     int[] px = new int[NavMapCrop.SIZE * NavMapCrop.SIZE];
     if (!NavMapCrop.blank(px) || !NavMapCrop.blank(null)) throw new AssertionError("black frame");
     for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | ((i % 200) * 0x010101);
