@@ -3154,7 +3154,9 @@ public final class AaOverlayService extends Service {
                 if (s.navMapShot == null) s.navMapShot = Bitmap.createBitmap(NavMapCrop.SHOT_W, NavMapCrop.SHOT_H, Bitmap.Config.ARGB_8888);
                 s.textureView.getBitmap(s.navMapShot);
                 int[] px = new int[NavMapCrop.SIZE * NavMapCrop.SIZE];
-                s.navMapShot.getPixels(px, 0, NavMapCrop.SIZE, NavMapCrop.LEFT, NavMapCrop.TOP, NavMapCrop.SIZE, NavMapCrop.SIZE);
+                int[] gap = new int[NavMapCrop.SHOT_H];
+                s.navMapShot.getPixels(gap, 0, 1, NavMapCrop.GAP_X, 0, 1, NavMapCrop.SHOT_H);
+                s.navMapShot.getPixels(px, 0, NavMapCrop.SIZE, NavMapCrop.left(gap), NavMapCrop.TOP, NavMapCrop.SIZE, NavMapCrop.SIZE);
                 long took = SystemClock.elapsedRealtime() - before;
                 if (took > 60L && !navMapSlow) { navMapSlow = true; Log.i("RDX.MID", "NAV_MAP_SLOW readbackMs=" + took); }
                 if (NavMapCrop.blank(px)) return;

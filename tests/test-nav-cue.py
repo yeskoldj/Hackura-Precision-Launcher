@@ -56,6 +56,14 @@ public class CheckCrop {
     if (!NavMapCrop.blank(px) || !NavMapCrop.blank(null)) throw new AssertionError("black frame");
     for (int i = 0; i < px.length; i++) px[i] = 0xFF000000 | ((i % 200) * 0x010101);
     if (NavMapCrop.blank(px)) throw new AssertionError("real map");
+    int[] gap = new int[NavMapCrop.SHOT_H];
+    java.util.Arrays.fill(gap, 0xFF000000);
+    if (NavMapCrop.left(gap) != NavMapCrop.LEFT) throw new AssertionError("split screen");
+    java.util.Arrays.fill(gap, 0xFF1D2C3A);
+    if (NavMapCrop.left(gap) != NavMapCrop.LEFT_FULL) throw new AssertionError("full screen at night");
+    for (int y = 0; y < gap.length; y++) gap[y] = y % 3 == 0 ? 0xFF000000 : 0xFFF2EFE9;
+    if (NavMapCrop.left(gap) != NavMapCrop.LEFT_FULL) throw new AssertionError("full screen by day");
+    if (NavMapCrop.LEFT_FULL + NavMapCrop.SIZE > 635) throw new AssertionError("full screen crop leaves the map");
   }
 }
 """
