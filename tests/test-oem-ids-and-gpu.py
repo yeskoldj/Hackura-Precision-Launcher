@@ -109,6 +109,19 @@ def main() -> int:
     assert "OVERLAY_YIELDED_OEM_IDS" in overlay and "OVERLAY_RESTORED_OEM_IDS" in overlay, "AaOverlayService missing OEM IDS yield/restore"
     assert "!s.oemYield.isYielded()" in overlay, "Side-Panel must not be consumed while yielded to OEM IDS"
     assert "syncTextureViewAlpha()" in overlay and "if (!surfaceReady)" in overlay, "Hidden TextureView overdraw guard missing or unsafe"
+    # Regression guard for Startup=AA Wireless AA black-screen bug:
+    # OVERLAY_UPGRADED_IN_PLACE, addWarmupMask, removeWarmupMask, and initLauncherLayer
+    # MUST call syncTextureViewAlpha() so textureView never stays stuck at alpha=0f when launcherLayer hides.
+    upgrade_idx = overlay.index("OVERLAY_UPGRADED_IN_PLACE")
+    upgrade_block = overlay[overlay.rindex("shouldUpgradeOverlayInPlace", 0, upgrade_idx):upgrade_idx]
+    assert "launcherLayer.setVisibility(View.GONE)" in upgrade_block and "syncTextureViewAlpha();" in upgrade_block, \
+        "OVERLAY_UPGRADED_IN_PLACE must call syncTextureViewAlpha() after hiding launcherLayer"
+    add_mask_block = overlay[overlay.index("private void addWarmupMask()"):overlay.index("private void removeWarmupMask()")]
+    rem_mask_block = overlay[overlay.index("private void removeWarmupMask()"):overlay.index("WARMUP_MASK hidden")]
+    assert "syncTextureViewAlpha();" in add_mask_block and "syncTextureViewAlpha();" in rem_mask_block, \
+        "addWarmupMask/removeWarmupMask must call syncTextureViewAlpha()"
+    init_block = overlay[overlay.index("private void initLauncherLayer()"):overlay.index("LAUNCHER_READY visible=")]
+    assert "syncTextureViewAlpha();" in init_block, "initLauncherLayer must call syncTextureViewAlpha()"
 
     tour = (VEH_SRC / "CoachTourOverlayView.java").read_text(encoding="utf-8")
     assert "drawRoundRect(" not in tour and "drawPath(" not in tour and "setFillType(" not in tour, "CoachTourOverlayView must avoid SGX544 PathCache masks"
@@ -120,7 +133,39 @@ def main() -> int:
     preview_block = launcher[launcher.index("class AppPanelPreviewView"):launcher.index("class AppPanelPreviewView") + 7000]
     assert preview_block.count("Typeface.create(") == 2, f"Expected only 2 static PREVIEW_BOLD Typeface.create calls, found {preview_block.count('Typeface.create(')}"
 
-    print("[OK] OEM IDS yield/restore, Dynamic Mode lag mitigation & Wireless AA GPU freeze safeguards verified.")
+    # Head-unit lightweighting & Sport View readability regression guards
+    assert "public void setClockPaused(boolean paused)" in launcher and "if (clockPaused) return;" in launcher, \
+        "CarLauncherView must support pausing clockTick while hidden behind fullscreen AA"
+    assert "launcherView.setClockPaused(!launcherShown);" in overlay, \
+        "AaOverlayService must pause launcher clockTick whenever launcher is not visibly active"
+
+    sport_view = (VEH_SRC / "SportCockpitView.java").read_text(encoding="utf-8")
+    on_draw_part = sport_view[sport_view.index("protected void onDraw("):]
+    assert "new RectF(" not in on_draw_part and "Typeface.create(" not in on_draw_part, \
+        "SportCockpitView.onDraw must have zero RectF/Typeface allocations"
+    assert "protected void onVisibilityChanged(" in sport_view and "syncTicker();" in sport_view, \
+        "SportCockpitView must stop its animation ticker when hidden (sportOverlay GONE)"
+    health_row = sport_view[sport_view.index("private void drawHealthRow("):]
+    assert "setTextSize(24f)" in health_row and "setTextSize(23f)" in health_row, \
+        "SportCockpitView right-column telemetry rows must use automotive-readable >=23f typography"
+
+    mid_rnd = (VEH_SRC / "SportCockpitMidRenderer.java").read_text(encoding="utf-8")
+    mid_draw_part = mid_rnd[mid_rnd.index("private static void drawSplitGSpeed("):]
+    assert "new Paint(" not in mid_draw_part and "new RectF(" not in mid_draw_part and "Typeface.create(" not in mid_draw_part, \
+        "SportCockpitMidRenderer draw methods must reuse Paint/RectF/Typeface (zero per-frame GC)"
+    assert "public static String sportFrameSignature(" in mid_rnd, "SportCockpitMidRenderer missing sportFrameSignature dirty-check"
+
+    nav_bridge = (VEH_SRC / "HondaNavBridge.java").read_text(encoding="utf-8")
+    assert "pushGaugeFrame(false);" in nav_bridge and "sportMode ? 200L" in nav_bridge and "sportFrameSignature(" in nav_bridge, \
+        "HondaNavBridge must use 200ms cadence and sportFrameSignature dirty-check for Sport MID"
+
+    sport_svc = (VEH_SRC / "SportCockpitService.java").read_text(encoding="utf-8")
+    watcher = (VEH_SRC / "NightModeWatcher.java").read_text(encoding="utf-8")
+    assert "nightWatcher.start();" in sport_svc and "listeners.remove(this)" in watcher
+    assert "if (!listeners.isEmpty()) return true;" in watcher and "dispatch(reported)" in watcher
+
+
+    print("[OK] OEM IDS yield/restore, Dynamic Mode lag mitigation, Sport View readability & head-unit lightweighting safeguards verified.")
     return 0
 
 

@@ -30,10 +30,11 @@ final class NightModeWatcher {
     private static final String TAG = "RDX.NIGHT";
 
     private final Listener listener;
-    private volatile boolean running;
-    private Thread thread;
-    /** Last reported value: -1 none yet. SCREEN_OFF keeps the previous day/night value. */
-    private int reported = -1;
+    private static final java.util.concurrent.CopyOnWriteArrayList<NightModeWatcher> listeners =
+        new java.util.concurrent.CopyOnWriteArrayList<NightModeWatcher>();
+    private static volatile Thread thread;
+    private volatile boolean subscribed;
+    private int delivered = -1;
 
     NightModeWatcher(Listener listener) { this.listener = listener; }
 
@@ -53,31 +54,55 @@ final class NightModeWatcher {
         return !haveBinder || consecutiveReadFails >= REACQUIRE_AFTER_FAILS;
     }
 
-    synchronized void start() {
-        if (running) return;
-        running = true;
-        thread = new Thread(new Runnable() { public void run() { loop(); } }, "RDX-night");
-        thread.start();
+    void start() {
+        synchronized (listeners) {
+            if (subscribed) return;
+            delivered = -1;
+            subscribed = true;
+            listeners.add(this);
+            if (thread == null) {
+                thread = new Thread(new Runnable() { public void run() { loop(); } }, "RDX-night");
+                thread.start();
+            }
+        }
     }
 
-    /** Returns true when the polling thread has ended. Reports after stop are refused by SensorSource. */
     boolean stop() {
-        Thread t;
-        synchronized (this) { running = false; t = thread; thread = null; }
-        if (t != null) {
-            t.interrupt();
-            try { t.join(1000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
-            if (t.isAlive()) { Log.w(TAG, "NIGHT_MODE_THREAD_STILL_RUNNING"); return false; }
+        Thread old;
+        synchronized (listeners) {
+            subscribed = false;
+            listeners.remove(this);
+            if (!listeners.isEmpty()) return true;
+            old = thread;
+            thread = null;
+        }
+        if (old != null && old != Thread.currentThread()) {
+            old.interrupt();
+            try { old.join(1000); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); }
+            return !old.isAlive();
         }
         return true;
     }
 
-    private void loop() {
+    static void dispatch(int value) {
+        if (value < 0) return;
+        for (NightModeWatcher watcher : listeners) {
+            if (!watcher.subscribed || watcher.delivered == value) continue;
+            try {
+                if (watcher.listener.onNightMode(value == 1)) watcher.delivered = value;
+            } catch (RuntimeException e) {
+                Log.w(TAG, "NIGHT_MODE_DELIVERY_RETRY");
+            }
+        }
+    }
+
+    private static void loop() {
+        int reported = -1;
         IBinder binder = null;
         int readFails = 0;
         boolean everWatched = false;
         boolean warnedUnavailable = false;
-        while (running) {
+        while (thread == Thread.currentThread()) {
             if (shouldAcquire(binder != null, readFails)) {
                 binder = lookup();
                 readFails = 0;
@@ -91,18 +116,14 @@ final class NightModeWatcher {
                 everWatched = true;
             }
             int ordinal = read(binder);
-            if (!running) return; // stop() may have timed out while the binder read was in flight
+            if (thread != Thread.currentThread()) return; // stop() may have timed out while the binder read was in flight
             if (ordinal < 0) {
                 readFails++;
                 if (shouldAcquire(true, readFails)) { binder = null; Log.w(TAG, "NIGHT_MODE_REACQUIRE after " + readFails + " read failures"); }
             } else {
                 readFails = 0;
-                int value = nightValue(ordinal, reported);
-                if (value >= 0 && value != reported) {
-                    boolean delivered = listener.onNightMode(value == 1);
-                    Log.i(TAG, "NIGHT_MODE_REPORT night=" + (value == 1) + " lcdMode=" + ordinal + " delivered=" + delivered);
-                    if (delivered) reported = value;
-                }
+                reported = nightValue(ordinal, reported);
+                dispatch(reported);
             }
             if (!sleepPoll()) return;
         }

@@ -18,6 +18,7 @@ final class QuickActionsLogic {
     static final String ACT_BRIGHTNESS = "brightness";
     static final String ACT_SMART_RESUME = "smart_resume";
     static final String ACT_DRIVER = "driver";
+    static final String ACT_SLEEP = "sleep_screen";
     static final String ACT_UPDATES = "updates";
 
     static final class ActionSpec {
@@ -39,6 +40,7 @@ final class QuickActionsLogic {
         new ActionSpec(ACT_SMART_RESUME, "Smart Resume",  "Auto-restore session"),
         new ActionSpec(ACT_DRIVER,       "Driver Profile","Switch active driver"),
         new ActionSpec(ACT_UPDATES,      "Vehicle Updates","Check / Install OTA"),
+        new ActionSpec(ACT_SLEEP, "Sleep Screen", "Tap or Back to wake"),
     };
 
     private QuickActionsLogic() { }

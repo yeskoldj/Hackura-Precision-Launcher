@@ -26,10 +26,45 @@ public final class SportCockpitMidRenderer {
     public static final int MID_IDS_PERF_BAR = 7;    // IDS Drive Mode Pill + Giant Digital Speed + Perf Bar (120x120 1:1)
 
     private static final int SIZE = 120;
+    private static final Typeface CONDENSED_BOLD = Typeface.create("sans-serif-condensed", Typeface.BOLD);
+    private static final Paint FILL = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint STROKE = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final Paint TEXT = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private static final RectF TMP = new RectF();
+    static {
+        STROKE.setStyle(Paint.Style.STROKE);
+        TEXT.setTypeface(CONDENSED_BOLD);
+        TEXT.setTextAlign(Paint.Align.CENTER);
+    }
 
     private SportCockpitMidRenderer() { }
 
-    public static Bitmap render(int mode, TelemetryBus bus, long nowMs,
+    /**
+     * Pure frame signature for dirty-checking Sport MID frames so HondaNavBridge skips
+     * redundant Binder/Bitmap/PNG work when speed, G-forces, IDS mode, and heading are unchanged.
+     * Must mirror everything the renderers actually display: G values at hundredths (the two-decimal
+     * readouts), the 0.05G PK-label switch, the 0.50G label color switch, and the 0.65G bar color
+     * switch, so no visible change can hide behind an unchanged signature.
+     */
+    public static String sportFrameSignature(int mode, TelemetryBus bus, long nowMs,
+            int gpsSpeedDisplay, boolean kmh, int fallbackAccent, boolean lcdNightFallback) {
+        SportCockpitTheme theme = SportCockpitTheme.resolve(bus, nowMs, fallbackAccent, lcdNightFallback, true);
+        TelemetrySample rawG = bus.resolveReal(TelemetrySample.CH_G_FORCE, nowMs);
+        boolean gLive = rawG.isUsable(nowMs);
+        double[] visG = gLive ? bus.sampleVisualG(nowMs) : new double[] { 0d, 0d };
+        double totalG = gLive ? Math.hypot(rawG.value, rawG.value2) : 0d;
+        double peakG = bus.getPeakTotalG();
+        TelemetrySample bear = bus.resolveReal(TelemetrySample.CH_BEARING_DEG, nowMs);
+        String dir = bear.isUsable(nowMs) ? CockpitLogic.compassHeading((float) bear.value) : "";
+        return mode + "|" + Math.max(0, gpsSpeedDisplay) + "|" + (kmh ? 1 : 0)
+            + "|" + theme.idsMode + "|" + theme.accent + "|" + (gLive ? 1 : 0)
+            + "|" + Math.round(visG[0] * 100d) + "|" + Math.round(visG[1] * 100d)
+            + "|" + Math.round(totalG * 100d) + "|" + Math.round(peakG * 100d)
+            + "|" + (totalG >= 0.05d ? 1 : 0) + "|" + (totalG >= 0.50d ? 1 : 0)
+            + "|" + (Math.abs(visG[0]) >= 0.65d ? 1 : 0) + "|" + dir;
+    }
+
+    public static synchronized Bitmap render(int mode, TelemetryBus bus, long nowMs,
             int gpsSpeedDisplay, boolean kmh, int fallbackAccent,
             boolean lcdNightFallback, boolean allowSimulated) {
         SportCockpitTheme theme = SportCockpitTheme.resolve(bus, nowMs, fallbackAccent, lcdNightFallback, true);
@@ -55,64 +90,51 @@ public final class SportCockpitMidRenderer {
         double[] visG = bus.sampleVisualG(nowMs);
 
         // Top subtle accent bar
-        Paint topBar = new Paint(Paint.ANTI_ALIAS_FLAG);
-        topBar.setColor(theme.accent);
-        c.drawRoundRect(new RectF(22f, 4f, 98f, 9f), 3f, 3f, topBar);
+        FILL.setColor(theme.accent);
+        TMP.set(22f, 4f, 98f, 9f);
+        c.drawRoundRect(TMP, 3f, 3f, FILL);
 
         // Big crisp digital speed
         String spTxt = String.valueOf(Math.max(0, speedVal));
-        Paint sp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        sp.setColor(Color.WHITE);
-        sp.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        sp.setTextAlign(Paint.Align.CENTER);
-        sp.setTextSize(spTxt.length() >= 3 ? 44f : 52f);
-        c.drawText(spTxt, 60f, 56f, sp);
+        TEXT.setColor(Color.WHITE);
+        TEXT.setTextSize(spTxt.length() >= 3 ? 44f : 52f);
+        c.drawText(spTxt, 60f, 56f, TEXT);
 
         // Unit + live G total readout
         double totalG = gLive ? Math.hypot(rawG.value, rawG.value2) : 0d;
-        Paint un = new Paint(Paint.ANTI_ALIAS_FLAG);
-        un.setColor(theme.accent);
-        un.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        un.setTextAlign(Paint.Align.CENTER);
-        un.setTextSize(16f);
+        TEXT.setColor(theme.accent);
+        TEXT.setTextSize(16f);
         String sub = gLive
             ? ((kmh ? "KM/H" : "MPH") + String.format(Locale.US, " %.2fG", totalG))
             : (kmh ? "KM/H" : "MPH");
-        c.drawText(sub, 60f, 76f, un);
+        c.drawText(sub, 60f, 76f, TEXT);
 
         // Thick horizontal lateral G-bar (-1.0G .. 0 .. +1.0G)
-        Paint track = new Paint(Paint.ANTI_ALIAS_FLAG);
-        track.setColor(0xFF283244);
-        c.drawRoundRect(new RectF(6f, 88f, 114f, 104f), 8f, 8f, track);
+        FILL.setColor(0xFF283244);
+        TMP.set(6f, 88f, 114f, 104f);
+        c.drawRoundRect(TMP, 8f, 8f, FILL);
 
         // Center zero tick
-        Paint tick = new Paint(Paint.ANTI_ALIAS_FLAG);
-        tick.setColor(0xFF94A3B8);
-        tick.setStrokeWidth(2.5f);
-        c.drawLine(60f, 85f, 60f, 107f, tick);
+        STROKE.setColor(0xFF94A3B8);
+        STROKE.setStrokeWidth(2.5f);
+        c.drawLine(60f, 85f, 60f, 107f, STROKE);
 
         if (gLive) {
             float norm = (float) Math.max(-1d, Math.min(1d, visG[0] / 1.0d));
             float gx = 60f + norm * 46f;
-            Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
-            fill.setColor(Math.abs(norm) >= 0.65f ? 0xFFFF0033 : theme.accent);
+            FILL.setColor(Math.abs(norm) >= 0.65f ? 0xFFFF0033 : theme.accent);
             if (Math.abs(gx - 60f) >= 2f) {
-                float left = Math.min(60f, gx);
-                float right = Math.max(60f, gx);
-                c.drawRoundRect(new RectF(left, 89f, right, 103f), 6f, 6f, fill);
+                TMP.set(Math.min(60f, gx), 89f, Math.max(60f, gx), 103f);
+                c.drawRoundRect(TMP, 6f, 6f, FILL);
             }
-            Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-            dot.setColor(Color.WHITE);
-            c.drawCircle(gx, 96f, 5.5f, dot);
+            FILL.setColor(Color.WHITE);
+            c.drawCircle(gx, 96f, 5.5f, FILL);
         }
 
         // Peak G footer
-        Paint pk = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pk.setColor(0xFFCBD5E1);
-        pk.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        pk.setTextAlign(Paint.Align.CENTER);
-        pk.setTextSize(13f);
-        c.drawText(gLive ? String.format(Locale.US, "PEAK %.2fG", bus.getPeakTotalG()) : "G WAIT", 60f, 118f, pk);
+        TEXT.setColor(0xFFCBD5E1);
+        TEXT.setTextSize(13f);
+        c.drawText(gLive ? String.format(Locale.US, "PEAK %.2fG", bus.getPeakTotalG()) : "G WAIT", 60f, 118f, TEXT);
     }
 
     /** Mode 6: Full-Size 120x120 G-Radar + Single Bold High-Contrast Readout (1:1 crisp). */
@@ -131,85 +153,68 @@ public final class SportCockpitMidRenderer {
             : (totalG >= 0.05d ? String.format(Locale.US, "%.2f G", shownG)
                                : String.format(Locale.US, "PK %.2fG", shownG));
 
-        Paint val = new Paint(Paint.ANTI_ALIAS_FLAG);
-        val.setColor(totalG >= 0.50d ? 0xFFFF0033 : Color.WHITE);
-        val.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        val.setTextAlign(Paint.Align.CENTER);
-        val.setTextSize(22f);
-        c.drawText(label, 60f, 114f, val);
+        TEXT.setColor(totalG >= 0.50d ? 0xFFFF0033 : Color.WHITE);
+        TEXT.setTextSize(22f);
+        c.drawText(label, 60f, 114f, TEXT);
     }
 
     /** Mode 7: IDS Drive Mode Colored Pill + Giant Digital Speed + Thick Perf Bar (120x120 1:1 crisp). */
     private static void drawIdsPerfBar(Canvas c, TelemetryBus bus, long nowMs,
             int speedVal, boolean kmh, SportCockpitTheme theme) {
         // Top IDS Drive Mode pill
-        Paint pill = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pill.setColor(theme.accent);
-        c.drawRoundRect(new RectF(8f, 4f, 112f, 28f), 10f, 10f, pill);
+        FILL.setColor(theme.accent);
+        TMP.set(8f, 4f, 112f, 28f);
+        c.drawRoundRect(TMP, 10f, 10f, FILL);
 
-        Paint pt = new Paint(Paint.ANTI_ALIAS_FLAG);
-        pt.setColor(Color.WHITE);
-        pt.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        pt.setTextAlign(Paint.Align.CENTER);
-        pt.setTextSize(16f);
-        c.drawText(TelemetrySample.idsModeShort(theme.idsMode), 60f, 22f, pt);
+        TEXT.setColor(Color.WHITE);
+        TEXT.setTextSize(16f);
+        c.drawText(TelemetrySample.idsModeShort(theme.idsMode), 60f, 22f, TEXT);
 
         // Giant crisp digital speed
         String spTxt = String.valueOf(Math.max(0, speedVal));
-        Paint num = new Paint(Paint.ANTI_ALIAS_FLAG);
-        num.setColor(Color.WHITE);
-        num.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        num.setTextAlign(Paint.Align.CENTER);
-        num.setTextSize(spTxt.length() >= 3 ? 44f : 54f);
-        c.drawText(spTxt, 60f, 76f, num);
+        TEXT.setColor(Color.WHITE);
+        TEXT.setTextSize(spTxt.length() >= 3 ? 44f : 54f);
+        c.drawText(spTxt, 60f, 76f, TEXT);
 
         // Thick performance speed bar
         int pct = CockpitLogic.clusterSpeedPercent(speedVal, kmh, false);
-        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(0xFF283244);
-        c.drawRoundRect(new RectF(8f, 84f, 112f, 96f), 6f, 6f, bg);
+        FILL.setColor(0xFF283244);
+        TMP.set(8f, 84f, 112f, 96f);
+        c.drawRoundRect(TMP, 6f, 6f, FILL);
 
-        Paint fg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        fg.setColor(pct >= 75 ? 0xFFFF0033 : theme.accent);
+        FILL.setColor(pct >= 75 ? 0xFFFF0033 : theme.accent);
         float fillW = Math.max(10f, 104f * (pct / 100f));
-        c.drawRoundRect(new RectF(8f, 84f, 8f + fillW, 96f), 6f, 6f, fg);
+        TMP.set(8f, 84f, 8f + fillW, 96f);
+        c.drawRoundRect(TMP, 6f, 6f, FILL);
 
         // Crisp unit + compass heading footer
         TelemetrySample bear = bus.resolveReal(TelemetrySample.CH_BEARING_DEG, nowMs);
         String dir = bear.isUsable(nowMs) ? CockpitLogic.compassHeading((float) bear.value) : "";
-        Paint foot = new Paint(Paint.ANTI_ALIAS_FLAG);
-        foot.setColor(0xFFE2E8F0);
-        foot.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        foot.setTextAlign(Paint.Align.CENTER);
-        foot.setTextSize(16f);
+        TEXT.setColor(0xFFE2E8F0);
+        TEXT.setTextSize(16f);
         String footTxt = (kmh ? "KM/H" : "MPH") + (dir.isEmpty() ? "" : (" \u00B7 " + dir));
-        c.drawText(footTxt, 60f, 116f, foot);
+        c.drawText(footTxt, 60f, 116f, TEXT);
     }
 
     private static void drawMiniGRadar(Canvas c, float cx, float cy, float r,
             double latG, double lonG, boolean live, double peakTotalG, SportCockpitTheme theme) {
-        Paint bg = new Paint(Paint.ANTI_ALIAS_FLAG);
-        bg.setColor(0xFF101622);
-        c.drawCircle(cx, cy, r, bg);
+        FILL.setColor(0xFF101622);
+        c.drawCircle(cx, cy, r, FILL);
 
-        Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
-        ring.setStyle(Paint.Style.STROKE);
-        ring.setStrokeWidth(3.2f);
-        ring.setColor(0xFF475569);
-        c.drawCircle(cx, cy, r, ring);
-        ring.setStrokeWidth(2.0f);
-        ring.setColor(0xFF334155);
-        c.drawCircle(cx, cy, r * 0.5f, ring);
-        c.drawLine(cx - r, cy, cx + r, cy, ring);
-        c.drawLine(cx, cy - r, cx, cy + r, ring);
+        STROKE.setStrokeWidth(3.2f);
+        STROKE.setColor(0xFF475569);
+        c.drawCircle(cx, cy, r, STROKE);
+        STROKE.setStrokeWidth(2.0f);
+        STROKE.setColor(0xFF334155);
+        c.drawCircle(cx, cy, r * 0.5f, STROKE);
+        c.drawLine(cx - r, cy, cx + r, cy, STROKE);
+        c.drawLine(cx, cy - r, cx, cy + r, STROKE);
 
         if (peakTotalG > 0.05d) {
             float pr = (float) Math.min(r, (peakTotalG / 1.0d) * r);
-            Paint pk = new Paint(Paint.ANTI_ALIAS_FLAG);
-            pk.setStyle(Paint.Style.STROKE);
-            pk.setStrokeWidth(2.5f);
-            pk.setColor(theme.accentGlow);
-            c.drawCircle(cx, cy, pr, pk);
+            STROKE.setStrokeWidth(2.5f);
+            STROKE.setColor(theme.accentGlow);
+            c.drawCircle(cx, cy, pr, STROKE);
         }
 
         if (live) {
@@ -219,24 +224,18 @@ public final class SportCockpitMidRenderer {
             float dx = cx + nx * (r - 7f);
             float dy = cy + ny * (r - 7f);
 
-            Paint glow = new Paint(Paint.ANTI_ALIAS_FLAG);
-            glow.setColor(theme.accentGlow);
-            c.drawCircle(dx, dy, 13f, glow);
+            FILL.setColor(theme.accentGlow);
+            c.drawCircle(dx, dy, 13f, FILL);
 
-            Paint dot = new Paint(Paint.ANTI_ALIAS_FLAG);
-            dot.setColor(theme.accent);
-            c.drawCircle(dx, dy, 7.5f, dot);
+            FILL.setColor(theme.accent);
+            c.drawCircle(dx, dy, 7.5f, FILL);
 
-            Paint core = new Paint(Paint.ANTI_ALIAS_FLAG);
-            core.setColor(Color.WHITE);
-            c.drawCircle(dx, dy, 3.0f, core);
+            FILL.setColor(Color.WHITE);
+            c.drawCircle(dx, dy, 3.0f, FILL);
         } else {
-            Paint off = new Paint(Paint.ANTI_ALIAS_FLAG);
-            off.setColor(0xFF94A3B8);
-            off.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-            off.setTextAlign(Paint.Align.CENTER);
-            off.setTextSize(16f);
-            c.drawText("WAIT", cx, cy + 6f, off);
+            TEXT.setColor(0xFF94A3B8);
+            TEXT.setTextSize(16f);
+            c.drawText("WAIT", cx, cy + 6f, TEXT);
         }
     }
 
@@ -245,36 +244,32 @@ public final class SportCockpitMidRenderer {
      * (and Advance HUD; 2021 RDX Tech has no cluster Audio MID). Active only while Hackura MediaSession
      * is the active Honda audio source.
      */
-    public static Bitmap renderAudioMidCard(TelemetryBus bus, long nowMs,
+    public static synchronized Bitmap renderAudioMidCard(TelemetryBus bus, long nowMs,
             int speedVal, boolean kmh, int fallbackAccent, boolean lcdNightFallback) {
         SportCockpitTheme theme = SportCockpitTheme.resolve(bus, nowMs, fallbackAccent, lcdNightFallback, true);
         Bitmap bmp = Bitmap.createBitmap(512, 512, Bitmap.Config.ARGB_8888);
         Canvas c = new Canvas(bmp);
         c.drawColor(theme.surfaceBg);
 
-        Paint border = new Paint(Paint.ANTI_ALIAS_FLAG);
-        border.setStyle(Paint.Style.STROKE);
-        border.setStrokeWidth(10f);
-        border.setColor(theme.accent);
-        c.drawRoundRect(new RectF(16f, 16f, 496f, 496f), 36f, 36f, border);
+        STROKE.setStrokeWidth(10f);
+        STROKE.setColor(theme.accent);
+        TMP.set(16f, 16f, 496f, 496f);
+        c.drawRoundRect(TMP, 36f, 36f, STROKE);
 
         TelemetrySample rawG = bus.resolveReal(TelemetrySample.CH_G_FORCE, nowMs);
         double[] visG = bus.sampleVisualG(nowMs);
         drawMiniGRadar(c, 256f, 210f, 128f, visG[0], visG[1], rawG.isUsable(nowMs), bus.getPeakTotalG(), theme);
 
-        Paint txt = new Paint(Paint.ANTI_ALIAS_FLAG);
-        txt.setColor(Color.WHITE);
-        txt.setTypeface(Typeface.create("sans-serif-condensed", Typeface.BOLD));
-        txt.setTextAlign(Paint.Align.CENTER);
-        txt.setTextSize(42f);
-        c.drawText("IDS " + TelemetrySample.idsModeLabel(theme.idsMode), 256f, 68f, txt);
+        TEXT.setColor(Color.WHITE);
+        TEXT.setTextSize(42f);
+        c.drawText("IDS " + TelemetrySample.idsModeLabel(theme.idsMode), 256f, 68f, TEXT);
 
-        txt.setTextSize(56f);
-        c.drawText(Math.max(0, speedVal) + " " + (kmh ? "KM/H" : "MPH"), 256f, 412f, txt);
+        TEXT.setTextSize(56f);
+        c.drawText(Math.max(0, speedVal) + " " + (kmh ? "KM/H" : "MPH"), 256f, 412f, TEXT);
 
-        txt.setColor(theme.accent);
-        txt.setTextSize(32f);
-        c.drawText(String.format(Locale.US, "PEAK %.2fg", bus.getPeakTotalG()), 256f, 466f, txt);
+        TEXT.setColor(theme.accent);
+        TEXT.setTextSize(32f);
+        c.drawText(String.format(Locale.US, "PEAK %.2fg", bus.getPeakTotalG()), 256f, 466f, TEXT);
         return bmp;
     }
 }

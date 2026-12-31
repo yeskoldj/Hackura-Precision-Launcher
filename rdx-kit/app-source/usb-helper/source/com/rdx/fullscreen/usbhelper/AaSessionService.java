@@ -1037,7 +1037,14 @@ public final class AaSessionService extends Service
             nightSink = sensorSource;
             carNight = null;
             nightModeWatcher = new NightModeWatcher(new NightModeWatcher.Listener() {
-                public boolean onNightMode(boolean night) { carNight = night; return reportNight("car"); }
+                public boolean onNightMode(boolean night) {
+                    carNight = night;
+                    HondaNavProviderService.liveLcdNight = night;
+                    TelemetryBus.get().publish(TelemetrySample.CH_LCD_STATE, TelemetrySample.SRC_NATIVE_OEM,
+                        night ? NightModeWatcher.NIGHT : NightModeWatcher.DAY, 0d,
+                        SystemClock.elapsedRealtime(), 0L, true, false);
+                    return reportNight("car");
+                }
             });
             reportNight("start");
             nightModeWatcher.start();
@@ -1997,6 +2004,7 @@ public final class AaSessionService extends Service
 
         // Tell a still-running helper the session is over. A dynamic, package-scoped broadcast,
         // so a stopped helper is never restarted by it.
+        if (!tcpMode) CommunityVehicle.event("END");
         notifyEnded(generation, stopped);
 
         log("AA session shutdown complete");

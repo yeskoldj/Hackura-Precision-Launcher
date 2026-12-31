@@ -1021,7 +1021,14 @@ public final class CastService extends Service {
                     if (mlen > 0 && mlen <= 512 * 1024) {
                         byte[] mbuf = new byte[mlen];
                         in.readFully(mbuf);
-                        VehicleDiagClient.onMeta(CastService.this, new String(mbuf, "UTF-8"));
+                        String meta=new String(mbuf,"UTF-8");
+                        try {
+                            org.json.JSONObject obj=new org.json.JSONObject(meta);
+                            if (obj.optString("op").startsWith("community_")) {
+                                String request=CommunityClient.receive(this,obj);
+                                if (request!=null) sendPacket(TYPE_DIAG_CMD,request.getBytes("UTF-8"));
+                            } else VehicleDiagClient.onMeta(CastService.this,meta);
+                        } catch (org.json.JSONException malformed) { /* ignore unrelated invalid metadata */ }
                         broadcastState(isRunning, activeMode, lastStatus);
                     }
                 } else if (cmd == CTRL_DIAG_CHUNK) {
@@ -1401,7 +1408,11 @@ public final class CastService extends Service {
                 while (!stopping && outStream != null) {
                     try {
                         Thread.sleep(4000);
-                        if (!stopping && outStream != null) sendPacket(TYPE_PING, null);
+                        if (!stopping && outStream != null) {
+                            sendPacket(TYPE_PING,null);
+                            String community=CommunityClient.poll(CastService.this);
+                            if (community!=null) sendPacket(TYPE_DIAG_CMD,community.getBytes("UTF-8"));
+                        }
                     } catch (InterruptedException e) {
                         break;
                     } catch (IOException e) {

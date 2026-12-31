@@ -405,6 +405,15 @@ public final class MainActivity extends Activity {
         heroCard.addView(quickRow);
         page.addView(heroCard, marginBottom(14));
 
+        LinearLayout beta=makeCard();
+        beta.addView(makeSectionLabel("COMMUNITY DIAGNOSTICS"),marginBottom(6));
+        communityStatus=makeText("",13f,PrecisionUi.TEXT_SECONDARY,false);
+        beta.addView(communityStatus,marginBottom(10));
+        communityButton=makeRowBtn("Join diagnostics beta",BG_INPUT,BORDER_SUBTLE,v->manageCommunity());
+        beta.addView(communityButton);
+        page.addView(beta,marginBottom(14));
+        refreshCommunity();
+
         // 2) Contextual Smart Update Banner (compact calm row when current; prioritized CTA when updates exist)
         updateCardRef = buildSmartUpdateCard();
         page.addView(updateCardRef, marginBottom(14));
@@ -2570,7 +2579,101 @@ public final class MainActivity extends Activity {
         refreshVehicleDiagUi();
     }
 
+    private Button communityButton;
+    private TextView communityStatus;
+
+    private void refreshCommunity() {
+        if (communityButton==null) return;
+        communityStatus.setText(CommunityClient.summary(this));
+        communityButton.setText(CommunityClient.deleting(this)?"Retry deletion":
+            CommunityClient.enabled(this)?"Manage sharing":CommunityClient.retained(this)?"Rejoin or delete reports":"Join diagnostics beta");
+    }
+
+    private void communityCommand(String data) {
+        if (!CastService.isRunning) return;
+        Intent command=new Intent(this,CastService.class);
+        command.setAction(CastService.ACTION_DIAG_CMD);
+        command.putExtra(CastService.EXTRA_DIAG_JSON,data);
+        startService(command);
+    }
+
+    private void manageCommunity() {
+        Runnable refresh=()->runOnUiThread(()->{
+            if (!isFinishing() && !isDestroyed()) {
+                refreshCommunity();
+                communityButton.setEnabled(true);
+            }
+        });
+        if (CommunityClient.deleting(this)) {
+            CommunityClient.stop(this,true,refresh);
+            refreshCommunity();
+            return;
+        }
+        if (CommunityClient.enabled(this)) {
+            new android.app.AlertDialog.Builder(this).setTitle("Community diagnostics")
+                .setMessage("Stop automatic sharing now. Vehicle recording ends within 3 minutes. Manually enabled local logs are separate. Deleting reports also revokes your invitation.")
+                .setNegativeButton("Cancel",null)
+                .setNeutralButton("Stop sharing",(d,w)->CommunityClient.stop(this,false,refresh))
+                .setPositiveButton("Stop & delete",(d,w)->{CommunityClient.stop(this,true,refresh);refreshCommunity();}).show();
+            return;
+        }
+        if (CommunityClient.retained(this)) {
+            new android.app.AlertDialog.Builder(this).setTitle("Sharing is off")
+                .setMessage("Delete previous reports and revoke your invitation, or pair again with the same invitation.")
+                .setPositiveButton("Pair again",(d,w)->requestCommunityCode(refresh))
+                .setNeutralButton("Delete reports",(d,w)->{CommunityClient.stop(this,true,refresh);refreshCommunity();})
+                .setNegativeButton("Cancel",null).show();
+            return;
+        }
+        requestCommunityCode(refresh);
+    }
+
+    private void requestCommunityCode(Runnable refresh) {
+        if (!CastService.isRunning || CastService.activeMode!=CastService.MODE_STANDBY) {
+            Toast.makeText(this,"While parked, connect Hands-Free Standby first.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        new android.app.AlertDialog.Builder(this).setTitle("Help improve Hackura")
+            .setMessage("While parked, open the Hackura home screen in your Acura. Request a private code to pair this phone. You'll need a beta invitation. No recording starts until you accept.")
+            .setNegativeButton("Cancel",null)
+            .setPositiveButton("Show code in car",(d,w)->{
+                communityCommand("{\"op\":\"community_pair\"}");
+                showCommunityConsent(refresh);
+            }).show();
+    }
+
+    private void showCommunityConsent(Runnable refresh) {
+        LinearLayout inputs=new LinearLayout(this);
+        inputs.setOrientation(LinearLayout.VERTICAL);
+        inputs.setPadding(dp(22),dp(6),dp(22),dp(4));
+        int type=InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD;
+        EditText invitation=PrecisionUi.styledInput(this,"","Paste private invitation",type,false);
+        EditText code=PrecisionUi.styledInput(this,"","32 characters shown in car",type,false);
+        for (EditText field:new EditText[]{invitation,code}) {
+            field.setSaveEnabled(false);
+            field.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO);
+            inputs.addView(field,marginBottom(8));
+        }
+        android.app.AlertDialog dialog=new android.app.AlertDialog.Builder(this)
+            .setTitle("Share diagnostic summaries?")
+            .setMessage("When paired, Continuous Recording starts automatically while connected. Your phone sends vehicle app version, CPU, RAM, Java heap and counts of USB, AA, audio, crash and network events to Hackura via Cloudflare. Reports are linked to your invitation for up to 30 days. No ZIP, messages, location or VIN. Stop or delete from this card. Vehicle code expires in 2 minutes.")
+            .setView(inputs).setNegativeButton("Cancel",null).setPositiveButton("Accept & enable",null).create();
+        dialog.show();
+        dialog.getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE);
+        dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String token=invitation.getText().toString().trim();
+            String key=code.getText().toString().replace(" ","").toLowerCase(java.util.Locale.US);
+            if(!token.matches("[a-f0-9]{64}")){invitation.setError("Paste the 64-character invitation");return;}
+            if(!key.matches("[a-f0-9]{32}")){code.setError("Use the 32-character vehicle code");return;}
+            dialog.dismiss();
+            communityButton.setEnabled(false);
+            CommunityClient.enroll(this,token,key,refresh);
+            refreshCommunity();
+        });
+    }
+
     private void refreshVehicleDiagUi() {
+        refreshCommunity();
         if (diagStatusLabel != null) {
             String msg = VehicleDiagClient.busy || !VehicleDiagClient.statusKnown
                 ? VehicleDiagClient.statusMessage

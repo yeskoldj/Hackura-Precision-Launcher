@@ -150,6 +150,7 @@ final class HondaNavBridge {
     private int lastGaugeTripTenths = -1;
     private int lastGaugeAccent;
     private String lastMediaSig = "";
+    private String lastSportSig = "";
     private String lastMarqueeKey = "";
     private int mediaMarqueeTick = 0;
     private long lastMarqueeStepAt = 0L;
@@ -163,8 +164,8 @@ final class HondaNavBridge {
             boolean sportMode = wantedGaugeMode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
                 && wantedGaugeMode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR;
             boolean nowPlaying = wantedGaugeMode == NowPlayingMidLogic.MID_NOW_PLAYING;
-            pushGaugeFrame(sportMode);
-            long interval = sportMode ? 135L : (nowPlaying ? 1500L : ((wantedGaugeMode == 3 && sprintState == 2) ? 250L : 1000L));
+            pushGaugeFrame(false);
+            long interval = sportMode ? 200L : (nowPlaying ? 1500L : ((wantedGaugeMode == 3 && sprintState == 2) ? 250L : 1000L));
             worker.postDelayed(this, interval);
         }
     };
@@ -496,14 +497,25 @@ final class HondaNavBridge {
             double tripDisp = kmh ? (tripMeters / 1000.0) : (tripMeters / 1609.344);
             tripTenths = showTrip ? (int) Math.round(tripDisp * 10.0) : -1;
 
-            boolean changed = force || val != lastGaugeSpeed || !top.equals(lastGaugeTop)
-                || (mode == 4 && !clockStr.equals(lastGaugeClock))
-                || mode != lastGaugeMode || sprintState != lastGaugeSprintState
-                || kmh != lastGaugeKmh || showTrip != lastGaugeTrip
-                || tripTenths != lastGaugeTripTenths || accent != lastGaugeAccent;
-            if (!changed) return;
-            long minInterval = (mode == 3 && sprintState == 2) ? 250L : 400L;
-            if (!force && now - lastGaugePushAt < minInterval) return;
+            boolean sportMode = mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
+                && mode <= SportCockpitMidRenderer.MID_IDS_PERF_BAR;
+            if (sportMode) {
+                String sportSig = SportCockpitMidRenderer.sportFrameSignature(mode, TelemetryBus.get(), now,
+                    val, kmh, accent, HondaNavProviderService.liveLcdNight) + "|" + top + "|" + tripTenths;
+                boolean changed = force || mode != lastGaugeMode || !sportSig.equals(lastSportSig);
+                if (!changed) return;
+                if (!force && now - lastGaugePushAt < 180L) return;
+                lastSportSig = sportSig;
+            } else {
+                boolean changed = force || val != lastGaugeSpeed || !top.equals(lastGaugeTop)
+                    || (mode == 4 && !clockStr.equals(lastGaugeClock))
+                    || mode != lastGaugeMode || sprintState != lastGaugeSprintState
+                    || kmh != lastGaugeKmh || showTrip != lastGaugeTrip
+                    || tripTenths != lastGaugeTripTenths || accent != lastGaugeAccent;
+                if (!changed) return;
+                long minInterval = (mode == 3 && sprintState == 2) ? 250L : 400L;
+                if (!force && now - lastGaugePushAt < minInterval) return;
+            }
         }
 
         lastGaugeSpeed = val;
@@ -538,6 +550,7 @@ final class HondaNavBridge {
             list.add(m);
             int res = (Integer) appManager.getClass().getMethod("setManeuvers", List.class).invoke(appManager, list);
             if (res < 0) {
+                lastSportSig = ""; // invalidate dirty-check so the next 200ms sport tick retries the push
                 Log.w(TAG, "CLUSTER_GAUGE_RECOVER setManeuvers=" + res);
                 if (now - lastRecoverAt > 3000L) {
                     lastRecoverAt = now;
@@ -566,6 +579,7 @@ final class HondaNavBridge {
                 currentRouteInfo = null;
             }
         } catch (Throwable e) {
+            lastSportSig = ""; // frame never reached the cluster: allow the next 200ms sport tick to retry
             Log.w(TAG, "CLUSTER_GAUGE_PUSH_ERR " + e.getClass().getSimpleName());
         }
     }

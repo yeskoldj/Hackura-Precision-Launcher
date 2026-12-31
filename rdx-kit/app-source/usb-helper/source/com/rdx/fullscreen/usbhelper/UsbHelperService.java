@@ -132,6 +132,7 @@ public final class UsbHelperService extends Service {
             int pid = device != null ? device.getProductId() : -1;
             if ("android.hardware.usb.action.USB_DEVICE_DETACHED".equals(action)) {
                 detachCount++;
+                CommunityVehicle.event("USB");
                 log("*** USB_DEVICE_DETACHED #" + detachCount + " path=" + path
                     + " vid=" + Integer.toHexString(vid) + " pid=" + Integer.toHexString(pid));
             } else if ("android.hardware.usb.action.USB_DEVICE_ATTACHED".equals(action)) {
@@ -501,6 +502,7 @@ public final class UsbHelperService extends Service {
 
         if (target == null) {
             if (aoapSwitchSent && (now - aoapSwitchTime) > 10000) {
+                CommunityVehicle.event("TIMEOUT");
                 log("AOAP switch timeout — phone did not re-enumerate in 10s, resetting");
                 aoapSwitchSent = false;
             }
@@ -751,6 +753,10 @@ public final class UsbHelperService extends Service {
         if (!policyAllows(device)) { log("POLICY_REJECTED: session identity"); return; }
         recoverySession = false; // T70: self-recovery retired (it counted the driver's own replugs and then refused starts)
         handoffAt = SystemClock.elapsedRealtime();
+        CommunityStats window=CommunityVehicle.current();
+        if (window!=null && window.start(android.os.SystemClock.elapsedRealtime()))
+            DiagRecorder.markIncident("RECONNECT_LOOP","Three USB session attempts within 90 seconds");
+
         if (!recoverySession) {
             // Self-recovery switch off: exactly the tested hand-off (no reconnect gate, no watchdog).
             handler.removeCallbacks(sessionWatch);

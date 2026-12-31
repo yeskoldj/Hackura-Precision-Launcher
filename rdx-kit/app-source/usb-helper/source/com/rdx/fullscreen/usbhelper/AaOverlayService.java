@@ -267,12 +267,14 @@ public final class AaOverlayService extends Service {
         if (welcomeActive()) welcome.bringToFront();
         if (volumeHud != null) volumeHud.bringToFront();
         warmupMask = mask;
+        syncTextureViewAlpha();
         Log.i(TAG, "WARMUP_MASK shown");
     }
     private void removeWarmupMask() {
         final View mask = warmupMask;
         if (mask == null) return;
         warmupMask = null;
+        syncTextureViewAlpha();
         if (!welcomeActive()) {
             if (isLauncherVisible() && launcherView != null) {
                 launcherView.playEntranceAnimation();
@@ -602,14 +604,18 @@ public final class AaOverlayService extends Service {
      * and MediaCodec 100% attached and alive with zero AA disconnect.
      */
     private void syncTextureViewAlpha() {
+        boolean launcherShown = !oemYield.isYielded() && !homeToggle.minimized() && isLauncherVisible();
+        if (launcherView != null) {
+            if (!launcherShown) launcherView.wakeScreen();
+            launcherView.setClockPaused(!launcherShown);
+        }
         if (textureView == null || testMode) return;
         if (!surfaceReady) {
             // Keep alpha=1f until initial SurfaceTexture is created and delivered to AaSessionService
             if (textureView.getAlpha() != 1f) textureView.setAlpha(1f);
             return;
         }
-        boolean occludedByLauncher = !oemYield.isYielded() && !homeToggle.minimized()
-            && isLauncherVisible() && !splitMode && mirrorLayer == null;
+        boolean occludedByLauncher = launcherShown && !splitMode && mirrorLayer == null;
         float want = (oemYield.isYielded() || occludedByLauncher) ? 0f : 1f;
         if (textureView.getAlpha() != want) textureView.setAlpha(want);
     }
@@ -808,6 +814,7 @@ public final class AaOverlayService extends Service {
                         && !launcherView.shouldStartInLauncher() && mirrorLayer == null && !launcherView.isMenuOpen()) {
                     launcherLayer.setVisibility(View.GONE);
                 }
+                syncTextureViewAlpha();
                 if (playingWelcome) {
                     welcome.bringToFront();
                     if (volumeHud != null) volumeHud.bringToFront();
@@ -987,6 +994,7 @@ public final class AaOverlayService extends Service {
                     int back = mirrorBackHold.onKey(event.getAction(), event.getRepeatCount(), event.isCanceled(),
                         event.getEventTime() - event.getDownTime());
                     if (back == HomeToggle.BackHold.SHORT) {
+                        if (launcherView != null && launcherView.wakeScreen()) return true;
                         if (launcherView != null && launcherView.isMenuOpen()) launcherView.closeMenu();
                         else if (standaloneLauncher) {
                             homeToggle.minimizedByBack();
@@ -2119,6 +2127,25 @@ public final class AaOverlayService extends Service {
         return true;
     }
 
+    void displayCommunityCode(final String key) {
+        handler.post(new Runnable() { public void run() {
+            if (destroyed || !isLauncherVisible() || homeToggle.minimized() || oemYield.isYielded()) return;
+            final FrameLayout host=launcherLayer;
+            final TextView card=new TextView(AaOverlayService.this);
+            card.setText("Community diagnostics  ·  Pair only while parked\n"
+                + key.replaceAll("(.{4})","$1 ").trim() + "\nPrivate pairing code  ·  Tap to dismiss");
+            card.setTextSize(24f);
+            card.setTypeface(android.graphics.Typeface.MONOSPACE);
+            card.setTextColor(Color.WHITE);
+            card.setBackgroundColor(0xFF101721);
+            card.setGravity(Gravity.CENTER);
+            card.setPadding(26,12,26,12);
+            card.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ host.removeView(card); }});
+            host.addView(card,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
+            handler.postDelayed(new Runnable(){public void run(){host.removeView(card);}},120000L);
+        }});
+    }
+
     private boolean isLauncherVisible() {
         return launcherLayer != null && launcherLayer.getVisibility() == View.VISIBLE && mirrorLayer == null && warmupMask == null;
     }
@@ -2236,6 +2263,7 @@ public final class AaOverlayService extends Service {
         if (layer.getVisibility() == View.VISIBLE) {
             layer.bringToFront();
         }
+        syncTextureViewAlpha();
         layer.post(new Runnable() {
             @Override public void run() {
                 if (destroyed || launcherView != animTarget) return;
@@ -2705,6 +2733,7 @@ public final class AaOverlayService extends Service {
 
     private boolean handleLauncherTouch(MotionEvent event) {
         int a = event.getActionMasked();
+        if (a == MotionEvent.ACTION_DOWN && launcherView != null && launcherView.wakeScreen()) { welcomeTouch=true; return true; }
         if (endWelcome("touch")) welcomeTouch = true;
         else if (a == MotionEvent.ACTION_DOWN) welcomeTouch = false;
         if (welcomeTouch || launcherView == null) return true; // this press only ends the animation, it must not open the app underneath
@@ -2945,6 +2974,11 @@ public final class AaOverlayService extends Service {
                         try {
                             org.json.JSONObject req = new org.json.JSONObject(json == null ? "{}" : json);
                             String op = req.optString("op", "status").trim();
+                            if (op.startsWith("community_")) {
+                                try { mr.sendDiagMeta(CommunityVehicle.handle(AaOverlayService.this,req)); }
+                                catch (Exception rejected) { mr.sendDiagMeta("{\"op\":\"community_unpaired\"}"); }
+                                return;
+                            }
                             if ("status".equals(op)) {
                                 mr.sendDiagMeta(DiagRecorder.statusJson(AaOverlayService.this));
                                 return;

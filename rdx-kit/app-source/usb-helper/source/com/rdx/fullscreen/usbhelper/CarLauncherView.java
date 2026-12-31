@@ -250,11 +250,23 @@ public final class CarLauncherView extends FrameLayout {
 
     private final Runnable clockTick = new Runnable() {
         @Override public void run() {
+            if (clockPaused) return;
             updateClockAndNetwork();
             long delay = (widgetMode() == 1 && !hasActiveMediaTrack()) ? 1000L : 10000L;
             clockHandler.postDelayed(this, delay);
         }
     };
+    private boolean clockPaused = false;
+
+    /** Pauses periodic clock/network UI wakes while the launcher is occluded by fullscreen Android Auto or minimized. */
+    public void setClockPaused(boolean paused) {
+        if (clockPaused == paused) return;
+        clockPaused = paused;
+        clockHandler.removeCallbacks(clockTick);
+        if (!paused) {
+            clockHandler.post(clockTick);
+        }
+    }
 
     public CarLauncherView(Context context, Listener listener) {
         super(context);
@@ -280,6 +292,27 @@ public final class CarLauncherView extends FrameLayout {
         }
     }
 
+    // Black out this launcher only. Never change the OEM panel, camera or audio state.
+    private View sleepShade;
+    boolean wakeScreen() {
+        if (sleepShade == null) return false;
+        removeView(sleepShade);
+        sleepShade = null;
+        if (isShown()) setClockPaused(false);
+        return true;
+    }
+    private void sleepScreen() {
+        closeQuickActions();
+        if (sleepShade != null || isMenuOpen()) return;
+        sleepShade = new View(getContext());
+        sleepShade.setBackgroundColor(Color.BLACK);
+        sleepShade.setContentDescription("Wake screen");
+        sleepShade.setOnClickListener(new OnClickListener() {
+            @Override public void onClick(View v) { wakeScreen(); }
+        });
+        addView(sleepShade, new FrameLayout.LayoutParams(-1,-1));
+        setClockPaused(true);
+    }
     public boolean isMenuOpen() {
         return (sportOverlay != null && sportOverlay.getVisibility() == View.VISIBLE)
             || (settingsOverlay != null && settingsOverlay.getVisibility() == View.VISIBLE)
@@ -2026,6 +2059,9 @@ public final class CarLauncherView extends FrameLayout {
                         closeQuickActions();
                         if (listener != null) listener.onOpenQuickSwitcher();
                         return;
+                    } else if (QuickActionsLogic.ACT_SLEEP.equals(id)) {
+                        sleepScreen();
+                        return;
                     } else if (QuickActionsLogic.ACT_BRIGHTNESS.equals(id)) {
                         int next = QuickActionsLogic.nextDimLevel(setting("dim", 2));
                         prefs.edit().putInt(key("dim"), next).apply();
@@ -3668,7 +3704,7 @@ public final class CarLauncherView extends FrameLayout {
         dimmer.setBackgroundColor((2-setting("dim",2))*51 << 24);
         wallpaperView.setTheme(theme,setting("wall",0),driver);
         clockHandler.removeCallbacks(clockTick);
-        clockHandler.post(clockTick);
+        if (!clockPaused) clockHandler.post(clockTick);
 
         // Frosted left cockpit sidebar tint
         GradientDrawable leftBg = new GradientDrawable(
