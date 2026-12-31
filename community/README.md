@@ -4,8 +4,8 @@ Requires phone app 5.6.30 and vehicle mirror55 or newer. Installing them does no
 
 ## Participant flow
 
-1. In the phone app, open **Community Diagnostics → Share diagnostics** and tap **Accept**. There is no invitation and no code. The phone makes its own random ID.
-2. Connect Hands-Free Standby. The phone renews a recording lease in the car about once a minute. A vehicle older than mirror55 or an unreachable service will not confirm recording.
+1. In the phone app, stay on the **Drive** tab, scroll to **Community Diagnostics**, tap **Share diagnostics** and then **Accept**. There is no invitation and no code. The phone makes its own random ID.
+2. Connect Hands-Free Standby. The card says *Recording · Latest report sent* once a report arrives. There is nothing to turn on in the car. The phone renews a recording lease in the car about once a minute. A vehicle older than mirror55 or an unreachable service will not confirm recording.
 3. **Manage sharing → Stop sharing** stops new uploads. An in-flight request can finish. Without renewal, automatic recording ends on the next heartbeat after 150 seconds. Manual logging, if already selected, continues independently. Turning recording off in the car also turns sharing off on the phone. **Stop & delete** deletes the reports. Retry if offline, and delete before uninstalling: the random ID is lost with the app.
 4. To diagnose a problem, note the time, phone model, connection type (wired, wireless or dongle) and firmware manually. Do not put identifying information in public channels.
 
