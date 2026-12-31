@@ -12,6 +12,7 @@ This step-by-step guide is written for **everyday Acura RDX (2019–2021) and TL
 1. Go to [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) and, under *Assets*, download **`Source code (zip)`**. It includes the installer and both apps. *(The two `.apk` files are for updates, they do not include the installer.)*
 2. Right-click the ZIP file → **Extract All…** into a simple folder (for example `C:\Hackura`).
 3. Make sure you have an ordinary **USB data cable** (a cable that transfers files, not a charge-only cable).
+   - **PC does not see the car?** Try another data cable and another USB port. If that fails, use a basic USB hub: **PC → hub → cable → car**. It has worked for several owners without changing computers.
 
 ---
 
