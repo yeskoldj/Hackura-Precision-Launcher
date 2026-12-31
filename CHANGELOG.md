@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.36** | Update from the app | **Yes: mirror61 (1-Tap Wi-Fi OTA)** — Match Drive Mode, Mini Map position and zoom, quiet start |
 | **5.6.35** | Update from the app | **Yes: mirror60 (1-Tap Wi-Fi OTA)** — navigation stays on the cluster, audio priority & lighter Android Auto video |
 | **5.6.34** | Update from the app | **Yes: mirror59 (1-Tap Wi-Fi OTA)** — Mini Map adjusts to split screen or full screen maps |
 | **5.6.33** | Update from the app | **Yes: mirror58 (1-Tap Wi-Fi OTA)** — simpler Hackura Settings, grouped by physical button |
@@ -49,6 +50,15 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.36 / Vehicle mirror61] - 2026-12-31
+
+- **Match Drive Mode:** Hackura now reads Snow, Comfort, Sport and Sport+ from the Acura dial. Before, the mode was never detected. Off, Sport View (default) or Everywhere, which also colors the launcher and its cluster gauges.
+- **Mini Map:** Map View (Standard, Left, More Left) and Zoom (Standard, Close) in Cockpit Menu > Cluster & Sport > During a Route.
+- **Startup:** Smart Resume no longer opens an app or Split Screen by itself, so nothing collides with the welcome animation.
+- **Apps:** opening an app continues on the last page for up to a week instead of 12 hours.
+- **Diagnostics:** the local log names which part of Hackura uses the processor.
+- **Setup guide:** try a USB hub when the PC does not see the car.
 
 ## [Phone 5.6.35 / Vehicle mirror60] - 2026-12-31
 

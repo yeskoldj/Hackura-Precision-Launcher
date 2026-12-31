@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 60;
+    static final int LATEST_VEHICLE = 61;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -201,6 +201,11 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.36", "61",
+            "61|Match Drive Mode: Hackura now reads Snow, Comfort, Sport and Sport+. Choose Everywhere in Cockpit Menu, Appearance to color the launcher and cluster gauges.",
+            "61|Mini Map Position and Zoom: move the map left or bring it closer in Cockpit Menu, Cluster & Sport.",
+            "61|Quiet Start: apps no longer open by themselves when the car starts.",
+            "|Continue Where You Left Off: open YouTube, Netflix or another app and it returns to the last page for up to a week."},
         {"5.6.35", "60",
             "60|Map Stays During a Route: the cluster keeps the Mini Map or turn arrow for the whole route instead of switching to the speed gauge.",
             "60|Smoother Audio: music gets priority when the car's processor is busy.",
