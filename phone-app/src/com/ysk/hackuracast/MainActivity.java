@@ -2172,6 +2172,54 @@ public final class MainActivity extends Activity {
         return addresses;
     }
 
+    private void addConnectionGuide(LinearLayout panel, ConnectionGuide[] choice) {
+        final ConnectionGuide[] modes = ConnectionGuide.values();
+        final TextView steps = makeText(ConnectionGuide.AUTO.steps, 13f, TEXT_MUTED, false);
+        final Button setup = makeRowBtn("Choose your connection setup", 0xFF112638, 0x664F92CD, null);
+        setup.setOnClickListener(v -> {
+            java.util.List<PrecisionUi.PickerItem> items = new java.util.ArrayList<>();
+            for (int i = 1; i < modes.length; i++) {
+                items.add(new PrecisionUi.PickerItem(modes[i].label, "", "", PrecisionUi.ACCENT_CYAN,
+                    PrecisionUi.ACCENT_CYAN, false));
+            }
+            PrecisionUi.showPicker(this, "How do you connect?",
+                "Choose a setup for instructions. This won't change your settings.", items, index -> {
+                    ConnectionGuide selected = modes[index + 1];
+                    choice[0] = selected;
+                    setup.setText(selected.label + "  ▾");
+                    steps.setText(selected.steps);
+                });
+        });
+        panel.addView(setup, marginBottom(8));
+        panel.addView(steps, marginBottom(12));
+    }
+
+    // A cached pairing is only configuration. An active audio output is stronger evidence,
+    // but absence of a reported output cannot prove that Bluetooth is disconnected.
+    private boolean hasCarAudioOutput(String address) {
+        if (address.isEmpty()) return false;
+        try {
+            android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+            if (audio != null) for (android.media.AudioDeviceInfo out :
+                    audio.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS)) {
+                int type = out.getType();
+                if ((type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                        || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP)
+                        && address.equalsIgnoreCase(out.getAddress())) return true;
+            }
+        } catch (SecurityException ignored) { }
+        return false;
+    }
+
+    private String doctorPhoneInfo(String btAddr, String btName, java.util.Set<String> ips) {
+        String name = btName.isEmpty() ? "Car Bluetooth" : btName;
+        String bt = hasCarAudioOutput(btAddr) ? name + " · Bluetooth audio detected"
+            : !btAddr.isEmpty() || !btName.isEmpty() ? name + " · Saved, connection unconfirmed"
+            : "Bluetooth not linked · Optional for manual connection";
+        return bt + "\n" + (ips.isEmpty() ? "No phone Wi-Fi address detected"
+            : "Phone IP only · " + TextUtils.join(", ", ips));
+    }
+
     private void openConnectionDoctor() {
         final SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
         final String savedIp = receiverHost();
@@ -2194,17 +2242,14 @@ public final class MainActivity extends Activity {
         LinearLayout panel = new LinearLayout(this);
         panel.setOrientation(LinearLayout.VERTICAL);
 
-        panel.addView(makeDoctorRow("Car Bluetooth", !btAddr.isEmpty() || !btName.isEmpty(),
-            (!btAddr.isEmpty() || !btName.isEmpty()) ? ("Linked: " + (btName.isEmpty() ? btAddr : btName)) : "Not linked \u2014 tap Link Car BT for auto-connect"), marginBottom(8));
-        panel.addView(makeDoctorRow("Wi-Fi / Hotspot", !wifiIps.isEmpty(),
-            !wifiIps.isEmpty() ? ("Local IPv4: " + TextUtils.join(", ", wifiIps)) : "No active Wi-Fi or Hotspot IPv4 detected"), marginBottom(8));
-        panel.addView(makeDoctorRow("VPN Check", !vpnActive,
-            vpnActive ? "VPN active \u2014 enable Allow Local Network Access if unreachable" : "No VPN interference detected"), marginBottom(8));
-        panel.addView(makeDoctorRow("Battery Optimization", batteryUnrestricted,
-            batteryUnrestricted ? "Unrestricted (background auto-connect ready)" : "Restricted \u2014 Android may pause auto-connect"), marginBottom(8));
+        final ConnectionGuide[] choice = { ConnectionGuide.AUTO };
+        addConnectionGuide(panel, choice);
+        final boolean hasVpn = vpnActive;
+        final TextView phoneInfo = makeText(doctorPhoneInfo(btAddr, btName, wifiIps), 13f, TEXT_MUTED, false);
+        panel.addView(phoneInfo, marginBottom(10));
 
-        final TextView reachTitle = makeText("Vehicle Port " + savedIp + ":" + savedPort + "  \u00B7  Checking\u2026", 13f, 0xFF93C5FD, true);
-        final TextView reachDetail = makeText("Testing TCP connection to Precision Launcher receiver\u2026", 12f, TEXT_MUTED, false);
+        final TextView reachTitle = makeText("Receiver " + savedIp + ":" + savedPort + "  \u00B7  Checking\u2026", 13f, 0xFF93C5FD, true);
+        final TextView reachDetail = makeText("Checking the saved address\u2026", 12f, TEXT_MUTED, false);
         LinearLayout reachCard = new LinearLayout(this);
         reachCard.setOrientation(LinearLayout.VERTICAL);
         reachCard.setPadding(dp(12), dp(10), dp(12), dp(10));
@@ -2215,6 +2260,11 @@ public final class MainActivity extends Activity {
 
         Button autoFindBtn = makeRowBtn("Auto-Find Vehicle on Wi-Fi / Hotspot", 0xFF0B241A, 0x6610B981, null);
         panel.addView(autoFindBtn, marginBottom(8));
+        panel.addView(makeDoctorRow("VPN Check", !vpnActive,
+            vpnActive ? "VPN active \u2014 enable Allow Local Network Access if unreachable" : "No active VPN detected"), marginBottom(8));
+        panel.addView(makeDoctorRow("Battery Optimization", batteryUnrestricted,
+            batteryUnrestricted ? "Unrestricted" : "Restricted \u2014 Android may pause auto-connect"), marginBottom(8));
+
         if (!batteryUnrestricted) {
             panel.addView(makeRowBtn("Set Battery to Unrestricted", 0xFF33200B, 0x88F59E0B, v -> {
                 try {
@@ -2226,49 +2276,81 @@ public final class MainActivity extends Activity {
         }
 
         final Dialog dlg = PrecisionUi.createModal(this, "Connection Doctor",
-            "Live diagnostics for Bluetooth, Hotspot, VPN, and port 5299.", panel)
+            "Check the link between your phone and the car while parked.", panel)
             .primary("Done", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, null)
             .show();
 
+        final int[] scanSeq = { 0 }; // UI thread only, the initial probe is generation zero
+        // Never open another receiver connection during Standby or casting. Older vehicle
+        // versions can drop the active phone when a second socket opens.
+        final boolean serviceRunning = CastService.isRunning;
         new Thread(() -> {
-            boolean ok = false;
-            String err = "";
-            try (java.net.Socket s = new java.net.Socket()) {
-                s.connect(new java.net.InetSocketAddress(savedIp, savedPort), 2500);
-                ok = true;
-            } catch (Exception e) {
-                err = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
-            }
-            final boolean reachable = ok;
-            final String detail = reachable
-                ? "Vehicle receiver responded on " + savedIp + ":" + savedPort + " (ready for Standby & OTA)."
-                : "Could not reach " + savedIp + ":" + savedPort + " (" + err + "). Tap Auto-Find if your hotspot IP changed.";
+            final boolean discovery = serviceRunning || CastService.isRunning;
+            String reply = null;
+            boolean portOpen = false;
+            try {
+                if (discovery) {
+                    reply = CastService.discoverVehicleIp(this);
+                } else if (validReceiver(savedIp) && !wifiIps.contains(savedIp)) {
+                    try (java.net.Socket s = CastService.connectOverLocalWifi(this, savedIp, savedPort)) {
+                        portOpen = s.isConnected();
+                    }
+                }
+            } catch (Exception ignored) { }
+            final String found = reply;
+            final boolean reachable = portOpen;
             runOnUiThread(() -> {
-                if (!dlg.isShowing() || isDestroyed()) return;
-                reachTitle.setText(reachable ? "\u2713  Vehicle Receiver Reachable" : "\u2717  Vehicle Receiver Unreachable");
-                reachTitle.setTextColor(reachable ? 0xFF4ADE80 : 0xFFF87171);
-                reachDetail.setText(detail);
+                if (!dlg.isShowing() || isDestroyed() || scanSeq[0] != 0) return;
+                if (found != null && validReceiver(found) && !wifiIps.contains(found)) {
+                    reachTitle.setText("Hackura replied at " + found);
+                    reachTitle.setTextColor(0xFF4ADE80);
+                    reachDetail.setText(found.equals(savedIp) && savedPort == 5299
+                        ? "The car answered discovery. Your saved address matches."
+                        : "Saved address differs. Tap Auto-Find to scan and save.");
+                } else if (reachable) {
+                    reachTitle.setText("Port open · " + savedIp + ":" + savedPort);
+                    reachTitle.setTextColor(0xFF93C5FD);
+                    reachDetail.setText("Tap Auto-Find to check for a Hackura reply.");
+                } else {
+                    reachTitle.setText(discovery ? "No discovery reply" : "Receiver not confirmed");
+                    reachTitle.setTextColor(0xFFFBBF24);
+                    reachDetail.setText(discovery
+                        ? "Discovery may be blocked even if Standby works. Check the car’s IP before changing networks."
+                        : choice[0].failure(false, !wifiIps.isEmpty(), hasVpn));
+                }
             });
         }, "Hackura-DoctorProbe").start();
 
         autoFindBtn.setOnClickListener(v -> {
             autoFindBtn.setEnabled(false);
-            autoFindBtn.setText("Scanning Wi-Fi & Hotspot\u2026");
+            autoFindBtn.setText("Scanning network\u2026");
+            reachTitle.setText("Looking for Hackura…");
+            reachTitle.setTextColor(0xFF93C5FD);
+            reachDetail.setText("Checking Wi-Fi and hotspot interfaces.");
+            final int seq = ++scanSeq[0];
             new Thread(() -> {
-                String found = CastService.discoverVehicleIp(this);
+                String result;
+                try { result = CastService.discoverVehicleIp(this); }
+                catch (RuntimeException networkChanged) { result = null; }
+                final String found = result;
                 runOnUiThread(() -> {
-                    if (!dlg.isShowing() || isDestroyed()) return;
+                    if (!dlg.isShowing() || isDestroyed() || seq != scanSeq[0]) return;
+                    java.util.Set<String> currentIps = phoneWifiAddresses();
+                    phoneInfo.setText(doctorPhoneInfo(btAddr, btName, currentIps));
                     autoFindBtn.setEnabled(true);
-                    if (found != null) {
+                    if (found != null && validReceiver(found) && !currentIps.contains(found)) {
                         sp.edit().putString("host", found).putInt("port", 5299).apply();
                         if (netHostInput != null) netHostInput.setText(found);
                         if (networkSummaryView != null) networkSummaryView.setText(found + ":5299  \u00B7  Auto-saved");
                         autoFindBtn.setText("Found & Saved: " + found);
-                        reachTitle.setText("\u2713  Vehicle Found at " + found);
+                        reachTitle.setText("\u2713  Found at " + found + ":5299");
                         reachTitle.setTextColor(0xFF4ADE80);
                         reachDetail.setText("Saved new IP " + found + ":5299 automatically.");
                     } else {
-                        autoFindBtn.setText("No vehicle found \u2014 Retry Scan");
+                        autoFindBtn.setText("Nothing found \u2014 Retry Scan");
+                        reachTitle.setText("No discovery reply");
+                        reachTitle.setTextColor(0xFFFBBF24);
+                        reachDetail.setText(choice[0].failure(true, !currentIps.isEmpty(), hasVpn));
                     }
                 });
             }, "Hackura-DoctorFind").start();

@@ -439,6 +439,8 @@ public final class CastService extends Service {
 
                 startPingThread();
                 runControlLoopBlocking(s, true);
+                if (!stopping && isCurrentSession())
+                    broadcastState(true, MODE_STANDBY, "Vehicle link closed — reconnecting…");
             } catch (Exception e) {
                 if (stopping || !isCurrentSession()) break;
                 consecutiveFailures++;
@@ -1266,9 +1268,13 @@ public final class CastService extends Service {
     }
 
     private Socket connectOverLocalWifi(String host, int port) throws IOException {
+        return connectOverLocalWifi(this, host, port);
+    }
+
+    static Socket connectOverLocalWifi(Context context, String host, int port) throws IOException {
         InetAddress target = InetAddress.getByName(host);
         int bestPrefix = -1;
-        ConnectivityManager cm = (ConnectivityManager) getSystemService(Context.CONNECTIVITY_SERVICE);
+        ConnectivityManager cm = (ConnectivityManager) context.getSystemService(Context.CONNECTIVITY_SERVICE);
         Network subnetNet = null;
         Network anyWifiNet = null;
         InetAddress anyWifiAddr = null;
@@ -1305,7 +1311,10 @@ public final class CastService extends Service {
             }
         }
 
-        Network chosenNet = subnetNet != null ? subnetNet : anyWifiNet;
+        // A dongle can occupy the Wi-Fi network while the car is on our hotspot.
+        // Prefer a matching local interface over an unrelated Wi-Fi network.
+        InetAddress localMatch = findLocalIpv4ForPrefix(target);
+        Network chosenNet = subnetNet != null ? subnetNet : (localMatch == null ? anyWifiNet : null);
         IOException firstErr = null;
         boolean hitVpnEperm = false;
         if (chosenNet != null) {
@@ -1323,7 +1332,6 @@ public final class CastService extends Service {
             }
         }
 
-        InetAddress localMatch = findLocalIpv4ForPrefix(target);
         if (localMatch == null && hitVpnEperm) localMatch = anyWifiAddr;
         if (localMatch != null) {
             Socket s = new Socket();

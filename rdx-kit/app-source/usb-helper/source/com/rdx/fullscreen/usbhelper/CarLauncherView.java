@@ -2695,7 +2695,7 @@ public final class CarLauncherView extends FrameLayout {
 
         case 2: // 3. Cluster & Sport (Instrument Cluster, Navigation, Sport Cockpit)
             subHeader(panel, "INSTRUMENT CLUSTER");
-            optionsH(panel, 62, "MID Gauge", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", "0-60", "Speed+Clk");
+            optionsH(panel, 62, "MID Gauge", "cluster_mid", clusterMode(), "Off", "Digital", "Sport Arc", setting("speed_kmh", 0) == 1 ? "0-100" : "0-60", "Speed+Clk");
             optionsH(panel, 62, "MID Top Line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
             LinearLayout spdRow = row(panel, 62);
             cell(spdRow, "Speed Units", 21, Color.WHITE, 1.2f, null, false);
@@ -2703,7 +2703,7 @@ public final class CarLauncherView extends FrameLayout {
             choice(spdRow, "KM/H", "speed_kmh:1", setting("speed_kmh", 0) == 1);
             cell(spdRow, "MID Trip", 21, Color.WHITE, 1.0f, null, false);
             choice(spdRow, "Off", "cluster_trip:0", setting("cluster_trip", 0) == 0);
-            choice(spdRow, "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
+            choice(spdRow, setting("speed_kmh", 0) == 1 ? "Trip km" : "Trip mi", "cluster_trip:1", setting("cluster_trip", 0) == 1);
 
             subHeader(panel, "NOW PLAYING MID");
             boolean npActive = clusterMode() == NowPlayingMidLogic.MID_NOW_PLAYING;
@@ -2730,6 +2730,10 @@ public final class CarLauncherView extends FrameLayout {
 
             if (exp) {
                 subHeader(panel, "SPORT COCKPIT");
+                LinearLayout axes = row(panel, 62);
+                cell(axes, "G-Force Axes", 21, Color.WHITE, 1.2f, null, false);
+                choice(axes, "Honda", "g_axes:0", setting("g_axes", 0) == 0);
+                choice(axes, "Rotate 90°", "g_axes:1", setting("g_axes", 0) == 1);
                 LinearLayout sportRow = row(panel, 64);
                 cell(sportRow, "Sport MID", 21, Color.WHITE, 1.15f, null, false);
                 cell(sportRow, "G + Speed", 20, Color.WHITE, 1f, "cluster_mid:5", clusterMode() == 5);
@@ -3629,6 +3633,7 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private void syncClusterGauge() {
+        TelemetryBus.get().setHondaAxesRotated(setting("g_axes", 0) == 1);
         SportCockpitTheme.idsThemeSyncEnabled = setting("ids_theme_sync", 1) == 1;
         SportCockpitTheme.autoDayNightEnabled = setting("auto_day_night", 1) == 1;
         int cm = clusterMode();

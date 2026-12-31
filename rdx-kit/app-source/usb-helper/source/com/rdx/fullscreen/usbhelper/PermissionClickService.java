@@ -43,7 +43,16 @@ public final class PermissionClickService extends AccessibilityService {
     private long yieldedOemStartMs = 0L;
     private String lastLoggedOemWin = "";
     private long lastLoggedOemWinMs = 0L;
-    private final Runnable idsScanTask = new Runnable() { @Override public void run() { observeIdsDialog(); } };
+    /** The dial sends one window event when it opens; turning it again while open sends none, so keep looking. */
+    private static final int IDS_SCANS = 10;
+    private int idsScansLeft;
+    private boolean idsModeFound, idsNodesLogged;
+    private final Runnable idsScanTask = new Runnable() { @Override public void run() {
+        boolean open = observeIdsDialog();
+        if (open && --idsScansLeft > 0) handler.postDelayed(this, 400L);
+        else if (!idsModeFound) NativeOemTelemetryProvider.onIdsModeUnreadable(
+            TelemetryBus.get(), android.os.SystemClock.elapsedRealtime());
+    } };
     private final Runnable idsYieldWatch = new Runnable() {
         @Override public void run() {
             if (!idsYieldWatching) return;
@@ -200,6 +209,8 @@ public final class PermissionClickService extends AccessibilityService {
         if (idsKind == CockpitLogic.IDS_WIN_DIALOG) {
             AaOverlayService.onOemTransientOverlayActive(3200L);
             handler.removeCallbacks(idsScanTask);
+            idsScansLeft = IDS_SCANS;
+            idsModeFound = idsNodesLogged = false;
             handler.postDelayed(idsScanTask, 450L);
             return;
         }
@@ -294,19 +305,57 @@ public final class PermissionClickService extends AccessibilityService {
     }
 
     /** Passive read-only scan of com.honda.ids.VehicleIDSDialog to publish active IDS Drive Mode. */
-    private void observeIdsDialog() {
-        AccessibilityNodeInfo root = getRootInActiveWindow();
-        if (root == null) return;
+    private boolean observeIdsDialog() {
+        boolean open = false;
+        List<AccessibilityWindowInfo> windows = null;
         try {
-            int found = findSelectedIdsMode(root, 0);
-            if (found != TelemetrySample.IDS_UNKNOWN) {
-                NativeOemTelemetryProvider.onIdsModeObserved(
-                    TelemetryBus.get(), found, android.os.SystemClock.elapsedRealtime());
-                Log.i(TAG, "IDS_MODE_OBSERVED mode=" + TelemetrySample.idsModeLabel(found));
+            // The dial is an overlay, so the active window is often Hackura itself: look for the dial by package.
+            windows = getWindows();
+            for (int i = 0; i < windows.size(); i++) {
+                AccessibilityNodeInfo root = windows.get(i).getRoot();
+                if (root == null) continue;
+                try {
+                    if (!"com.honda.ids".contentEquals(root.getPackageName() == null ? "" : root.getPackageName())) continue;
+                    open = true;
+                    int found = findSelectedIdsMode(root, 0);
+                    if (found != TelemetrySample.IDS_UNKNOWN) {
+                        idsModeFound = true;
+                        NativeOemTelemetryProvider.onIdsModeObserved(
+                            TelemetryBus.get(), found, android.os.SystemClock.elapsedRealtime());
+                        Log.i("RDX.IDS", "IDS_MODE_OBSERVED mode=" + TelemetrySample.idsModeLabel(found));
+                    } else if (!idsNodesLogged) {
+                        idsNodesLogged = true;
+                        StringBuilder sb = new StringBuilder();
+                        describeIdsNodes(root, 0, sb);
+                        Log.i("RDX.IDS", "IDS_NODES" + sb);
+                    }
+                } finally {
+                    root.recycle();
+                }
             }
         } catch (Throwable ignored) {
         } finally {
-            root.recycle();
+            if (windows != null) for (AccessibilityWindowInfo w : windows) w.recycle();
+        }
+        return open;
+    }
+
+    /** Diagnostic only: state and size of the drive mode labels, never any other text on screen. */
+    private void describeIdsNodes(AccessibilityNodeInfo node, int depth, StringBuilder sb) {
+        if (node == null || depth > 10 || sb.length() > 600) return;
+        CharSequence txt = node.getText() != null ? node.getText() : node.getContentDescription();
+        int mode = txt == null ? TelemetrySample.IDS_UNKNOWN : NativeOemTelemetryProvider.parseIdsModeLabel(txt.toString());
+        if (mode != TelemetrySample.IDS_UNKNOWN || node.isSelected() || node.isChecked()) {
+            android.graphics.Rect r = new android.graphics.Rect();
+            node.getBoundsInScreen(r);
+            sb.append(" [").append(TelemetrySample.idsModeLabel(mode)).append(' ').append(node.getClassName())
+                .append(" sel=").append(node.isSelected()).append(" chk=").append(node.isChecked())
+                .append(" en=").append(node.isEnabled()).append(' ').append(r.width()).append('x').append(r.height()).append(']');
+        }
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try { describeIdsNodes(child, depth + 1, sb); } finally { child.recycle(); }
         }
     }
 

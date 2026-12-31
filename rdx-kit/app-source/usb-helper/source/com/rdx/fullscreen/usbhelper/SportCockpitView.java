@@ -234,8 +234,8 @@ public final class SportCockpitView extends View {
 
         paint.setStyle(Paint.Style.FILL);
         if (live) {
-            float dx = cx + (float) Math.max(-1d, Math.min(1d, visG[0])) * (r - 12f);
-            float dy = cy + (float) Math.max(-1d, Math.min(1d, -visG[1])) * (r - 12f);
+            float dx = cx + TelemetryBus.radarOffset(visG[0]) * (r - 12f);
+            float dy = cy + TelemetryBus.radarOffset(visG[1]) * (r - 12f);
             paint.setColor(theme.accentGlow);
             c.drawCircle(dx, dy, 22f, paint);
             paint.setColor(theme.accent);

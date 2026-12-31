@@ -2956,7 +2956,14 @@ public final class AaOverlayService extends Service {
                             org.json.JSONObject req = new org.json.JSONObject(json == null ? "{}" : json);
                             String op = req.optString("op", "status").trim();
                             if (op.startsWith("community_")) {
-                                try { mr.sendDiagMeta(CommunityVehicle.handle(AaOverlayService.this,req), session); }
+                                try {
+                                    String response;
+                                    synchronized (CommunityVehicle.class) {
+                                        if (mr != mirrorReceiver || !mr.currentSession(session)) return;
+                                        response = CommunityVehicle.handle(AaOverlayService.this,req,session);
+                                    }
+                                    mr.sendDiagMeta(response, session);
+                                }
                                 catch (Exception rejected) { mr.sendDiagMeta("{\"op\":\"community_unknown\"}", session); }
                                 return;
                             }

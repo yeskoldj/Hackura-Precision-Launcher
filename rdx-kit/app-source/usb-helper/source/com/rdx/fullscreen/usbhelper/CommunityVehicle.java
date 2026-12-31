@@ -10,6 +10,7 @@ import org.json.JSONObject;
 final class CommunityVehicle {
     private static final long LEASE_MS=150000L;
     private static volatile long until;
+    private static Object owner;
     private static volatile CommunityStats stats;
     private static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("community_v1",Context.MODE_PRIVATE);
@@ -23,17 +24,17 @@ final class CommunityVehicle {
     /** Turned off in the car: stays off until the person turns sharing on again from the phone. */
     static synchronized void decline(Context c) {
         end();
-        prefs(c).edit().putBoolean("off",true).commit();
+        prefs(c).edit().putBoolean("off",true).putString("revision", java.util.UUID.randomUUID().toString()).commit();
     }
-    private static void end() { until=0; stats=null; }
+    private static void end() { until=0; stats=null; owner=null; }
     static synchronized void expire(Context c) {
         if (stats!=null && !active()) {
-            stats=null;
+            end();
             if (!AppSettings.feature(c,AppSettings.CONTINUOUS_DIAG_REC)) DiagRecorder.stop("phone-gone");
         }
     }
     private static JSONObject reply(String op) throws Exception {return new JSONObject().put("op",op);}
-    static synchronized String handle(final AaOverlayService c,JSONObject request) throws Exception {
+    static synchronized String handle(final AaOverlayService c,JSONObject request,Object session) throws Exception {
         String op=request.optString("op");
         if ("community_stop".equals(op)) {
             end();
@@ -41,10 +42,23 @@ final class CommunityVehicle {
             return reply("community_stopped").toString();
         }
         if (!"community_record".equals(op)) return reply("community_unknown").toString();
-        if (request.optBoolean("fresh",false)) prefs(c).edit().putBoolean("off",false).commit();
-        else if (prefs(c).getBoolean("off",false)) return reply("community_declined").toString();
+        SharedPreferences state=prefs(c);
+        if (state.getBoolean("off",false)) {
+            // Only an explicit enable AFTER learning of this particular refusal can supersede it.
+            String revision=state.getString("revision","");
+            if (revision.isEmpty()) {
+                revision=java.util.UUID.randomUUID().toString();
+                state.edit().putString("revision",revision).commit();
+            }
+            if (!request.optBoolean("fresh",false) || !revision.equals(request.optString("revision")))
+                return reply("community_declined").put("revision",revision).toString();
+            state.edit().putBoolean("off",false).commit();
+        }
         expire(c);
-        if (stats==null) stats=new CommunityStats();
+        if (stats==null || owner!=session) {
+            stats=new CommunityStats();
+            owner=session;
+        }
         until=SystemClock.elapsedRealtime()+LEASE_MS;
         String result;
         if (!DiagRecorder.isRunning()) DiagRecorder.start(c,"community");

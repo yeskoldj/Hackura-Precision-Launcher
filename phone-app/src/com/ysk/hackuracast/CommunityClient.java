@@ -149,7 +149,8 @@ final class CommunityClient {
         if (now<nextPoll || (!enabled(c) && !prefs(c).getBoolean("stop",false))) return null;
         nextPoll=now+60000L;
         return !enabled(c) ? "{\"op\":\"community_stop\"}"
-            : "{\"op\":\"community_record\",\"fresh\":"+prefs(c).getBoolean("fresh",false)+"}";
+            : "{\"op\":\"community_record\",\"fresh\":"+prefs(c).getBoolean("fresh",false)
+                +",\"revision\":"+JSONObject.quote(prefs(c).getString("revision",""))+"}";
     }
     static synchronized void receive(Context ctx,JSONObject msg) {
         Context c=ctx.getApplicationContext();
@@ -163,7 +164,10 @@ final class CommunityClient {
                 return;
             }
             if ("community_declined".equals(op)) {
-                stop(c,false,()->{}); message="Off · Turned off from the car";
+                String revision=msg.optString("revision","");
+                stop(c,false,()->{});
+                prefs(c).edit().remove("fresh").putString("revision",revision.length()==36 ? revision : "").commit();
+                message="Off · Turned off from the car. Enable again to resume.";
                 return;
             }
             if (!"community_result".equals(op)) return;

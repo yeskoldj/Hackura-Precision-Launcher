@@ -57,6 +57,28 @@ public final class TelemetryBus {
 
     public TelemetryBus() { }
 
+    private boolean rotateHondaAxes;
+    synchronized void setHondaAxesRotated(boolean enabled) {
+        if (rotateHondaAxes == enabled) return;
+        rotateHondaAxes = enabled;
+        slots.remove(slotKey(TelemetrySample.CH_G_FORCE, TelemetrySample.SRC_NATIVE_OEM));
+        visLatG = visLongG = peakLatG = peakLongG = peakTotalG = 0d;
+        lastVisTickMs = 0L;
+        perf.resetGPeaks(); // never discard sprint times when changing orientation
+    }
+
+    // Apply calibration once, before smoothing, directional peaks and both displays.
+    synchronized void publishHondaG(double lateral, double longitudinal, long now, long ttl, boolean valid) {
+        publish(TelemetrySample.CH_G_FORCE, TelemetrySample.SRC_NATIVE_OEM,
+            rotateHondaAxes ? longitudinal : lateral, rotateHondaAxes ? -lateral : longitudinal,
+            now, ttl, valid, false);
+    }
+
+    // Canvas Y increases downwards. Positive acceleration moves the bubble down.
+    static float radarOffset(double g) {
+        return (float) Math.max(-1d, Math.min(1d, g));
+    }
+
     private static long slotKey(int channel, int source) {
         return (((long) channel) << 32) | (source & 0xffffffffL);
     }

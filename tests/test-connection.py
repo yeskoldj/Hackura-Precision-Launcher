@@ -64,3 +64,82 @@ with tempfile.TemporaryDirectory() as tmp:
     src = Path(tmp) / 'Check.java'
     src.write_text(code)
     subprocess.run([jdk / 'java', src], check=True, timeout=10)
+
+# Exercise the real route selection with Android networking and sockets replaced by local fixtures.
+guide = (root / 'phone-app/src/com/ysk/hackuracast/ConnectionGuide.java').read_text()
+connect = service[service.index('    static Socket connectOverLocalWifi(Context'):service.index('    // Some Wi-Fi Direct')]
+routes = """
+import java.io.*;
+import java.net.*;
+class Routes {
+    static class Context {
+        static final String CONNECTIVITY_SERVICE="net";
+        Object getSystemService(String key){return new ConnectivityManager();}
+    }
+    static InetAddress wifi, direct;
+    static boolean vpn;
+    static InetAddress findLocalIpv4ForPrefix(InetAddress target){
+        return sameSubnet(direct,target,24) ? direct : null;
+    }
+    static class ConnectivityManager {
+        Network[] getAllNetworks(){return wifi==null?new Network[0]:new Network[]{new Network()};}
+        NetworkCapabilities getNetworkCapabilities(Network n){return new NetworkCapabilities();}
+        LinkProperties getLinkProperties(Network n){return new LinkProperties();}
+    }
+    static class NetworkCapabilities {
+        static final int TRANSPORT_VPN=1, TRANSPORT_WIFI=2;
+        boolean hasTransport(int t){return t==TRANSPORT_WIFI || vpn;}
+    }
+    static class LinkProperties {
+        String getInterfaceName(){return "wlan0";}
+        LinkAddress[] getLinkAddresses(){return new LinkAddress[]{new LinkAddress()};}
+    }
+    static class LinkAddress {
+        InetAddress getAddress(){return wifi;}
+        int getPrefixLength(){return 24;}
+    }
+    static class Network { void bindSocket(Socket s){s.source=wifi;} }
+    static class Socket {
+        InetAddress source;
+        void setTcpNoDelay(boolean on){}
+        void bind(InetSocketAddress local){source=local.getAddress();}
+        void connect(InetSocketAddress dest,int timeout) throws IOException {
+            if(source==null || dest.getPort()!=5299)throw new AssertionError("unexpected route");
+        }
+    }
+    static void closeQuietly(Socket s){}
+""" + connect + """
+    static void check(String network,String local,String receiver,String expected) throws Exception {
+        wifi=network==null?null:InetAddress.getByName(network);
+        direct=local==null?null:InetAddress.getByName(local);
+        try {
+            Socket s=connectOverLocalWifi(new Context(), receiver,5299);
+            if(!s.source.getHostAddress().equals(expected))throw new AssertionError(receiver);
+        } catch(IOException e){if(expected!=null)throw e;}
+    }
+    public static void main(String[] args) throws Exception {
+        check(null,null,"192.168.49.1",null); // Bluetooth only
+        check(null,"192.168.49.4","192.168.49.1","192.168.49.4"); // Wi-Fi Direct
+        check("10.0.0.70",null,"10.0.0.12","10.0.0.70"); // shared Wi-Fi
+        check(null,"10.232.235.1","10.232.235.24","10.232.235.1"); // phone hotspot
+        check("10.0.0.70","10.232.235.1","10.232.235.24","10.232.235.1"); // dongle + hotspot
+        check(null,"10.0.0.70","10.232.235.24",null); // stale IP
+        vpn=true;
+        check("10.0.0.70",null,"10.0.0.12",null); // VPN interface excluded
+        if(!ConnectionGuide.BUILT_IN.steps.contains("Hotspot OFF")
+            || !ConnectionGuide.BT.steps.contains("Bluetooth alone")
+            || !ConnectionGuide.AUTO.failure(true,false,true).contains("VPN")
+            || ConnectionGuide.AUTO.failure(false,true,false).contains("VPN")) throw new AssertionError();
+        java.util.Set<String> hints=new java.util.HashSet<>();
+        for(ConnectionGuide g: ConnectionGuide.values())
+            if(!hints.add(g.failure(true,true,false))) throw new AssertionError(g);
+        if(!ConnectionGuide.BUILT_IN.failure(true,true,false).contains("hotspot off"))
+            throw new AssertionError("wrong hotspot advice");
+        System.out.println("7 simulated network routes and guidance OK");
+    }
+}
+""" + guide[guide.index('enum ConnectionGuide'):]
+with tempfile.TemporaryDirectory() as tmp:
+    src = Path(tmp) / 'Routes.java'
+    src.write_text(routes)
+    subprocess.run([jdk / 'java', src], check=True, timeout=10)

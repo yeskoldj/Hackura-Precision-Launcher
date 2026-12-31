@@ -44,5 +44,56 @@ if shutil.which('node'):
 
 nav = (car / 'HondaNavBridge.java').read_text(encoding='utf-8')
 gauge = nav[nav.index('private void pushGaugeFrame('):nav.index('CLUSTER_GAUGE_PUSH_ERR')]
-assert '!showTrip ? "INVALID"' in gauge and 'currentRouteInfo = null' not in gauge, 'a gauge without trip must send an empty distance'
-print('PASS: community diagnostics without codes and empty cluster distance')
+# Run the production route builder against a minimal public shape of the car parcelables.
+provider = (car / 'HondaNavProviderService.java').read_text()
+radius = provider[provider.index('    private static float sprintRadius'):provider.index('    private static void sprintText')]
+conversion = gauge[gauge.index('double tripDisp'):gauge.index('boolean sportMode')]
+route = gauge[gauge.index('Class<?> rc = cls("navigationinfo.RouteInfoVolatile")'):gauge.index('currentRouteInfo = ri;')]
+layout = provider[provider.index('float stroke',provider.index('private static Bitmap renderSprintBitmap')):provider.index('RectF arcRect',provider.index('private static Bitmap renderSprintBitmap'))]
+check = """
+class GaugeCheck {
+    enum Unit { MILES, KILOMETERS }
+    public static class Distance {
+        Unit units; double value;
+        public void setUnits(Unit u){ units=u; }
+        public void setValue(double d){ value=d; }
+    }
+    public static class Route {
+        Distance distance;
+        public void setManeuverId(long id){}
+        public void setManeuverProgress(int p){}
+        public void setDistanceToManeuver(Distance d){ distance=d; }
+    }
+    static Class<?> cls(String name){return name.endsWith(".Distance") ? Distance.class : Route.class;}
+    static Unit enumValue(String type,String name){return Unit.valueOf(name);}
+    static Route build(boolean showTrip, boolean kmh, double tripMeters) throws Exception {
+        int tripTenths; long maneuverId=1;
+""" + conversion + route + """
+        return (Route)ri;
+    }
+""" + radius + """
+    public static void main(String[] args) throws Exception {
+        for (boolean metric:new boolean[]{false,true}) {
+            Distance d=build(true,metric,1609.344).distance;
+            if(d.units!=(metric?Unit.KILOMETERS:Unit.MILES) || d.value!=(metric?1.6:1.0))
+                throw new AssertionError("wrong distance");
+            if(build(false,metric,1609.344).distance!=null || build(false,metric,0).distance!=null)
+                throw new AssertionError("trip off must omit distance");
+            if(build(true,metric,0).distance.value!=0)throw new AssertionError("trip start");
+        }
+        for(int w:new int[]{32,96,120,121,160,240,512}) for(int h:new int[]{32,96,120,121,160,240,512}){
+""" + layout + """
+            double left=cx-radius-stroke/2, right=w-cx-radius-stroke/2;
+            double top=cy-radius-stroke/2, bottom=h-cy-radius/Math.sqrt(2)-stroke/2;
+            double edge=Math.min(left,top);
+            if(Math.abs(left-right)>.001 || Math.abs(top-bottom)>.001 || Math.abs(edge-1)>.001)
+                throw new AssertionError(w+"x"+h);
+        }
+        System.out.println("PASS: miles/km, trip OFF and 49 centered sprint gauge sizes");
+    }
+}
+"""
+with tempfile.TemporaryDirectory() as tmp:
+    src=Path(tmp)/'GaugeCheck.java'
+    src.write_text(check)
+    subprocess.run([jdk/'java',src],check=True,timeout=15)

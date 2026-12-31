@@ -98,6 +98,10 @@ public final class PerformanceTelemetryLogic {
         lastBrakeDistM = -1d;
         bestBrakeDistM = -1d;
         lastBrakeTimeMs = -1L;
+        resetGPeaks();
+    }
+
+    synchronized void resetGPeaks() {
         peakLatG = 0d;
         peakAccelG = 0d;
         peakBrakeG = 0d;

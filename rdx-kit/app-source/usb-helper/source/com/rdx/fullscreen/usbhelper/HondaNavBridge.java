@@ -122,6 +122,17 @@ final class HondaNavBridge {
     private long lastNavSpeedPushAt;
     private int lastDistMeters = -1, lastDistSeconds, lastDistDisplayE3, lastDistUnit;
     private boolean hasLastNavDist;
+    private long lastDistAt;
+    private int lastCueStep = Integer.MIN_VALUE;
+    private boolean cueScheduled;
+    /** Keeps the bars and the arrow moving between two distances from the phone. Stops itself when idle. */
+    private final Runnable cueTick = new Runnable() { public void run() {
+        cueScheduled = false;
+        if (dead || stopped || !registeredBitmaps || !aaNavActive || !hasLastNavTurn || !hasLastNavDist) return;
+        long now = SystemClock.elapsedRealtime();
+        if (NavCue.step(cueDistance(now)) != lastCueStep && now - lastNavSpeedPushAt >= NavCue.TICK_MS - 20L) pushNavFrame(true);
+        if (now - lastDistAt < NavCue.MAX_FILL_MS) scheduleCue();
+    }};
 
     // Live GPS + sprint + trip state for Cluster MID Gauge (managed on worker thread)
     private boolean gaugeRunning;
@@ -494,7 +505,7 @@ final class HondaNavBridge {
             top = CockpitLogic.clusterTopLine(topMode, mode, val, maxVal, kmh, gaugeHasFix, gaugeBearing,
                 gaugeHasAlt, gaugeAltMeters, clockStr, Math.max(0L, now - gaugeDriveStartMs),
                 sprintState == 2, sprintElapsed, bestSprintMs);
-            double tripDisp = kmh ? (tripMeters / 1000.0) : (tripMeters / 1609.344);
+            double tripDisp = tripMeters / (kmh ? 1000.0 : 1609.344);
             tripTenths = showTrip ? (int) Math.round(tripDisp * 10.0) : -1;
 
             boolean sportMode = mode >= SportCockpitMidRenderer.MID_SPORT_G_SPEED
@@ -563,17 +574,19 @@ final class HondaNavBridge {
             }
 
             {
-                // Always answer: without a distance the cluster fills the slot by itself with "0.0 km".
-                // INVALID is Honda's own "no distance" unit (the default of its Distance class).
-                Class<?> dc = cls("navigationinfo.Distance");
-                Object du = enumValue("navigationinfo.DistanceUnits", !showTrip ? "INVALID" : kmh ? "KILOMETERS" : "MILES");
-                Object dTrip = dc.getConstructor().newInstance();
-                dc.getMethod("setUnits", du.getClass()).invoke(dTrip, du);
-                dc.getMethod("setValue", double.class).invoke(dTrip, Math.max(0.0, tripTenths / 10.0));
+                // Send a fresh route even when clearing a previous trip. Honda's default
+                // Distance contains numeric zero. An absent distance is a null parcelable.
                 Class<?> rc = cls("navigationinfo.RouteInfoVolatile");
                 Object ri = rc.getConstructor().newInstance();
                 rc.getMethod("setManeuverId", long.class).invoke(ri, maneuverId);
-                rc.getMethod("setDistanceToManeuver", dc).invoke(ri, dTrip);
+                if (showTrip) {
+                    Class<?> dc = cls("navigationinfo.Distance");
+                    Object du = enumValue("navigationinfo.DistanceUnits", kmh ? "KILOMETERS" : "MILES");
+                    Object dTrip = dc.getConstructor().newInstance();
+                    dc.getMethod("setUnits", du.getClass()).invoke(dTrip, du);
+                    dc.getMethod("setValue", double.class).invoke(dTrip, tripTenths / 10.0);
+                    rc.getMethod("setDistanceToManeuver", dc).invoke(ri, dTrip);
+                }
                 rc.getMethod("setManeuverProgress", int.class).invoke(ri, -1);
                 currentRouteInfo = ri;
                 appManager.getClass().getMethod("setRouteInfoVolatile", rc).invoke(appManager, ri);
@@ -628,6 +641,7 @@ final class HondaNavBridge {
                     HondaNavProviderService.navEvent = STRAIGHT;
                     HondaNavProviderService.navSide = UNSPECIFIED;
                     HondaNavProviderService.navTurnNumber = 0;
+                    HondaNavProviderService.navDistance = -1;
                     HondaNavProviderService.navActive = true;
                     currentRouteInfo = null;
                     // Keep existing bitmap-capable registration if active (Honda's CombiMeter caches
@@ -717,6 +731,9 @@ final class HondaNavBridge {
             HondaNavProviderService.navEvent = lastNavEvent;
             HondaNavProviderService.navSide = lastNavSide;
             HondaNavProviderService.navTurnNumber = lastNavTurnNumber;
+            int cue = cueDistance(lastNavSpeedPushAt);
+            lastCueStep = NavCue.step(cue);
+            HondaNavProviderService.navDistance = cue;
             HondaNavProviderService.navActive = true;
 
             Class<?> mc = cls("navigationinfo.Maneuver");
@@ -768,6 +785,16 @@ final class HondaNavBridge {
         }});
     }
 
+    private int cueDistance(long now) {
+        return hasLastNavDist ? NavCue.estimate(lastDistMeters, gaugeSpeedMps, now - lastDistAt) : -1;
+    }
+
+    private void scheduleCue() {
+        if (cueScheduled || lastDistMeters > NavCue.RANGE_METERS + 200) return;
+        cueScheduled = true;
+        worker.postDelayed(cueTick, NavCue.TICK_MS);
+    }
+
     void distance(final int meters, final int seconds, final int displayE3, final int unit) {
         worker.post(new Runnable() { public void run() {
             if (dead || stopped || !registered || !aaNavActive || meters < 0 || maneuverId < 0) return;
@@ -777,7 +804,10 @@ final class HondaNavBridge {
                 lastDistDisplayE3 = displayE3;
                 lastDistUnit = unit;
                 hasLastNavDist = true;
+                lastDistAt = SystemClock.elapsedRealtime();
                 sendRouteInfo(meters, seconds, displayE3, unit);
+                if (registeredBitmaps && lastCueStep == -1) pushNavFrame(true);
+                scheduleCue();
             } catch (Throwable e) { fail("distance", e); }
         }});
     }

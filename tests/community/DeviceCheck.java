@@ -32,21 +32,34 @@ public final class DeviceCheck {
         }
         System.out.println("PASS: actual MID signatures and rendered 120x120 bitmaps change at 0.08/0.09 and PK/live threshold");
         AaOverlayService car=new AaOverlayService();
+        Object phoneA=new Object(), phoneB=new Object();
         JSONObject record=new JSONObject().put("op","community_record");
-        expect(new JSONObject(CommunityVehicle.handle(car,record)).getString("text").equals("recording"));
+        expect(new JSONObject(CommunityVehicle.handle(car,record,phoneA)).getString("text").equals("recording"));
         expect(DiagRecorder.running && CommunityVehicle.active());
         CommunityStats stats=CommunityVehicle.current();
         expect(!stats.start(10) && !stats.start(20000) && stats.start(70000));
         stats.event("RECONNECT_LOOP");
         stats.sample(42,528,3200,90,4,0);
-        JSONObject report=new JSONObject(new JSONObject(CommunityVehicle.handle(car,record)).getString("text"));
+        JSONObject report=new JSONObject(new JSONObject(CommunityVehicle.handle(car,record,phoneA)).getString("text"));
         expect(report.length()==18 && report.getInt("cpu")==42 && report.getInt("loops")==1);
         expect(stats.take(55).equals(""));
+        stats.event("RECONNECT_LOOP");
+        stats.sample(42,528,3200,90,4,0);
+        JSONObject initial=new JSONObject(record.toString()).put("fresh",true);
+        expect(new JSONObject(CommunityVehicle.handle(car,initial,phoneB)).getString("text").equals("recording"));
+        expect(CommunityVehicle.current()!=stats);
+        // Lost acknowledgement, local refusal, retry on a new connection.
         CommunityVehicle.decline(car);
-        expect(new JSONObject(CommunityVehicle.handle(car,record)).getString("op").equals("community_declined"));
+        JSONObject refusal=new JSONObject(CommunityVehicle.handle(car,initial,phoneA));
+        expect(refusal.getString("op").equals("community_declined") && !CommunityVehicle.active());
+        initial.put("revision",refusal.getString("revision")).put("fresh",false);
+        expect(new JSONObject(CommunityVehicle.handle(car,initial,phoneB)).getString("op").equals("community_declined"));
+        initial.put("fresh",true);
+        expect(new JSONObject(CommunityVehicle.handle(car,initial,phoneB)).getString("op").equals("community_result"));
+        CommunityVehicle.decline(car);
+        expect(new JSONObject(CommunityVehicle.handle(car,initial,phoneB)).getString("op").equals("community_declined"));
         expect(!CommunityVehicle.active());
-        expect(new JSONObject(CommunityVehicle.handle(car,new JSONObject(record.toString()).put("fresh",true))).getString("op").equals("community_result"));
-        expect(new JSONObject(CommunityVehicle.handle(car,new JSONObject().put("op","community_stop"))).getString("op").equals("community_stopped"));
+        expect(new JSONObject(CommunityVehicle.handle(car,new JSONObject().put("op","community_stop"),phoneB)).getString("op").equals("community_stopped"));
         expect(!DiagRecorder.running && !CommunityVehicle.active());
         System.out.println("PASS: vehicle lease, metrics, opt-out from the car and stop from the phone");
     }

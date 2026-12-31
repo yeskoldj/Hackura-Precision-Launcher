@@ -867,6 +867,10 @@ public final class MirrorReceiver {
     }
 
     /** becomeActive() closes the old connection first, then waits for its thread. */
+    boolean currentSession(Object session) {
+        return session != null && session == activeClient && !stopping && !((Socket)session).isClosed();
+    }
+
     private boolean inUse(Socket client) { return activeClient == client && !client.isClosed(); }
 
     private boolean startStreaming(Socket client) {

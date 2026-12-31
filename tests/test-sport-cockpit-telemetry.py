@@ -18,6 +18,24 @@ public class TestSportTelemetry {
     public static void main(String[] args) {
         TelemetryBus bus = new TelemetryBus();
 
+        for (boolean rotated : new boolean[]{false,true}) {
+            bus.setHondaAxesRotated(rotated);
+            // Expected screen coordinates for acceleration, braking, left and right.
+            for (int[] xy : new int[][]{{0,1},{0,-1},{-1,0},{1,0}}) {
+                bus.clear();
+                double x=xy[0]*0.5, y=xy[1]*0.5;
+                bus.publishHondaG(rotated ? -y : x, rotated ? x : y, 1000L, 5000L, true);
+                double[] dot=bus.sampleVisualG(1000L);
+                check(TelemetryBus.radarOffset(dot[0])==x && TelemetryBus.radarOffset(dot[1])==y, "radar direction");
+                check(bus.performance().getPeakAccelG()==Math.max(0,y), "acceleration axis");
+                check(bus.performance().getPeakBrakeG()==Math.max(0,-y), "braking axis");
+                check(bus.performance().getPeakLatG()==Math.abs(x), "lateral axis");
+            }
+        }
+        bus.setHondaAxesRotated(false);
+        check(!bus.resolveReal(TelemetrySample.CH_G_FORCE,1000L).isUsable(1000L), "old axis sample cleared");
+        bus.clear();
+
         // 1. Empty bus -> OFFLINE, never usable
         TelemetrySample empty = bus.resolveReal(TelemetrySample.CH_G_FORCE, 1000L);
         check(!empty.available && !empty.isUsable(1000L) && "OFFLINE".equals(empty.statusBadge(1000L)),
@@ -97,6 +115,12 @@ public class TestSportTelemetry {
         bus.publish(TelemetrySample.CH_SOLAR_ELEVATION, TelemetrySample.SRC_NATIVE_OEM, -15.0, 0.0, 20400L, 600000L, true, false);
         SportCockpitTheme tFallback = SportCockpitTheme.resolve(bus, 20500L, 0xFF0000FF, false, true);
         check(!tFallback.night && "LCD".equals(tFallback.dayNightSource), "Unreliable solar must fall back to LCD");
+
+        // 6a. An unreadable dial must clear the previous mode instead of keeping a wrong one
+        NativeOemTelemetryProvider.onIdsModeObserved(bus, TelemetrySample.IDS_SPORT, 21000L);
+        NativeOemTelemetryProvider.onIdsModeUnreadable(bus, 21100L);
+        check(!bus.resolveReal(TelemetrySample.CH_IDS_MODE, 21100L).isUsable(21100L), "stale IDS mode must clear");
+        NativeOemTelemetryProvider.onIdsModeObserved(bus, TelemetrySample.IDS_SPORT_PLUS, 21200L);
 
         // 6b. IDS Theme Sync OFF & Auto Day/Night OFF respect Cockpit Menu switches
         SportCockpitTheme.idsThemeSyncEnabled = false;

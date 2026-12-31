@@ -218,9 +218,8 @@ public final class SportCockpitMidRenderer {
         }
 
         if (live) {
-            float maxG = 1.0f;
-            float nx = (float) Math.max(-1d, Math.min(1d, latG / maxG));
-            float ny = (float) Math.max(-1d, Math.min(1d, -lonG / maxG));
+            float nx = TelemetryBus.radarOffset(latG);
+            float ny = TelemetryBus.radarOffset(lonG);
             float dx = cx + nx * (r - 7f);
             float dy = cy + ny * (r - 7f);
 

@@ -121,8 +121,7 @@ public final class NativeOemTelemetryProvider implements TelemetryProvider {
             double lon = ((Number) mGetLongG.invoke(p)).doubleValue();
             boolean valid = !Double.isNaN(lat) && !Double.isNaN(lon)
                 && Math.abs(lat) <= 4.0d && Math.abs(lon) <= 4.0d;
-            bus.publish(TelemetrySample.CH_G_FORCE, TelemetrySample.SRC_NATIVE_OEM,
-                lat, lon, nowMs, STALE_G_FORCE_MS, valid, false);
+            bus.publishHondaG(lat, lon, nowMs, STALE_G_FORCE_MS, valid);
         } catch (Throwable t) {
             Log.w(TAG, "G_FORCE_DECODE_ERR: " + t.getMessage());
         }
@@ -161,6 +160,12 @@ public final class NativeOemTelemetryProvider implements TelemetryProvider {
         if (mode == TelemetrySample.IDS_UNKNOWN) return;
         bus.publish(TelemetrySample.CH_IDS_MODE, TelemetrySample.SRC_NATIVE_OEM,
             mode, 0d, nowMs, 0L, true, false);
+    }
+
+    /** The dial was used but its mode could not be read: show no mode instead of the previous one. */
+    public static void onIdsModeUnreadable(TelemetryBus bus, long nowMs) {
+        bus.publish(TelemetrySample.CH_IDS_MODE, TelemetrySample.SRC_NATIVE_OEM,
+            TelemetrySample.IDS_UNKNOWN, 0d, nowMs, 0L, false, false);
     }
 
     /**
