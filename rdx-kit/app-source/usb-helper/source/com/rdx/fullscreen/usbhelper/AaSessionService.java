@@ -1914,7 +1914,7 @@ public final class AaSessionService extends Service
     private boolean deferUntilClosed(Intent intent, String action) {
         boolean start = "aa.session.START".equals(action) || ACTION_ACCEPT_TCP.equals(action) || ACTION_START_TCP.equals(action);
         boolean stop = "aa.session.STOP".equals(action), policy = ACTION_POLICY_CHANGED.equals(action);
-        if (!start && !stop && !policy) return false;
+        if (!start && !stop && !policy) { log("SESSION_CLOSING ignored action=" + action); return true; }
         if (stop) { // also cancels whatever was waiting to start
             closing.operatorStop = true;
             for (Intent waiting : deferred) if ("aa.session.START".equals(waiting.getAction())) notifyEnded(waiting.getIntExtra("generation", 0), true);
@@ -1988,7 +1988,7 @@ public final class AaSessionService extends Service
         if (receiver != null) receiver.prepare();
         if (!joinAll(JOIN_BUDGET_MS, readerThread, writerThread, pingThread, inputThread)) stopped = false;
         inputQueue.clear();
-        if (nightModeWatcher != null) nightModeWatcher.stop();
+        if (nightModeWatcher != null && !nightModeWatcher.stop()) stopped = false;
 
         if (stopped && audioSource != null && !audioSource.destroy()) {
             stopped = false; // capture thread alive: keep receiver and every child object

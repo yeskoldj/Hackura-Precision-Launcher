@@ -2965,10 +2965,9 @@ public final class AaOverlayService extends Service {
                 });
                 return "OK:Verified " + vr.versionName + " on vehicle. Open Cockpit Menu > System > Updates > Install Update while parked.";
             }
-            @Override public void onDiagCommand(final String json) {
+            @Override public void onDiagCommand(final String json, final Object session) { // replies go only to the phone that asked
                 final MirrorReceiver mr = mirrorReceiver;
                 if (mr == null) return;
-                final Object session = mr.diagSession(); // replies go only to the phone that asked
                 new Thread(new Runnable() {
                     @Override public void run() {
                         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
@@ -2994,7 +2993,7 @@ public final class AaOverlayService extends Service {
                                 String scope = req.optString("scope", "latest");
                                 String target = req.optString("target", "");
                                 synchronized (diagExportLock) {
-                                if (mr.diagSession() != session) return; // that phone left while another export ran
+                                if (!mr.isCurrent(session)) return; // that phone left while another export ran
                                 java.io.File[] left = getCacheDir().listFiles();
                                 if (left != null) for (java.io.File f : left)
                                     if (f.getName().startsWith("hackura-diag-") && f.getName().endsWith(".zip")) f.delete();

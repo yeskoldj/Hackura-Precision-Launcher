@@ -157,6 +157,30 @@ public final class StabilityCheck {
         Thread.sleep(200);
         return new Socket[] { phone, car };
     }
+    /** A phone replaced while its video was still starting must not touch the screen of the next one. */
+    static void replacedWhileStarting() throws Exception {
+        final List<String> calls = Collections.synchronizedList(new ArrayList<String>());
+        MirrorReceiver receiver = new MirrorReceiver((MirrorReceiver.Host) java.lang.reflect.Proxy.newProxyInstance(
+            StabilityCheck.class.getClassLoader(), new Class<?>[] { MirrorReceiver.Host.class }, new InvocationHandler() {
+                public Object invoke(Object p, Method m, Object[] a) { // the surface never arrives
+                    calls.add(m.getName());
+                    return m.getReturnType() == int.class ? (Object) Integer.valueOf(1) : m.getReturnType() == boolean.class ? (Object) Boolean.FALSE : null;
+                }
+            }));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(MirrorReceiver.MAGIC); out.writeShort(MirrorReceiver.VERSION);
+        out.writeShort(1280); out.writeShort(720); out.writeShort(0);
+        byte[] hello = bytes.toByteArray();
+        connect(receiver, hello);
+        check(calls.contains("onMirrorStart"), "first video not requested");
+        Socket[] second = connect(receiver, hello);
+        Thread.sleep(400);
+        check(calls.lastIndexOf("onMirrorStart") > calls.lastIndexOf("onMirrorStop") && calls.contains("onMirrorStop"),
+            "the old phone took down the new one: " + calls);
+        check(receiver.isPhoneConnected() && !second[1].isClosed(), "second phone lost");
+        second[0].close();
+    }
     static void replacing() throws Exception {
         MirrorReceiver receiver = new MirrorReceiver((MirrorReceiver.Host) java.lang.reflect.Proxy.newProxyInstance(
             StabilityCheck.class.getClassLoader(), new Class<?>[] { MirrorReceiver.Host.class }, new InvocationHandler() {
@@ -188,6 +212,7 @@ public final class StabilityCheck {
         input();
         waits();
         replacing();
+        replacedWhileStarting();
         for (boolean surfaceFails : new boolean[] { true, false }) {
             List<String> c = mirror(surfaceFails, 1280, 720, 0, null);
             check(c.contains("onMirrorStart") && c.indexOf("onMirrorStop") > c.indexOf("onMirrorStart"), "black layer left: " + c);
