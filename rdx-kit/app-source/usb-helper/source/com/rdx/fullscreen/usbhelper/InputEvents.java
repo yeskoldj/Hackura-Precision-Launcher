@@ -93,8 +93,13 @@ public final class InputEvents {
 
     /** T150: AA is visibly frozen when no frame arrived for STUCK_MS while it is showing and not handed to the car on purpose. */
     public static final long STUCK_MS=8000;
-    public static boolean isStuckScreen(long nowMs,long lastFrameMs,boolean minimized,boolean nativeFocus) {
+    /** The phone answers a ping every second. While it does, a still picture is just a still map (parked car). */
+    public static final long LINK_SILENT_MS=4000;
+    public static boolean isStillPicture(long nowMs,long lastFrameMs,boolean minimized,boolean nativeFocus) {
         return !minimized && !nativeFocus && lastFrameMs>0 && nowMs-lastFrameMs>=STUCK_MS;
+    }
+    public static boolean isStuckScreen(long nowMs,long lastFrameMs,long lastPingMs,boolean minimized,boolean nativeFocus) {
+        return isStillPicture(nowMs,lastFrameMs,minimized,nativeFocus) && nowMs-lastPingMs>=LINK_SILENT_MS;
     }
     /** T350 Wi-Fi disconnect: the read timeout (ms) set on the AA TCP socket (see AaSessionService.tcpPipe). A dropped
      *  phone leaves the read blocked forever with no error, freezing the picture; this makes it throw so the session ends

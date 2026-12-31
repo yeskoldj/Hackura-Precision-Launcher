@@ -26,6 +26,10 @@ public final class AudioSink {
     /** T85: Android stream for playback. Guidance may use Honda's STREAM_NAVIGATION (10), as the stock app does, for its own volume. */
     private volatile int streamType=AudioManager.STREAM_MUSIC;
     public void streamType(int type){streamType=type;}
+    /** Told when guidance starts and when it has finished playing: the car swaps its volume preset at both moments. */
+    private volatile Runnable promptObserver;
+    public void promptObserver(Runnable r){promptObserver=r;}
+    private void promptEdge(){Runnable r=promptObserver;if(r!=null)r.run();}
     /** T394 warm-up mask: play silently (volume 0) while the start-up logo is shown, then restore. The track keeps
      *  draining so no backlog builds (unlike a pause), so when it clears audio is already live. Focus ducking is left
      *  alone: volume is only touched here on a mask change and once when a track is built during the mask. */
@@ -229,6 +233,7 @@ public final class AudioSink {
     public void playbackStartCallback(int sessionId) {
         stoppedSession=Integer.MIN_VALUE;activeSession=sessionId;focusSuspended=false;
         if(drainingSession==sessionId)drainingSession=Integer.MIN_VALUE;
+        if(audioType==1)promptEdge();
         Log.i(TAG, "Audio playback start id=" + serviceId + " session=" + sessionId);
     }
 
@@ -254,6 +259,7 @@ public final class AudioSink {
         AudioTrack track=player;try{if(track!=null)track.stop();}catch(IllegalStateException ignored){}
         focusHeld=false;focusAllowed=false;
         if(manager!=null)manager.abandonAudioFocus(focus);
+        promptEdge();
         Log.i(TAG,"Audio guidance drained id="+serviceId+" session="+session+" playedBytes="+played);
     }
 

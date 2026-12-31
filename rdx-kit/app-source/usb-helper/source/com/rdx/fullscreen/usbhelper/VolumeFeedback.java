@@ -16,6 +16,9 @@ public final class VolumeFeedback {
 
     /** Window around an audio-focus prompt transition (chime/guidance start or end) to absorb preset swaps. */
     static final long PROMPT_SUPPRESS_MS = 750L;
+    /** The car can take about a second to put the old preset back (951 ms measured). Within this longer window only
+     *  preset-like changes are absorbed: a jump of two or more, or a return to the level before the prompt. */
+    static final long PRESET_SETTLE_MS = 2000L;
     /** Consecutive step window confirming active physical knob/wheel rotation even during a prompt edge. */
     static final long KNOB_FOLLOWUP_MS = 450L;
     /** Cooldown after a real user volume adjustment during which larger fast-spin deltas are trusted. */
@@ -26,6 +29,7 @@ public final class VolumeFeedback {
     private long lastChangeMs = -10000L;
     private long lastManualShownMs = -10000L;
     private int lastDeltaDir = 0;
+    private int levelBeforePrompt = -1;
 
     /** Seeds the current baseline volume quietly at startup so connecting does not flash the HUD. */
     public void seed(int current) {
@@ -65,6 +69,7 @@ public final class VolumeFeedback {
             && dir == lastDeltaDir && absDelta <= 2;
         boolean inActiveKnobSession = (nowMs - lastManualShownMs) <= ACTIVE_KNOB_GRACE_MS;
 
+        int previous = level;
         level = received;
         lastChangeMs = nowMs;
         lastDeltaDir = dir;
@@ -73,7 +78,11 @@ public final class VolumeFeedback {
         //    unless the driver is clearly turning the physical knob step-by-step.
         boolean nearPromptEdge = (nowMs - lastPromptTransitionMs) >= 0L
             && (nowMs - lastPromptTransitionMs) <= PROMPT_SUPPRESS_MS;
-        if (nearPromptEdge && !consecutiveKnobStep) {
+        boolean settling = (nowMs - lastPromptTransitionMs) >= 0L
+            && (nowMs - lastPromptTransitionMs) <= PRESET_SETTLE_MS;
+        boolean presetLike = absDelta >= 2 || received == levelBeforePrompt;
+        if (!consecutiveKnobStep && (nearPromptEdge || (settling && presetLike && !inActiveKnobSession))) {
+            levelBeforePrompt = received == levelBeforePrompt ? -1 : previous;
             return false;
         }
 
@@ -84,6 +93,7 @@ public final class VolumeFeedback {
         }
 
         lastManualShownMs = nowMs;
+        levelBeforePrompt = -1;
         return true;
     }
 
@@ -95,5 +105,6 @@ public final class VolumeFeedback {
         lastChangeMs = -10000L;
         lastManualShownMs = -10000L;
         lastDeltaDir = 0;
+        levelBeforePrompt = -1;
     }
 }

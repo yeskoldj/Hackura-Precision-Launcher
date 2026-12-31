@@ -73,16 +73,24 @@ public final class AaMediaSourceService extends MediaBrowserService {
         if (s == null) return;
         s.main.post(new Runnable() { public void run() {
             if (s.session == null) return;
+            // The phone repeats this every second, and each one makes the car redraw its status bar and media card.
+            // Android moves the position on by itself, so repeat it only on a change, a seek, or every few seconds.
+            long now = android.os.SystemClock.elapsedRealtime();
+            boolean repeat = !carActive && CockpitLogic.samePlayback(s.sentState, s.sentSeconds, now - s.sentAt, state, playbackSeconds,
+                state == com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING);
+            if (!repeat) { s.sentState = state; s.sentSeconds = playbackSeconds; s.sentAt = now; }
             s.phoneState = state;
             s.positionMs = playbackSeconds >= 0 ? playbackSeconds * 1000L : PlaybackState.PLAYBACK_POSITION_UNKNOWN;
             if (carActive && state == com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING
                     && carState != com.google.android.projection.protocol.MediaPlaybackStatus.PLAYING) {
                 carActive = false;
             }
-            if (!enabledLive()) return;
+            if (!enabledLive() || repeat) return;
             s.refreshSession();
         }});
     }
+    private int sentState = Integer.MIN_VALUE, sentSeconds;
+    private long sentAt;
 
     /** T72: track metadata from the phone (any thread). Art is decoded off the main thread. */
     static void phoneMetadata(final String song, final String album, final String artist, final byte[] art, final int durationSeconds) {

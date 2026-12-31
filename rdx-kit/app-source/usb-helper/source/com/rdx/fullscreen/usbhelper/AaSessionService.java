@@ -942,6 +942,7 @@ public final class AaSessionService extends Service
             // Audio guidance sink (ID 5) — 16000/16/1, stream=GUIDANCE(1), codec=PCM(1)
             audioSinkGuidance = new AudioSink();
             audioSinkGuidance.context(this);
+            audioSinkGuidance.promptObserver(new Runnable() { public void run() { AaOverlayService.noteAudioPromptTransition(); } });
             if (features.navVolume) { audioSinkGuidance.streamType(10); log("NAV_VOLUME guidance on STREAM_NAVIGATION(10)"); }
             else log("NAV_VOLUME off by option");
             audioSinkGuidance.initialize(5, receiver.handle(), 16000, 16, 1, 1, 1);
@@ -1587,6 +1588,7 @@ public final class AaSessionService extends Service
     @Override
     public void event(String text) {
         log("GAL: " + text);
+        if (text.startsWith("GAL ping response")) lastPingMs = SystemClock.uptimeMillis();
         if (text.startsWith("Decoder drop #") || text.startsWith("Dropping frame")) pictureLost();
         if (text.startsWith("Voice session=1")) voiceActive = true;
         if (text.startsWith("Voice session=2")) { voiceActive = false; if (handler != null) handler.post(new Runnable() { public void run() { payOwedRestore("assistant-ended"); } }); }
@@ -1884,14 +1886,23 @@ public final class AaSessionService extends Service
      * The side panel or the Hackura tile brings AA back. USB only: a Wi-Fi disconnect is handled by the socket
      * read timeout (see tcpPipe / InputEvents.LINK_DEAD_MS), because over Wi-Fi a still picture is not a freeze.
      */
-    private volatile long lastFrameMs;
+    private volatile long lastFrameMs, lastPingMs;
+    private long lastStillAsk;
     private static final long STUCK_CHECK_MS = 2000;
     private final Runnable stuckWatch = new Runnable() { public void run() {
         if (!running) return;
         long now = SystemClock.uptimeMillis();
-        if (AppSettings.feature(AaSessionService.this, AppSettings.STUCK_PROTECT)
-                && !tcpMode // T210: over Wi-Fi the phone sends a picture only when it changes, so a still screen is not stuck
-                && InputEvents.isStuckScreen(now, lastFrameMs, AaOverlayService.minimizedNow(), nativeFocus)) {
+        boolean watch = AppSettings.feature(AaSessionService.this, AppSettings.STUCK_PROTECT)
+                && !tcpMode; // T210: over Wi-Fi the phone sends a picture only when it changes, so a still screen is not stuck
+        // The same is true over USB with a parked car: while the phone still answers, stay and only ask for a picture.
+        if (watch && now - lastPingMs < InputEvents.LINK_SILENT_MS && now - lastStillAsk >= 30000L
+                && InputEvents.isStillPicture(now, lastFrameMs, AaOverlayService.minimizedNow(), nativeFocus)) {
+            lastStillAsk = now;
+            log("STILL_SCREEN phone answers, no video for " + (now - lastFrameMs) + " ms: staying");
+            VideoSink still = videoSink;
+            if (still != null && selected) still.requestVideo();
+        }
+        if (watch && InputEvents.isStuckScreen(now, lastFrameMs, lastPingMs, AaOverlayService.minimizedNow(), nativeFocus)) {
             log("STUCK_SCREEN no video for " + (now - lastFrameMs) + " ms: showing Honda's screen");
             lastFrameMs = now; // a fresh window after this, so it never repeats every check
             AaOverlayService.onStuckScreen();

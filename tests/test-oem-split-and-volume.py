@@ -102,6 +102,32 @@ public final class OemSplitAndVolumeHarness {
         vf.update(14, 60100L); // first step during edge absorbed
         check(vf.update(15, 60220L), "Consecutive monotonic step 14->15 confirms active knob turn and shows HUD");
 
+        // 8) Seen in the owner's car (2026-12-31): 5 -> 7 at 177 ms, back to 5 at 951 ms after the prompt drained
+        vf.seed(5);
+        vf.notePromptTransition(80000L);
+        check(!vf.update(7, 80177L), "Prompt preset 5->7 must stay quiet");
+        vf.notePromptTransition(81841L);
+        check(!vf.update(5, 82792L), "Late restore 7->5 must stay quiet");
+        check(vf.update(6, 90000L), "The knob still shows the popup afterwards");
+        vf.seed(12);
+        vf.notePromptTransition(100000L);
+        check(!vf.update(11, 100100L), "One step preset in");
+        vf.notePromptTransition(102000L);
+        check(!vf.update(12, 103000L), "One step preset back, late");
+        check(vf.update(13, 103900L), "Knob right after the restore shows");
+
+        // 9) A repeated playback report is not sent to the car again
+        check(CockpitLogic.samePlayback(1, 60, 1000L, 1, 61, true), "One second later is a repeat");
+        check(!CockpitLogic.samePlayback(1, 60, 1000L, 2, 61, false), "Pause is sent");
+        check(!CockpitLogic.samePlayback(1, 60, 1000L, 1, 90, true), "A seek is sent");
+        check(!CockpitLogic.samePlayback(1, 60, 5000L, 1, 65, true), "Refreshed every five seconds");
+        check(CockpitLogic.samePlayback(2, 60, 3000L, 2, 60, false), "Paused stays paused");
+
+        // 10) A parked car with a still map is not a frozen screen while the phone answers
+        check(!InputEvents.isStuckScreen(20000L, 11000L, 19500L, false, false), "Still map, phone alive: stay");
+        check(InputEvents.isStuckScreen(20000L, 11000L, 15000L, false, false), "No video and no answer: stuck");
+        check(!InputEvents.isStuckScreen(20000L, 11000L, 15000L, true, false), "Hidden is never stuck");
+
         // 7) First unseeded broadcast after reset never flashes HUD
         vf.reset();
         check(!vf.update(15, 70000L) && vf.level() == 15, "Unseeded first broadcast must initialize quietly");
@@ -200,7 +226,7 @@ def main():
         cls.mkdir()
         subprocess.run(
             [str(jdk / "bin" / "javac"), "-encoding", "UTF-8", "--release", "8", "-d", str(cls),
-             str(SRC / "CockpitLogic.java"), str(SRC / "VolumeFeedback.java"), str(h)],
+             str(SRC / "CockpitLogic.java"), str(SRC / "VolumeFeedback.java"), str(SRC / "InputEvents.java"), str(h)],
             check=True,
         )
         res = subprocess.run(

@@ -403,6 +403,13 @@ final class CockpitLogic {
         return OEM_WIN_NONE;
     }
 
+    /** True when a playback report adds nothing to the last one sent: same state, and the position moved with the clock. */
+    static boolean samePlayback(int sentState, int sentSeconds, long sinceMs, int state, int seconds, boolean playing) {
+        if (state != sentState || sinceMs < 0L || sinceMs >= 5000L) return false;
+        long expected = sentSeconds + (playing ? Math.round(sinceMs / 1000d) : 0L);
+        return Math.abs(seconds - expected) <= 1L;
+    }
+
     /** Matches OEM seat/lumbar/bolster/memory/HVAC/climate/heated-ventilated seat popups under trusted Honda/Acura/SystemUI packages. */
     static boolean isOemComfortPopupMatch(String pkgLower, String clsLower) {
         String combined = (pkgLower == null ? "" : pkgLower) + " " + (clsLower == null ? "" : clsLower);
