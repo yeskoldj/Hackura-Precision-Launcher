@@ -73,7 +73,8 @@ final class CpuTop {
         for (int i = 0; i < order.size() && i < max; i++) {
             String id = order.get(i);
             // The kernel keeps 15 letters; the full package name is in cmdline.
-            String full = first(new File(dir, id + "/cmdline").getPath());
+            // A thread's cmdline is only the app's name again, so threads keep their own short name.
+            String full = "task".equals(dir.getName()) ? null : first(new File(dir, id + "/cmdline").getPath());
             int z = full == null ? -1 : full.indexOf(0);
             if (z >= 0) full = full.substring(0, z);
             String n = full == null || full.isEmpty() || full.indexOf(' ') >= 0 ? names.get(id) : full;

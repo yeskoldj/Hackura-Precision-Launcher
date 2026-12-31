@@ -127,6 +127,15 @@ public final class DiagRecorderHostHarness {
         String out = top.sample(5);
         check(out.equals("com.example.navigation=40.0% short=10.0% procs=2"), "Largest first with full name: " + out);
         check(out.equals(DiagRecorderLogic.sanitizeLine(out)), "The privacy filter keeps it whole");
+        File task = new File(proc, "task");
+        new File(task, "9").mkdirs();
+        Files.write(new File(task, "9/cmdline").toPath(), "com.example.navigation".getBytes("UTF-8"));
+        Files.write(new File(task, "9/stat").toPath(), "9 (RDX-GAL-read) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0".getBytes("UTF-8"));
+        CpuTop threads = new CpuTop(task.getPath(), proc.getPath() + "/stat");
+        threads.sample(5);
+        Files.write(new File(proc, "stat").toPath(), "cpu  1000 0 0 2000 0 0 0 0\n".getBytes("UTF-8"));
+        Files.write(new File(task, "9/stat").toPath(), "9 (RDX-GAL-read) S 1 1 1 0 -1 0 0 0 0 0 100 0 0 0".getBytes("UTF-8"));
+        check(threads.sample(5).startsWith("RDX-GAL-read=10.0%"), "Threads keep their own name, not the app's");
         System.out.println("PASS: testCpuTop");
     }
 
