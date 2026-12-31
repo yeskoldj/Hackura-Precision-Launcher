@@ -1,6 +1,6 @@
 # Hackura Community Diagnostics — invitation beta
 
-Requires **both** apps built from this branch. The bundled production APKs on this branch are still mirror54 and phone 5.6.29. They do not enable the beta. No forced migration or change to previously selected local recording.
+Requires phone app 5.6.30 and vehicle mirror55 or newer. Installing them does not enable the beta. No forced migration or change to previously selected local recording.
 
 ## Participant flow
 

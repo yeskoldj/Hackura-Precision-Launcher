@@ -80,8 +80,12 @@ cp "$BUILD/base.apk" "$BUILD/unsigned.apk"
 echo "=== 4/5 Aligning & signing HackuraLauncher.apk ==="
 "$BT/zipalign" -f 4 "$BUILD/unsigned.apk" "$BUILD/aligned.apk"
 
-KS="$APP_DIR/hackuracast-signing.p12"
-PASS_FILE="$APP_DIR/hackuracast-signing.pass"
+KS="${HACKURA_RELEASE_KS:-$APP_DIR/hackuracast-signing.p12}"
+PASS_FILE="${HACKURA_RELEASE_PASS_FILE:-$APP_DIR/hackuracast-signing.pass}"
+if [[ -n "${HACKURA_RELEASE_KS:-}${HACKURA_RELEASE_PASS_FILE:-}" && ( ! -f "$KS" || ! -f "$PASS_FILE" ) ]]; then
+  echo "ERROR: Release signing keystore not found ($KS). Refusing to create a new key." >&2
+  exit 1
+fi
 if [[ ! -f "$KS" ]]; then
   if [[ ! -f "$PASS_FILE" ]]; then
     openssl rand -base64 24 | tr -d '\n' > "$PASS_FILE"

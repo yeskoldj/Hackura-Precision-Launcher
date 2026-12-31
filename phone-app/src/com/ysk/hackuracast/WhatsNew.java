@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 54;
+    static final int LATEST_VEHICLE = 55;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -194,6 +194,12 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.30", "55",
+            "55|Android Auto Startup Black Screen Fix & Cleaner Session Closing: the picture no longer stays black when the car starts straight into Android Auto; ending Android Auto no longer blocks the car screen while it closes, and starting it again waits until the previous session has finished.",
+            "55|Phone Link & Input Reliability: an unknown connection can no longer disconnect the phone in use, switching from one phone to another no longer leaves the old video on screen, and a busy moment no longer leaves a touch or button stuck.",
+            "55|Sleep Screen Quick Action & Lighter Sport/MID Updates: turn the Hackura home screen black with one tap (tap or press Back to wake it), and Sport View and the cluster redraw only when something changes.",
+            "|Ready for the New Project Home: the app accepts updates from the current GitHub address and from the future shared Hackura project, so updates keep arriving after the move.",
+            "55|Community Diagnostics (invite-only beta, off by default): people invited to the beta can share a small numeric summary to help find problems. Nothing is recorded or sent unless you join."},
         {"5.6.29", "54",
             "54|Feature Tour & Quick Actions Freeze Fix + OEM Seat/Lumbar Popups: fixes the deterministic NumberFormatException crash when launching any Feature Tour category or Quick Actions toggle, adds crash-isolated touch dispatch and guaranteed Back-Hold escape to Honda Home without rebooting, and temporarily yields Hackura for native Acura seat, lumbar, memory, and climate/HVAC popups (auto-restoring cleanly on close).",
             "54|Pure OEM Split Screen, Volume HUD & YouTube MID Artwork Fixes: removes the red Split Screen divider line and matches native Coolwalk 1920x720 card geometry & rounded corners; suppresses false Volume HUD popups triggered by notification/guidance DSP swaps; and fixes stale YouTube/SPA album artwork on Now Playing MID when tracks change.",

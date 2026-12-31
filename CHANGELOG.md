@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.30** | Update from the app | **Yes: mirror55 (1-Tap Wi-Fi OTA)** — Android Auto startup black screen fix, session closing that never blocks the car screen, phone link and input reliability, Sleep Screen & support for the future shared project address |
 | **5.6.29** | Update from the app | **Yes: mirror54 (1-Tap Wi-Fi OTA)** — P0 Feature Tour & Quick Actions freeze fix + Back-Hold zero-reboot recovery, P1 OEM seat/lumbar/climate popup yield, Pure OEM Coolwalk Split Screen (no red seam), Volume HUD notification fix, YouTube Now Playing MID artwork fix, optional Continuous Diagnostic Recording + Phone Wi-Fi ZIP export & Windows/Linux/macOS ADB RSA 120s installer overhaul |
 | **5.6.28** | Update from the app | Nothing to do if you have **mirror53** (Full Acura OEM paint names & factory paint codes in Welcome Car Studio) |
 | **5.6.27** | Update from the app | **Yes: mirror53 (1-Tap Wi-Fi OTA)** — Built-in Wireless AA Anti-Freeze Hardening (`WIFI_MODE_FULL_HIGH_PERF` WifiLock, always-on scan pause, QoS & keyframe recovery) |
@@ -43,6 +44,20 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.30 / Vehicle mirror55] - 2026-12-30
+
+Reliability release. Install the vehicle update while parked.
+
+- **Android Auto startup black screen:** the picture no longer stays black when the car starts straight into Android Auto.
+- **Closing Android Auto:** cleanup runs outside the interface thread, so the car screen keeps responding. A new session starts only after the previous one has finished.
+- **Phone link:** an unknown connection can no longer disconnect the phone in use, and a replaced phone can no longer show or hide video. A failed or invalid video start clears its layer.
+- **Input:** a full input queue no longer leaves a touch or button pressed.
+- **Diagnostics:** ZIP downloads are checked for size and SHA-256, and replies go only to the phone that asked for them.
+- **Sport View and cluster:** redraw only when something changes. Adds the **Sleep Screen** quick action.
+- **Community Diagnostics (invite-only beta, off by default):** shares a small numeric summary, only after joining with an invitation. See `community/README.md`.
+- **Windows installer:** a first install remembers the car's original *unknown sources* setting and uninstalling restores it.
+- **Project address:** the phone app also accepts updates from `HackuraProject/hackura`. Update to this version before the repository moves.
 
 ## [Phone 5.6.29 / Vehicle mirror54] - 2026-12-30
 

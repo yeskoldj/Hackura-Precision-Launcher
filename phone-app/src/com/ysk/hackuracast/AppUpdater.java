@@ -33,7 +33,12 @@ import org.json.JSONObject;
 final class AppUpdater {
     private static final String TAG = "HackuraUpdate";
     private static final String API = "https://api.github.com/repos/yeskoldj/Hackura-Precision-Launcher/releases/latest";
-    private static final String FILES = "https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/download/";
+    /** Same project at its next address: GitHub names the downloads after it once the repository moves. */
+    private static final String NEXT_API = "https://api.github.com/repos/HackuraProject/hackura/releases/latest";
+    private static final String[] FILES = {
+        "https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/download/",
+        "https://github.com/HackuraProject/hackura/releases/download/"
+    };
     private static final Pattern APK = Pattern.compile("HackuraLauncher-v?(\\d+(?:\\.\\d+){0,3})\\.apk");
     /** Official zero-OEM universal vehicle APK published on GitHub Releases. */
     private static final Pattern VEHICLE_APK = Pattern.compile("HackuraVehicle-mirror(\\d{1,3})\\.apk");
@@ -189,9 +194,18 @@ final class AppUpdater {
      * GitHub explicitly exempts 304 Not Modified replies from the 60 req/hr CGNAT rate limit.
      */
     private static String readReleasesJsonCached(SharedPreferences sp) throws IOException {
+        // A moved repository answers at the old address with a redirect; the new one covers a redirect that is gone.
+        String body = readReleasesJson(sp, API);
+        if (body == null) body = readReleasesJson(sp, NEXT_API);
+        if (body == null) throw new IOException("HTTP 404");
+        return body;
+    }
+
+    /** Null when nothing is published at that address. */
+    private static String readReleasesJson(SharedPreferences sp, String api) throws IOException {
         String cachedEtag = sp.getString("releases_etag", "");
         String cachedJson = sp.getString("releases_json", "");
-        HttpURLConnection http = (HttpURLConnection) new URL(API).openConnection();
+        HttpURLConnection http = (HttpURLConnection) new URL(api).openConnection();
         http.setConnectTimeout(15000);
         http.setReadTimeout(20000);
         http.setRequestProperty("User-Agent", "HackuraLauncher");
@@ -204,6 +218,7 @@ final class AppUpdater {
             if (code == HttpURLConnection.HTTP_NOT_MODIFIED && !cachedJson.isEmpty()) {
                 return cachedJson;
             }
+            if (code == 404) return null;
             if (code != 200) {
                 if (code == 403 && !cachedJson.isEmpty()) return cachedJson;
                 throw new IOException("HTTP " + code);
@@ -313,13 +328,19 @@ final class AppUpdater {
         return Math.max(WhatsNew.LATEST_VEHICLE, c.getSharedPreferences("hackura_update", Context.MODE_PRIVATE).getInt("vehicle", 0));
     }
 
+    /** Only the project's own release downloads, at either address. GitHub ignores case in owner and repository. */
+    static boolean official(String url) {
+        for (String base : FILES) if (url != null && url.regionMatches(true, 0, base, 0, base.length())) return true;
+        return false;
+    }
+
     static Release parse(String json) throws org.json.JSONException {
         JSONArray files = new JSONObject(json).getJSONArray("assets");
         for (int i = 0; i < files.length(); i++) {
             JSONObject f = files.getJSONObject(i);
             Matcher m = APK.matcher(f.optString("name"));
             String url = f.optString("browser_download_url");
-            if (m.matches() && url.startsWith(FILES)) return new Release(m.group(1), url);
+            if (m.matches() && official(url)) return new Release(m.group(1), url);
         }
         return null;
     }
@@ -331,7 +352,7 @@ final class AppUpdater {
             String name = f.optString("name");
             Matcher m = VEHICLE_APK.matcher(name);
             String url = f.optString("browser_download_url");
-            if (m.matches() && url.startsWith(FILES)) {
+            if (m.matches() && official(url)) {
                 return new VehicleRelease(Integer.parseInt(m.group(1)), name, url);
             }
         }
@@ -345,13 +366,13 @@ final class AppUpdater {
         int ver = p.getInt("vehicle_apk_ver", 0);
         String name = p.getString("vehicle_apk_name", "");
         String url = p.getString("vehicle_apk_url", "");
-        if (ver > 0 && url.startsWith(FILES)) return new VehicleRelease(ver, name, url);
+        if (ver > 0 && official(url)) return new VehicleRelease(ver, name, url);
         return null;
     }
 
     /** Downloads the official universal zero-OEM vehicle APK from GitHub Releases and sends it over Wi-Fi. */
     static void downloadAndSendVehicle(final Context context, final VehicleRelease rel) {
-        if (rel == null || !rel.url.startsWith(FILES) || CastService.otaBusy) return;
+        if (rel == null || !official(rel.url) || CastService.otaBusy) return;
         final Context c = context.getApplicationContext();
         CastService.otaBusy = true;
         CastService.otaStatus = "Downloading vehicle mirror" + rel.mirrorVersion + " from GitHub\u2026";

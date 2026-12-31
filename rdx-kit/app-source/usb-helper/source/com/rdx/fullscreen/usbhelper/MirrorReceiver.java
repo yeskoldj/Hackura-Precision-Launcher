@@ -569,6 +569,8 @@ public final class MirrorReceiver {
     private final Object replaceLock = new Object();
     /** The host shows, or was asked to show, the video of the current connection. */
     private volatile boolean layerShown;
+    /** Which connection is current and what it asked of the screen change together. Host calls only post. */
+    private final Object screenLock = new Object();
 
     /** Replaces the current phone, at once even if it is half open, so a reconnect never waits 30 s for it. */
     private boolean becomeActive(Socket client) {
@@ -583,11 +585,13 @@ public final class MirrorReceiver {
                 try { prevThread.join(800); } catch (InterruptedException ignored) { }
             }
             if (stopping) return false;
-            if (layerShown) { layerShown = false; host.onMirrorStop(true); } // the old connection no longer touches the screen
-            ctrlQueue.clear(); // nothing queued for the previous phone may reach this one
-            streamActive = false;
-            activeClient = client;
-            activeClientThread = Thread.currentThread();
+            synchronized (screenLock) {
+                if (layerShown) { layerShown = false; host.onMirrorStop(true); } // the old connection no longer touches the screen
+                ctrlQueue.clear(); // nothing queued for the previous phone may reach this one
+                streamActive = false;
+                activeClient = client;
+                activeClientThread = Thread.currentThread();
+            }
             return true;
         }
     }
@@ -630,9 +634,12 @@ public final class MirrorReceiver {
             boolean fillMode = (flags & FLAG_FILL) != 0;
             Log.i(TAG, "MIRROR_CONNECTED " + client.getRemoteSocketAddress()
                 + " standby=" + isStandby + " " + width + "x" + height + " audio=" + audioEnabled + " fill=" + fillMode);
-            standbyClient = isStandby;
-            clientConnected = true;
-            host.onPhoneConnectionChanged(true);
+            synchronized (screenLock) {
+                if (!inUse(client)) return;
+                standbyClient = isStandby;
+                clientConnected = true;
+                host.onPhoneConnectionChanged(true);
+            }
 
             askedWelcome = 0;
             if (isStandby) enqueueControl(new byte[] { (byte) CTRL_CAR_VERSION, (byte) (0x80 | Math.min(127, host.appVersion())) });
@@ -640,8 +647,7 @@ public final class MirrorReceiver {
             if (!isStandby) {
                 hostStreaming = true; // from here the host may show its layer: every exit must take it down
                 codec = beginVideoStream(client, width, height, fillMode);
-                if (codec == null) return;
-                streamActive = true;
+                if (codec == null || !startStreaming(client)) return;
             }
 
             byte[] pendingConfig = null;
@@ -798,11 +804,9 @@ public final class MirrorReceiver {
                         hostStreaming = true;
                         codec = beginVideoStream(client, sw, sh, sFill);
                     }
-                    if (codec != null) {
-                        streamActive = true;
-                    } else {
-                        streamActive = false;
-                        if (hostStreaming) { hostStreaming = false; hideLayer(client); }
+                    if ((codec == null || !startStreaming(client)) && hostStreaming) {
+                        hostStreaming = false;
+                        hideLayer(client);
                     }
                 } else if (type == TYPE_STREAM_STOP) {
                     releaseCodec(codec); codec = null;
@@ -810,7 +814,6 @@ public final class MirrorReceiver {
                     pendingConfig = null; configFed = false;
                     if (hostStreaming) {
                         hostStreaming = false;
-                        streamActive = false;
                         hideLayer(client);
                     }
                 } else if (type == TYPE_CONFIG && payload != null && codec != null) {
@@ -844,15 +847,17 @@ public final class MirrorReceiver {
             if (activeAudioTrack == audioTrack) activeAudioTrack = null;
             releaseAudio(audioTrack);
             closeQuietly(client);
-            if (activeClient == client) {
-                photoGrant.clear();
-                ctrlQueue.clear();
-                activeClient = null;
-                clientConnected = false;
-                streamActive = false;
-                if (hostStreaming) { layerShown = false; host.onMirrorStop(true); }
-                host.onPhoneConnectionChanged(false);
-            } // else: becomeActive() already took the old video down for the new phone
+            synchronized (screenLock) {
+                if (activeClient == client) {
+                    photoGrant.clear();
+                    ctrlQueue.clear();
+                    activeClient = null;
+                    clientConnected = false;
+                    streamActive = false;
+                    if (hostStreaming) { layerShown = false; host.onMirrorStop(true); }
+                    host.onPhoneConnectionChanged(false);
+                } // else: becomeActive() already took the old video down for the new phone
+            }
             Log.i(TAG, "MIRROR_SESSION_CLOSED");
         }
     }
@@ -864,24 +869,38 @@ public final class MirrorReceiver {
     /** becomeActive() closes the old connection first, then waits for its thread. */
     private boolean inUse(Socket client) { return activeClient == client && !client.isClosed(); }
 
+    private boolean startStreaming(Socket client) {
+        synchronized (screenLock) {
+            if (!inUse(client)) return false;
+            streamActive = true;
+            return true;
+        }
+    }
+
     private void hideLayer(Socket client) {
-        if (activeClient != client) return;
-        layerShown = false;
-        host.onMirrorStop(true);
+        synchronized (screenLock) {
+            if (activeClient != client) return;
+            streamActive = false;
+            layerShown = false;
+            host.onMirrorStop(true);
+        }
     }
 
     /** Null when the screen or decoder is not ready, or when another phone took over meanwhile. */
     private MediaCodec beginVideoStream(Socket client, int width, int height, boolean fillMode) throws InterruptedException {
-        if (!inUse(client)) return null;
-        layerShown = true;
         final Surface[] surfaceHolder = new Surface[1];
         final CountDownLatch latch = new CountDownLatch(1);
-        host.onMirrorStart(width, height, fillMode, new SurfaceCallback() {
+        SurfaceCallback ready = new SurfaceCallback() {
             @Override public void onSurfaceReady(Surface surface) {
                 surfaceHolder[0] = surface;
                 latch.countDown();
             }
-        });
+        };
+        synchronized (screenLock) {
+            if (!inUse(client)) return null;
+            layerShown = true;
+            host.onMirrorStart(width, height, fillMode, ready);
+        }
         for (int i = 0; i < 50 && inUse(client) && !latch.await(100, TimeUnit.MILLISECONDS); i++) { }
         if (!inUse(client)) return null;
         if (surfaceHolder[0] == null || !surfaceHolder[0].isValid()) {
