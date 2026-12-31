@@ -2042,7 +2042,7 @@ public final class CarLauncherView extends FrameLayout {
                         return QuickActionsLogic.dimLabel(setting("dim", 2));
                     }
                     if (QuickActionsLogic.ACT_SMART_RESUME.equals(id)) {
-                        return smartResumeEnabled() ? "ON \u00B7 Auto-restore session" : "OFF \u00B7 Manual start";
+                        return smartResumeEnabled() ? "ON \u00B7 Last screen" : "OFF \u00B7 Manual start";
                     }
                     if (QuickActionsLogic.ACT_DRIVER.equals(id)) {
                         return driverSlotLabel(driver) + " \u00B7 Tap to switch";
@@ -2875,7 +2875,7 @@ public final class CarLauncherView extends FrameLayout {
             cell(srRow, "Smart Resume", 21, Color.WHITE, 1.35f, null, false);
             choice(srRow, "Off", "smart_resume:0", !smartResumeEnabled());
             choice(srRow, "On", "smart_resume:1", smartResumeEnabled());
-            note(panel, "Smart Resume restores your last compatible app or Split Screen session after Standby reconnects.");
+            note(panel, "Smart Resume returns to Android Auto or the launcher after the phone reconnects. Apps never open by themselves; when you open one, it continues where you left it.");
             subHeader(panel, "QUICK ACTIONS BUTTONS");
             LinearLayout qaHead = row(panel, 56);
             cell(qaHead, "Turn on as many as you want.", 19, 0xFFB9C7DA, 3.2f, null, false);

@@ -35,7 +35,7 @@ final class SmartResumeLogic {
     }
 
     static final class Decision {
-        final int action; // MODE_NONE, MODE_LAUNCHER, MODE_AA, MODE_APP, MODE_SPLIT
+        final int action; // MODE_NONE, MODE_LAUNCHER, MODE_AA
         final String appUrl;
         final String appName;
         final String reason;
@@ -98,11 +98,10 @@ final class SmartResumeLogic {
 
     /**
      * Computes a safe, idempotent resume action when Standby reconnects or the cockpit wakes.
-     * Never reloads an already-active identical app, never resumes stale sessions (>12h),
-     * and gracefully falls back if AA or phone Standby is unavailable.
+     * Only returns to Android Auto or the launcher; never opens an app or resumes a stale session (>12h).
      */
     static Decision resolve(boolean enabled, Snapshot snap, long nowMs,
-                            boolean phoneConnected, boolean aaAvailable,
+                            boolean aaAvailable,
                             boolean currentlySplit, String activeAppUrl, boolean launcherVisible) {
         if (!enabled) {
             return new Decision(MODE_NONE, "", "", "disabled");
@@ -113,36 +112,11 @@ final class SmartResumeLogic {
         if (snap.savedAtMs > 0L && nowMs > snap.savedAtMs && (nowMs - snap.savedAtMs) > MAX_AGE_MS) {
             return new Decision(MODE_NONE, "", "", "stale");
         }
+        // Apps never open by themselves: the phone keeps the page and the minute for when the driver taps them.
+        if (snap.mode == MODE_APP || snap.mode == MODE_SPLIT) {
+            return new Decision(MODE_NONE, "", "", "app_waits_for_tap");
+        }
         String curUrl = safe(activeAppUrl);
-
-        if (snap.mode == MODE_SPLIT) {
-            if (!phoneConnected || !snap.hasApp()) {
-                return aaAvailable
-                    ? new Decision(MODE_AA, "", "", "split_fallback_aa")
-                    : new Decision(MODE_LAUNCHER, "", "", "split_fallback_launcher");
-            }
-            if (!aaAvailable) {
-                // Phone is connected but AA isn't active: resume app full screen instead of broken split
-                if (snap.appUrl.equals(curUrl) && !currentlySplit && !launcherVisible) {
-                    return new Decision(MODE_NONE, "", "", "already_active");
-                }
-                return new Decision(MODE_APP, snap.appUrl, snap.appName, "split_without_aa_app");
-            }
-            if (currentlySplit && snap.appUrl.equals(curUrl)) {
-                return new Decision(MODE_NONE, "", "", "already_split");
-            }
-            return new Decision(MODE_SPLIT, snap.appUrl, snap.appName, "restore_split");
-        }
-
-        if (snap.mode == MODE_APP) {
-            if (!phoneConnected || !snap.hasApp()) {
-                return new Decision(MODE_LAUNCHER, "", "", "app_no_phone");
-            }
-            if (!currentlySplit && !launcherVisible && snap.appUrl.equals(curUrl)) {
-                return new Decision(MODE_NONE, "", "", "already_active");
-            }
-            return new Decision(MODE_APP, snap.appUrl, snap.appName, "restore_app");
-        }
 
         if (snap.mode == MODE_AA) {
             if (!aaAvailable) {

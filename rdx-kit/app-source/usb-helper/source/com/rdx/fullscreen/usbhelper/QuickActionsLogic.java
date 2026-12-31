@@ -37,7 +37,7 @@ final class QuickActionsLogic {
         new ActionSpec(ACT_PRESET,       "Layout Preset", "Minimal / Standard / Full"),
         new ActionSpec(ACT_SWITCHER,     "Quick Switcher","Open Alt+Tab overlay"),
         new ActionSpec(ACT_BRIGHTNESS,   "Brightness",    "Cycle screen dim"),
-        new ActionSpec(ACT_SMART_RESUME, "Smart Resume",  "Auto-restore session"),
+        new ActionSpec(ACT_SMART_RESUME, "Smart Resume",  "Back to last screen"),
         new ActionSpec(ACT_DRIVER,       "Driver Profile","Switch active driver"),
         new ActionSpec(ACT_UPDATES,      "Vehicle Updates","Check / Install OTA"),
         new ActionSpec(ACT_SLEEP, "Sleep Screen", "Tap or Back to wake"),

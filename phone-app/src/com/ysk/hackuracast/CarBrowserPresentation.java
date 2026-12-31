@@ -42,7 +42,7 @@ import android.widget.TextView;
 public final class CarBrowserPresentation extends Presentation {
     private static final String TAG = "HackuraCarBrowser";
     private static final String SESSION_PREFS = "hackura_car_sessions";
-    private static final long SESSION_TTL_MS = 12L * 60L * 60L * 1000L; // resume same video/page for 12 hours
+    private static final long SESSION_TTL_MS = 7L * 24L * 60L * 60L * 1000L; // open an app where it was left, for a week
     public static final int MAX_WARM_APPS = 4; // up to 4 apps simultaneously warm in RAM (0ms instant switch)
     private static final String HOME_YOUTUBE = "https://m.youtube.com";
     private static final String HOME_YT_MUSIC = "https://music.youtube.com";
@@ -713,7 +713,7 @@ public final class CarBrowserPresentation extends Presentation {
     /**
      * Multi-App Warm Pool (up to 4 simultaneous apps in RAM):
      * - If the requested app is already warm in warmPool and this is an app-icon launch, switches in ~20ms with ZERO reload!
-     * - If warmPool is full (4 apps), evicts the least-recently-used WebView cleanly while preserving its 12h disk resume URL.
+     * - If warmPool is full (4 apps), evicts the least-recently-used WebView cleanly while preserving its saved resume URL.
      */
     private void openOrSwitchApp(String raw, boolean allowWarmReuse) {
         if (webContainer == null || raw == null) return;

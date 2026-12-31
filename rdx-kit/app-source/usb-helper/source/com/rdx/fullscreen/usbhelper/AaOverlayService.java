@@ -2537,22 +2537,12 @@ public final class AaOverlayService extends Service {
             if (launcherView == null || mirrorReceiver == null) return;
             if (welcomeActive() || launcherView.isMenuOpen() || isQuickSwitcherOpen()) return;
             SmartResumeLogic.Snapshot snap = SmartResumeLogic.parse(launcherView.loadSmartResumeSnapshot());
-            boolean phoneOk = mirrorReceiver.isPhoneConnected();
             SmartResumeLogic.Decision d = SmartResumeLogic.resolve(
                 launcherView.smartResumeEnabled(), snap, System.currentTimeMillis(),
-                phoneOk, !standaloneLauncher, splitMode,
+                !standaloneLauncher, splitMode,
                 switcherSessions.activeAppUrl(), isLauncherVisible());
             if (d.action == SmartResumeLogic.MODE_NONE) return;
-            if (d.action == SmartResumeLogic.MODE_SPLIT && !d.appUrl.isEmpty() && phoneOk) {
-                splitMode = true;
-                showLauncherToast("Smart Resume: Split Screen" + (d.appName.isEmpty() ? "" : (" \u00B7 " + d.appName)));
-                mirrorReceiver.sendOpenApp(d.appUrl);
-                applySplit();
-            } else if (d.action == SmartResumeLogic.MODE_APP && !d.appUrl.isEmpty() && phoneOk) {
-                splitMode = false;
-                showLauncherToast("Smart Resume: " + (d.appName.isEmpty() ? "App" : d.appName));
-                mirrorReceiver.sendOpenApp(d.appUrl);
-            } else if (d.action == SmartResumeLogic.MODE_AA && !standaloneLauncher) {
+            if (d.action == SmartResumeLogic.MODE_AA && !standaloneLauncher) {
                 hideLauncherLayer();
             } else if (d.action == SmartResumeLogic.MODE_LAUNCHER) {
                 showLauncherLayer();

@@ -41,25 +41,20 @@ public class CheckSmartQuickPresets {
         ok(parsed != null && parsed.mode == SmartResumeLogic.MODE_SPLIT && "https://m.youtube.com".equals(parsed.appUrl), "roundtrip split");
 
         // Disabled -> NONE
-        ok(SmartResumeLogic.resolve(false, parsed, now, true, true, false, "", true).action == SmartResumeLogic.MODE_NONE, "disabled must noop");
+        ok(SmartResumeLogic.resolve(false, parsed, now, true, false, "", true).action == SmartResumeLogic.MODE_NONE, "disabled must noop");
         // Stale (>12h) -> NONE
-        ok(SmartResumeLogic.resolve(true, parsed, now + SmartResumeLogic.MAX_AGE_MS + 1000L, true, true, false, "", true).action == SmartResumeLogic.MODE_NONE, "stale must noop");
-        // Split with phone + AA -> restore split
-        SmartResumeLogic.Decision dSplit = SmartResumeLogic.resolve(true, parsed, now, true, true, false, "", true);
-        ok(dSplit.action == SmartResumeLogic.MODE_SPLIT && "https://m.youtube.com".equals(dSplit.appUrl), "restore split");
-        // Already in same split -> idempotent NONE (no reload!)
-        ok(SmartResumeLogic.resolve(true, parsed, now, true, true, true, "https://m.youtube.com", false).action == SmartResumeLogic.MODE_NONE, "already split must not reload");
-        // Split without AA but with phone -> fallback to full-screen app
-        ok(SmartResumeLogic.resolve(true, parsed, now, true, false, false, "", true).action == SmartResumeLogic.MODE_APP, "split without AA -> app");
-        // Split without phone -> fallback to AA if available, else Launcher
-        ok(SmartResumeLogic.resolve(true, parsed, now, false, true, false, "", true).action == SmartResumeLogic.MODE_AA, "split no phone -> AA");
-        ok(SmartResumeLogic.resolve(true, parsed, now, false, false, false, "", true).action == SmartResumeLogic.MODE_LAUNCHER, "split no phone no AA -> launcher");
-
-        // App already active -> no reload
+        ok(SmartResumeLogic.resolve(true, parsed, now + SmartResumeLogic.MAX_AGE_MS + 1000L, true, false, "", true).action == SmartResumeLogic.MODE_NONE, "stale must noop");
+        // Starting the car must never open an app or Split Screen by itself
         SmartResumeLogic.Snapshot appSnap = new SmartResumeLogic.Snapshot(
-            SmartResumeLogic.MODE_APP, "plex", "Plex", "https://app.plex.tv", now - 5_000L);
-        ok(SmartResumeLogic.resolve(true, appSnap, now, true, true, false, "https://app.plex.tv", false).action == SmartResumeLogic.MODE_NONE, "same app must not reload");
-        ok(SmartResumeLogic.resolve(true, appSnap, now, true, true, false, "", true).action == SmartResumeLogic.MODE_APP, "restore app");
+            SmartResumeLogic.MODE_APP, "youtube", "YouTube", "https://m.youtube.com", now - 5_000L);
+        for (boolean aa : new boolean[] { true, false }) {
+            ok(SmartResumeLogic.resolve(true, parsed, now, aa, false, "", true).action == SmartResumeLogic.MODE_NONE, "split must wait for a tap");
+            ok(SmartResumeLogic.resolve(true, appSnap, now, aa, false, "", true).action == SmartResumeLogic.MODE_NONE, "app must wait for a tap");
+        }
+        // Android Auto still comes back
+        SmartResumeLogic.Snapshot aaSnap = new SmartResumeLogic.Snapshot(SmartResumeLogic.MODE_AA, "", "", "", now - 5_000L);
+        ok(SmartResumeLogic.resolve(true, aaSnap, now, true, false, "", true).action == SmartResumeLogic.MODE_AA, "Android Auto returns");
+        ok(SmartResumeLogic.resolve(true, aaSnap, now, true, false, "", false).action == SmartResumeLogic.MODE_NONE, "already in Android Auto");
 
         // 3) Quick Actions customization & brightness stepping
         ok(QuickActionsLogic.visibleActions("").size() == 8, "all 8 quick actions visible by default");
