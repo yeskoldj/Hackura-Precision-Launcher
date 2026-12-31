@@ -13,6 +13,8 @@ import java.util.Map;
 public final class TelemetryBus {
     private static final TelemetryBus INSTANCE = new TelemetryBus();
 
+    /** Called when the Acura drive mode dial moves to another mode. */
+    static volatile Runnable driveModeChanged;
     public static TelemetryBus get() { return INSTANCE; }
 
     private static final int[] PRIO_G_FORCE = {

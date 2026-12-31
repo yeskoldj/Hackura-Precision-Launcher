@@ -72,6 +72,17 @@ public final class SportCockpitTheme {
         }
     }
 
+    /** Launcher color for each drive mode; null keeps the driver's own color. */
+    public static String launcherThemeForIdsMode(int idsMode) {
+        switch (idsMode) {
+            case TelemetrySample.IDS_SNOW:       return "stealth_mono";
+            case TelemetrySample.IDS_COMFORT:    return "midnight_blue";
+            case TelemetrySample.IDS_SPORT:      return "amber_sport";
+            case TelemetrySample.IDS_SPORT_PLUS: return "acura_precision";
+            default:                             return null;
+        }
+    }
+
     public static SportCockpitTheme resolve(TelemetryBus bus, long nowMs,
             int fallbackAccent, boolean lcdNightFallback, boolean prevNight) {
         TelemetrySample ids = bus.resolveReal(TelemetrySample.CH_IDS_MODE, nowMs);

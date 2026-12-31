@@ -97,6 +97,25 @@ public class TestSportTelemetry {
         check(NativeOemTelemetryProvider.parseIdsModeLabel("Comfort") == TelemetrySample.IDS_COMFORT, "COMFORT");
         check(NativeOemTelemetryProvider.parseIdsModeLabel("SPORT") == TelemetrySample.IDS_SPORT, "SPORT");
         check(NativeOemTelemetryProvider.parseIdsModeLabel("SPORT+") == TelemetrySample.IDS_SPORT_PLUS, "SPORT+");
+        // Acura marks the active mode only with a highlight behind its label
+        java.util.Map<String, String> rows = new java.util.HashMap<String, String>();
+        rows.put("first", "SNOW"); rows.put("second", "COMFORT"); rows.put("third", "SPORT"); rows.put("fourth", "SPORT+");
+        check(NativeOemTelemetryProvider.idsModeFromHighlight(java.util.Arrays.asList("second"), rows) == TelemetrySample.IDS_COMFORT, "highlight Comfort");
+        check(NativeOemTelemetryProvider.idsModeFromHighlight(java.util.Arrays.asList("fourth"), rows) == TelemetrySample.IDS_SPORT_PLUS, "highlight Sport+");
+        check(NativeOemTelemetryProvider.idsModeFromHighlight(java.util.Arrays.asList("second", "third"), rows) == TelemetrySample.IDS_UNKNOWN, "two highlights = mid-change");
+        check(NativeOemTelemetryProvider.idsModeFromHighlight(new java.util.ArrayList<String>(), rows) == TelemetrySample.IDS_UNKNOWN, "no highlight");
+        check("second".equals(NativeOemTelemetryProvider.idsRowOf("com.honda.ids:id/ids_second_mode_selected_background", "_mode_selected_background")), "row id");
+        check(NativeOemTelemetryProvider.idsRowOf("com.honda.ids:id/ids_clock", "_mode_text_view") == null, "other view");
+        check("amber_sport".equals(SportCockpitTheme.launcherThemeForIdsMode(TelemetrySample.IDS_SPORT))
+            && SportCockpitTheme.launcherThemeForIdsMode(TelemetrySample.IDS_UNKNOWN) == null, "launcher color per mode");
+        final int[] moved = {0};
+        bus.clear();
+        TelemetryBus.driveModeChanged = new Runnable() { public void run() { moved[0]++; } };
+        NativeOemTelemetryProvider.onIdsModeObserved(bus, TelemetrySample.IDS_COMFORT, 100L);
+        NativeOemTelemetryProvider.onIdsModeObserved(bus, TelemetrySample.IDS_COMFORT, 200L);
+        NativeOemTelemetryProvider.onIdsModeObserved(bus, TelemetrySample.IDS_SPORT, 300L);
+        TelemetryBus.driveModeChanged = null;
+        check(moved[0] == 2, "launcher told only when the mode changes: " + moved[0]);
         check(NativeOemTelemetryProvider.stepIdsMode(TelemetrySample.IDS_SPORT_PLUS, +1) == TelemetrySample.IDS_SPORT_PLUS, "Upper clamp");
         check(NativeOemTelemetryProvider.stepIdsMode(TelemetrySample.IDS_SNOW, -1) == TelemetrySample.IDS_SNOW, "Lower clamp");
 

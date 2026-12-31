@@ -240,7 +240,17 @@ public final class CarLauncherView extends FrameLayout {
     private GlassCardView hoveredCard = null;
     private final int[] tmpLoc = new int[2];
 
-    private ThemeSpec theme = themeForId("acura_precision");
+    /** pickedTheme is the driver's own color; theme is what is on screen (Match Drive Mode can replace it). */
+    private ThemeSpec pickedTheme = themeForId("acura_precision");
+    private ThemeSpec theme = pickedTheme;
+    private final Runnable driveModeChanged = new Runnable() { @Override public void run() {
+        clockHandler.post(new Runnable() { @Override public void run() {
+            if (disposed || setting("ids_theme_sync", 1) != 2 || shownTheme().id.equals(theme.id)) return;
+            applyThemeAndApps();
+            updateNowPlayingAndStatus();
+            if (isMenuOpen()) refreshMenuContent();
+        } });
+    } };
     private boolean startInLauncher = true;
     private int syncedEntranceAnim = 2; // 0=Instant, 1=Fade, 2=Glide, 3=Zoom, 4=Cascade, 5=Horizon
     private final String[] driverNames = new String[] { "", "", "" };
@@ -272,6 +282,8 @@ public final class CarLauncherView extends FrameLayout {
         super(context);
         this.listener = listener;
         loadSavedConfig();
+        theme = shownTheme();
+        TelemetryBus.driveModeChanged = driveModeChanged;
         buildUi();
         applyThemeAndApps();
     }
@@ -723,7 +735,7 @@ public final class CarLauncherView extends FrameLayout {
     public void cycleTheme() {
         int idx = 0;
         for (int i = 0; i < THEME_ORDER.length; i++) {
-            if (THEME_ORDER[i].equals(theme.id)) { idx = i; break; }
+            if (THEME_ORDER[i].equals(pickedTheme.id)) { idx = i; break; }
         }
         String nextId = THEME_ORDER[(idx + 1) % THEME_ORDER.length];
         selectThemeLocally(nextId);
@@ -858,6 +870,7 @@ public final class CarLauncherView extends FrameLayout {
     public void teardown() {
         disposed=true;
         stopSpeedGps();
+        if (TelemetryBus.driveModeChanged == driveModeChanged) TelemetryBus.driveModeChanged = null;
         clockHandler.removeCallbacksAndMessages(null);
         if (wallpaperView != null) wallpaperView.release();
     }
@@ -900,14 +913,14 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private void selectThemeLocally(String themeId) {
-        theme = themeForId(themeId);
+        pickedTheme = themeForId(themeId);
         try {
             getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-                .edit().putString(key(KEY_LOCAL_THEME), theme.id).apply();
+                .edit().putString(key(KEY_LOCAL_THEME), pickedTheme.id).apply();
         } catch (Exception ignored) { }
         applyThemeAndApps();
         if (isMenuOpen()) refreshMenuContent();
-        Log.i(TAG, "LAUNCHER_LOCAL_THEME=" + theme.id);
+        Log.i(TAG, "LAUNCHER_LOCAL_THEME=" + pickedTheme.id);
     }
 
     private void toggleBootInLauncherLocally() {
@@ -938,7 +951,7 @@ public final class CarLauncherView extends FrameLayout {
                 syncedWelcomeRev = sp.getInt("welcome_cached_rev", 0);
             }
             String localTheme = sp.getString(key(KEY_LOCAL_THEME), null);
-            if (localTheme != null && !localTheme.isEmpty()) theme = themeForId(localTheme);
+            if (localTheme != null && !localTheme.isEmpty()) pickedTheme = themeForId(localTheme);
             if (sp.contains(key(KEY_LOCAL_BOOT_LAUNCHER))) {
                 startInLauncher = sp.getBoolean(key(KEY_LOCAL_BOOT_LAUNCHER), startInLauncher);
             }
@@ -946,7 +959,7 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private void loadDefaultApps() {
-        theme = themeForId("acura_precision");
+        pickedTheme = themeForId("acura_precision");
         startInLauncher = true;
         apps.clear();
         apps.add(new AppItem("android_auto", "Android Auto", "Maps, Calls & Audio", ACTION_ANDROID_AUTO, "AA", 0xFF0EA5E9, false));
@@ -962,7 +975,7 @@ public final class CarLauncherView extends FrameLayout {
     private boolean parseConfigJson(String raw) {
         try {
             JSONObject obj = new JSONObject(raw);
-            theme = themeForId(obj.optString("theme", "acura_precision"));
+            pickedTheme = themeForId(obj.optString("theme", "acura_precision"));
             startInLauncher = obj.optBoolean("startInLauncher", true);
             syncedEntranceAnim = CockpitLogic.normalizeEntrance(obj.optInt("entranceAnim", 2));
             syncedWelcome = CockpitLogic.normalizeWelcome(obj.optInt("welcomeAnim", CockpitLogic.WELCOME_PRECISION));
@@ -2577,12 +2590,15 @@ public final class CarLauncherView extends FrameLayout {
                 LinearLayout smartThemeRow = row(panel, 60);
                 cell(smartThemeRow, "Match Drive Mode", 21, Color.WHITE, 1.35f, null, false);
                 choice(smartThemeRow, "Off", "ids_theme_sync:0", setting("ids_theme_sync", 1) == 0);
-                choice(smartThemeRow, "On", "ids_theme_sync:1", setting("ids_theme_sync", 1) == 1);
+                choice(smartThemeRow, "Sport View", "ids_theme_sync:1", setting("ids_theme_sync", 1) == 1);
+                choice(smartThemeRow, "Everywhere", "ids_theme_sync:2", setting("ids_theme_sync", 1) == 2);
                 cell(smartThemeRow, "Sport Colors", 21, Color.WHITE, 1.15f, null, false);
                 choice(smartThemeRow, "Night", "auto_day_night:0", setting("auto_day_night", 1) == 0);
                 choice(smartThemeRow, "Auto", "auto_day_night:1", setting("auto_day_night", 1) == 1);
-                note(panel, setting("ids_theme_sync", 1) == 1
-                    ? "Match Drive Mode is on: Snow, Comfort, Sport and Sport+ replace your color in Sport View and Sport gauges."
+                note(panel, setting("ids_theme_sync", 1) == 2
+                    ? "Snow, Comfort, Sport and Sport+ change the color of Hackura and its cluster gauges. Turn the dial once to start."
+                    : setting("ids_theme_sync", 1) == 1
+                    ? "Snow, Comfort, Sport and Sport+ replace your color only in Sport View and Sport gauges."
                     : "Sport View and Sport gauges always use your color.");
             }
             subHeader(panel, "DISPLAY");
@@ -3305,7 +3321,7 @@ public final class CarLauncherView extends FrameLayout {
         for (int i = 0; i < resetKeys.length; i++) ed.remove(key(resetKeys[i]));
         ed.apply();
         if (category == 0) {
-            theme = themeForId("acura_precision");
+            pickedTheme = themeForId("acura_precision");
             photoNote = "";
         } else if (category == 1) {
             startInLauncher = true;
@@ -3320,7 +3336,7 @@ public final class CarLauncherView extends FrameLayout {
         menuThemeRow.removeAllViews();
         for (int i = 0; i < THEME_ORDER.length; i++) {
             final ThemeSpec ts = themeForId(THEME_ORDER[i]);
-            boolean active = ts.id.equals(theme.id);
+            boolean active = ts.id.equals(pickedTheme.id);
 
             LinearLayout swatchCard = new LinearLayout(getContext());
             swatchCard.setOrientation(LinearLayout.VERTICAL);
@@ -3556,6 +3572,7 @@ public final class CarLauncherView extends FrameLayout {
             qdDriverPill.setTextColor(0xFFC7CED9);
             qdDriverPill.setBackground(makeRounded(0x1CFFFFFF, 10f, 0, 0));
             qdAaBtn.setBackground(makeRounded(blendColor(theme.accent, 0xFF000000, 0.14f), 14f, 0, 0));
+            qdAaBtn.setTextColor("stealth_mono".equals(theme.id) ? 0xFF111827 : Color.WHITE);
             return;
         }
         if (wMode == 1 && tripTimerCard != null) { // Trip Timer
@@ -3678,7 +3695,7 @@ public final class CarLauncherView extends FrameLayout {
 
     private void syncClusterGauge() {
         TelemetryBus.get().setHondaAxesRotated(setting("g_axes", 0) == 1);
-        SportCockpitTheme.idsThemeSyncEnabled = setting("ids_theme_sync", 1) == 1;
+        SportCockpitTheme.idsThemeSyncEnabled = setting("ids_theme_sync", 1) >= 1;
         SportCockpitTheme.autoDayNightEnabled = setting("auto_day_night", 1) == 1;
         int cm = clusterMode();
         if (cm == NowPlayingMidLogic.MID_NOW_PLAYING
@@ -3700,7 +3717,16 @@ public final class CarLauncherView extends FrameLayout {
             nowPlayingMidStyle());
     }
 
+    private ThemeSpec shownTheme() {
+        if (setting("ids_theme_sync", 1) != 2) return pickedTheme;
+        long now = android.os.SystemClock.elapsedRealtime();
+        TelemetrySample ids = TelemetryBus.get().resolveReal(TelemetrySample.CH_IDS_MODE, now);
+        String id = SportCockpitTheme.launcherThemeForIdsMode(ids.isUsable(now) ? (int) Math.round(ids.value) : TelemetrySample.IDS_UNKNOWN);
+        return id == null ? pickedTheme : themeForId(id);
+    }
+
     private void applyThemeAndApps() {
+        theme = shownTheme();
         applyPanelSide();
         applyTextScale();
         syncSpeedGps();

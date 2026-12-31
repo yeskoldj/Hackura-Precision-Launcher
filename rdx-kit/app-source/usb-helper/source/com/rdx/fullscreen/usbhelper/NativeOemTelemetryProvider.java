@@ -158,8 +158,12 @@ public final class NativeOemTelemetryProvider implements TelemetryProvider {
     /** Called by PermissionClickService when com.honda.ids.VehicleIDSDialog updates. */
     public static void onIdsModeObserved(TelemetryBus bus, int mode, long nowMs) {
         if (mode == TelemetrySample.IDS_UNKNOWN) return;
+        TelemetrySample before = bus.resolveReal(TelemetrySample.CH_IDS_MODE, nowMs);
+        boolean changed = !before.isUsable(nowMs) || (int) Math.round(before.value) != mode;
         bus.publish(TelemetrySample.CH_IDS_MODE, TelemetrySample.SRC_NATIVE_OEM,
             mode, 0d, nowMs, 0L, true, false);
+        Runnable r = TelemetryBus.driveModeChanged;
+        if (changed && r != null) r.run();
     }
 
     /** The dial was used but its mode could not be read: show no mode instead of the previous one. */
@@ -190,6 +194,24 @@ public final class NativeOemTelemetryProvider implements TelemetryProvider {
         if (u.contains("COMFORT")) return TelemetrySample.IDS_COMFORT;
         if (u.contains("SNOW")) return TelemetrySample.IDS_SNOW;
         return TelemetrySample.IDS_UNKNOWN;
+    }
+
+    /**
+     * Acura never marks a label as selected: it shows one highlight behind the active mode
+     * ("ids_second_mode_selected_background") and the label lives in "ids_second_mode_text_view".
+     * Ordinals with a visible highlight + ordinal/label pairs in, mode out. Two highlights = mid-change.
+     */
+    public static int idsModeFromHighlight(java.util.List<String> highlighted, java.util.Map<String, String> labels) {
+        if (highlighted.size() != 1) return TelemetrySample.IDS_UNKNOWN;
+        return parseIdsModeLabel(labels.get(highlighted.get(0)));
+    }
+
+    /** "com.honda.ids:id/ids_second_mode_text_view" + "_mode_text_view" -> "second"; null when it is another view. */
+    public static String idsRowOf(String viewId, String suffix) {
+        String head = "com.honda.ids:id/ids_";
+        if (viewId == null || !viewId.startsWith(head) || !viewId.endsWith(suffix)) return null;
+        if (viewId.length() <= head.length() + suffix.length()) return null;
+        return viewId.substring(head.length(), viewId.length() - suffix.length());
     }
 
     /** Maps a raw VehicleIDSDialog knob step direction (+1 up / -1 down) from a known mode. */

@@ -46,6 +46,7 @@ public final class PermissionClickService extends AccessibilityService {
     /** The dial sends one window event when it opens; turning it again while open sends none, so keep looking. */
     private static final int IDS_SCANS = 10;
     private int idsScansLeft;
+    private int lastIdsMode;
     private boolean idsModeFound, idsNodesLogged;
     private final Runnable idsScanTask = new Runnable() { @Override public void run() {
         boolean open = observeIdsDialog();
@@ -317,12 +318,20 @@ public final class PermissionClickService extends AccessibilityService {
                 try {
                     if (!"com.honda.ids".contentEquals(root.getPackageName() == null ? "" : root.getPackageName())) continue;
                     open = true;
-                    int found = findSelectedIdsMode(root, 0);
+                    java.util.List<String> lit = new java.util.ArrayList<String>();
+                    java.util.Map<String, String> labels = new java.util.HashMap<String, String>();
+                    collectIdsRows(root, 0, lit, labels);
+                    int found = NativeOemTelemetryProvider.idsModeFromHighlight(lit, labels);
+                    if (found == TelemetrySample.IDS_UNKNOWN && lit.isEmpty()) found = findSelectedIdsMode(root, 0);
                     if (found != TelemetrySample.IDS_UNKNOWN) {
                         idsModeFound = true;
+                        if (found != lastIdsMode) {
+                            idsScansLeft = IDS_SCANS;
+                            Log.i("RDX.IDS", "IDS_MODE_OBSERVED mode=" + TelemetrySample.idsModeLabel(found));
+                        }
+                        lastIdsMode = found;
                         NativeOemTelemetryProvider.onIdsModeObserved(
                             TelemetryBus.get(), found, android.os.SystemClock.elapsedRealtime());
-                        Log.i("RDX.IDS", "IDS_MODE_OBSERVED mode=" + TelemetrySample.idsModeLabel(found));
                     } else if (!idsNodesLogged) {
                         idsNodesLogged = true;
                         StringBuilder sb = new StringBuilder();
@@ -356,6 +365,20 @@ public final class PermissionClickService extends AccessibilityService {
             AccessibilityNodeInfo child = node.getChild(i);
             if (child == null) continue;
             try { describeIdsNodes(child, depth + 1, sb); } finally { child.recycle(); }
+        }
+    }
+
+    private void collectIdsRows(AccessibilityNodeInfo node, int depth, List<String> lit, java.util.Map<String, String> labels) {
+        if (node == null || depth > 10) return;
+        String id = node.getViewIdResourceName();
+        String row = NativeOemTelemetryProvider.idsRowOf(id, "_mode_selected_background");
+        if (row != null && node.isVisibleToUser()) lit.add(row);
+        row = NativeOemTelemetryProvider.idsRowOf(id, "_mode_text_view");
+        if (row != null && node.getText() != null) labels.put(row, node.getText().toString());
+        for (int i = 0; i < node.getChildCount(); i++) {
+            AccessibilityNodeInfo child = node.getChild(i);
+            if (child == null) continue;
+            try { collectIdsRows(child, depth + 1, lit, labels); } finally { child.recycle(); }
         }
     }
 
@@ -755,6 +778,7 @@ public final class PermissionClickService extends AccessibilityService {
         info.eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED;
         info.feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC;
         info.flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS
+                | AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS
                 | AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
                 | AccessibilityServiceInfo.FLAG_REQUEST_FILTER_KEY_EVENTS;
         setServiceInfo(info);
