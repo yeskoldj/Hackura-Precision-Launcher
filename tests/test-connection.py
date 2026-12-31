@@ -127,7 +127,9 @@ class Routes {
         vpn=true;
         check("10.0.0.70",null,"10.0.0.12",null); // VPN interface excluded
         if(!ConnectionGuide.BUILT_IN.steps.contains("Hotspot OFF")
-            || !ConnectionGuide.BT.steps.contains("Bluetooth alone")
+            || !ConnectionGuide.DONGLE.steps.contains("Hotspot ON")
+            || !ConnectionGuide.USB.steps.contains("Hotspot ON")
+            || ConnectionGuide.values().length != 4
             || !ConnectionGuide.AUTO.failure(true,false,true).contains("VPN")
             || ConnectionGuide.AUTO.failure(false,true,false).contains("VPN")) throw new AssertionError();
         java.util.Set<String> hints=new java.util.HashSet<>();

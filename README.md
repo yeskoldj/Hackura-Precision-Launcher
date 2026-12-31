@@ -141,9 +141,7 @@ Bluetooth can wake Hands-Free Standby. The phone app still needs a local network
 | Your setup | When to use the phone hotspot |
 | --- | --- |
 | Built-in Hackura Wireless AA | Leave it **off**. Bluetooth starts the connection and Wi-Fi Direct carries data. Keep phone Wi-Fi on. |
-| USB cable or wireless AA adapter | AA itself does not require a phone hotspot. For Hackura, use the hotspot if there is no other shared network. A wireless adapter may require simultaneous Wi-Fi sharing support. |
-| Both devices on the same Wi-Fi | Leave it off if Hackura can reach the car. Some networks isolate clients. |
-| Bluetooth calls and audio only | Leave it off. Bluetooth alone cannot transfer vehicle updates or logs. |
+| USB cable or wireless adapter (dongle) | Turn it **on** and join it from the car. The cable or adapter only carries Android Auto. With an adapter, the phone must support Wi-Fi and hotspot at the same time. |
 
 While parked, open **Connection Doctor** and choose your setup. If using Mobile Hotspot, enable it on the phone and join that network from the car’s **Wi-Fi settings**. The Acura AT&T hotspot is a different feature. Check for the car in the phone’s connected-device list. Retry the scan after changing networks. If discovery fails, compare the saved address with **Cockpit Menu → System → Connectivity**. A saved Bluetooth device or a local phone address alone does not confirm a vehicle connection.
 
