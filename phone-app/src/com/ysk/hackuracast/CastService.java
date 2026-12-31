@@ -496,6 +496,8 @@ public final class CastService extends Service {
      */
     private static void detectDeadLink(Socket s) {
         try { s.setKeepAlive(true); } catch (IOException ignored) { }
+        // A deep queue plays seconds of old picture after a network pause, with the sound already ahead.
+        try { s.setSendBufferSize(128 << 10); } catch (IOException ignored) { }
         try (android.os.ParcelFileDescriptor fd = android.os.ParcelFileDescriptor.fromSocket(s)) {
             android.system.Os.setsockoptInt(fd.getFileDescriptor(), android.system.OsConstants.IPPROTO_TCP, TCP_USER_TIMEOUT, 15000);
         } catch (Exception e) {
@@ -700,7 +702,7 @@ public final class CastService extends Service {
                     FrameDelay held = new FrameDelay();
                     while (!stopping && browserStreamActive && encoder == enc) {
                         try {
-                            sendDue(held);
+                            sendDue(held, enc);
                             int idx = enc.dequeueOutputBuffer(info, held.waitUs(SystemClock.elapsedRealtime()));
                             if (idx >= 0) {
                                 ByteBuffer outBuf = enc.getOutputBuffer(idx);
@@ -712,8 +714,8 @@ public final class CastService extends Service {
                                     int pktType = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                                         ? TYPE_CONFIG : TYPE_VIDEO;
                                     CarBrowserPresentation bp = browserPresentation;
-                                    held.add(SystemClock.elapsedRealtime(), bp != null && bp.videoPlaying ? videoDelayMs : 0, pktType, bytes);
-                                    sendDue(held);
+                                    held.add(SystemClock.elapsedRealtime(), bp != null && bp.videoPlaying ? videoDelayMs : 0, pktType, pktType == TYPE_VIDEO, (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0, bytes);
+                                    sendDue(held, enc);
                                 }
                                 enc.releaseOutputBuffer(idx, false);
                             }
@@ -898,7 +900,7 @@ public final class CastService extends Service {
             long nextCheck = 0L;
             boolean sounding = false;
             while (!stopping) {
-                sendDue(held);
+                sendDue(held, enc);
                 long now = SystemClock.elapsedRealtime();
                 // Direct audio shares this connection, so it is not late like the car's own sound.
                 if (now >= nextCheck) { nextCheck = now + 500L; sounding = !directAudio && am != null && am.isMusicActive(); }
@@ -912,8 +914,8 @@ public final class CastService extends Service {
                         outBuf.get(bytes);
                         int pktType = (info.flags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
                             ? TYPE_CONFIG : TYPE_VIDEO;
-                        held.add(SystemClock.elapsedRealtime(), sounding ? videoDelayMs : 0, pktType, bytes);
-                        sendDue(held);
+                        held.add(SystemClock.elapsedRealtime(), sounding ? videoDelayMs : 0, pktType, pktType == TYPE_VIDEO, (info.flags & MediaCodec.BUFFER_FLAG_KEY_FRAME) != 0, bytes);
+                        sendDue(held, enc);
                     }
                     enc.releaseOutputBuffer(idx, false);
                 }
@@ -1482,9 +1484,18 @@ public final class CastService extends Service {
         }
     }
 
-    private void sendDue(FrameDelay held) throws IOException {
-        FrameDelay.Packet p;
-        while ((p = held.poll(SystemClock.elapsedRealtime())) != null) sendPacket(p.type, p.data);
+    private void sendDue(FrameDelay held, MediaCodec enc) throws IOException {
+        while (true) {
+            if (held.catchUp(SystemClock.elapsedRealtime())) {
+                Log.i(TAG, "VIDEO_CATCH_UP");
+                android.os.Bundle ask = new android.os.Bundle();
+                ask.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
+                try { enc.setParameters(ask); } catch (IllegalStateException ignored) { }
+            }
+            FrameDelay.Packet p = held.poll(SystemClock.elapsedRealtime());
+            if (p == null) return;
+            sendPacket(p.type, p.data);
+        }
     }
 
     private void sendPacket(int type, byte[] payload) throws IOException {

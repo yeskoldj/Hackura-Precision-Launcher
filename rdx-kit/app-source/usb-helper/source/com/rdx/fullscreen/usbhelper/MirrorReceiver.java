@@ -527,7 +527,7 @@ public final class MirrorReceiver {
         try {
             ss = new ServerSocket();
             ss.setReuseAddress(true);
-            ss.setReceiveBufferSize(1 << 20);
+            ss.setReceiveBufferSize(128 << 10); // small on purpose: what waits here is picture behind the sound
             ss.bind(new InetSocketAddress(PORT));
             serverSocket = ss;
             Log.i(TAG, "MIRROR_LISTENING port=" + PORT);
