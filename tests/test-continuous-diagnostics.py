@@ -105,6 +105,31 @@ public final class DiagRecorderHostHarness {
         System.out.println("PASS: testPrivacySanitizer");
     }
 
+    static void testCpuTop() throws Exception {
+        String stat = "42 (Binder 1 (x)) S 1 1 1 0 -1 0 0 0 0 0 300 50 0 0 20 0 1 0";
+        check(CpuTop.ticks(stat) == 350L, "utime plus stime");
+        check("Binder_1_(x)".equals(CpuTop.name(stat)), "Name with spaces and parentheses");
+        check(CpuTop.ticks(null) == -1L && CpuTop.ticks("42 (x) S 1") == -1L, "Bad stat is ignored");
+        check(CpuTop.total("cpu  10 0 5 80 5 0 0 0 7 0") == 100L, "Guest time is not counted twice");
+        File proc = Files.createTempDirectory("hackura-cpu-").toFile();
+        Files.write(new File(proc, "stat").toPath(), "cpu  0 0 0 1000 0 0 0 0\n".getBytes("UTF-8"));
+        String[] pids = {"7", "8"};
+        for (String id : pids) {
+            new File(proc, id).mkdir();
+            Files.write(new File(proc, id + "/stat").toPath(), (id + " (short) S 1 1 1 0 -1 0 0 0 0 0 0 0 0 0").getBytes("UTF-8"));
+        }
+        Files.write(new File(proc, "8/cmdline").toPath(), "com.example.navigation\u0000".getBytes("UTF-8"));
+        CpuTop top = new CpuTop(proc.getPath(), proc.getPath() + "/stat");
+        check(top.sample(5).isEmpty(), "First reading has nothing to compare with");
+        Files.write(new File(proc, "stat").toPath(), "cpu  500 0 0 1500 0 0 0 0\n".getBytes("UTF-8"));
+        Files.write(new File(proc, "7/stat").toPath(), "7 (short) S 1 1 1 0 -1 0 0 0 0 0 50 50 0 0".getBytes("UTF-8"));
+        Files.write(new File(proc, "8/stat").toPath(), "8 (short) S 1 1 1 0 -1 0 0 0 0 0 400 0 0 0".getBytes("UTF-8"));
+        String out = top.sample(5);
+        check(out.equals("com.example.navigation=40.0% short=10.0% procs=2"), "Largest first with full name: " + out);
+        check(out.equals(DiagRecorderLogic.sanitizeLine(out)), "The privacy filter keeps it whole");
+        System.out.println("PASS: testCpuTop");
+    }
+
     static void testCrashRecoveryRotationAndExport() throws Exception {
         File dir = Files.createTempDirectory("hackura-diag-test-").toFile();
         try {
@@ -231,6 +256,7 @@ public final class DiagRecorderHostHarness {
     public static void main(String[] args) throws Exception {
         testLimitsAndDuration();
         testPrivacySanitizer();
+        testCpuTop();
         testCrashRecoveryRotationAndExport();
         testPerformanceBenchmark();
         System.out.println("ALL_CONTINUOUS_DIAG_TESTS_PASS");
@@ -297,7 +323,7 @@ def run_java_harness():
         cls.mkdir()
         subprocess.run(
             [str(jdk / "bin" / "javac"), "-encoding", "UTF-8", "--release", "8", "-d", str(cls),
-             str(VEH_SRC / "DiagRecorderLogic.java"), str(h)],
+             str(VEH_SRC / "DiagRecorderLogic.java"), str(VEH_SRC / "CpuTop.java"), str(h)],
             check=True,
         )
         res = subprocess.run(

@@ -451,6 +451,9 @@ final class DiagRecorder {
     /** Lightweight 10-second /proc CPU, RAM, and Wi-Fi/TCP counter heartbeat. */
     private static final class HeartbeatLoop implements Runnable {
         private long prevCpuTotal = -1L, prevCpuIdle = -1L;
+        private final CpuTop procs = new CpuTop("/proc", "/proc/stat");
+        private final CpuTop threads = new CpuTop("/proc/self/task", "/proc/stat");
+        private int beats;
         private long prevRetrans = -1L;
         private long prevRxDrop = -1L, prevTxDrop = -1L;
 
@@ -472,6 +475,10 @@ final class DiagRecorder {
                     String line = "cpu=" + cpuPct + "% hackura=" + ownPct + "% memAvail=" + mem[0] + "/" + mem[1] + "MB heap=" + heapMb
                         + "MB wifiDrops+=" + net[0] + " tcpRetrans+=" + net[1];
                     enqueueDirect("SYS_HB", line);
+                    if (!metricsOnly && ++beats % 6 == 0) { // about once a minute, and only when logs are being saved
+                        enqueueDirect("CPU_TOP", procs.sample(8));
+                        enqueueDirect("CPU_OWN", threads.sample(6));
+                    }
                     if (cpuPct >= 92 || (mem[1] > 0 && mem[0] > 0 && mem[0] < 90)) {
                         markIncident("CPU_RAM_PRESSURE", line);
                     }
