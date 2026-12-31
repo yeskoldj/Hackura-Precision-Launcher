@@ -1915,15 +1915,21 @@ public final class AaSessionService extends Service
         boolean start = "aa.session.START".equals(action) || ACTION_ACCEPT_TCP.equals(action) || ACTION_START_TCP.equals(action);
         boolean stop = "aa.session.STOP".equals(action), policy = ACTION_POLICY_CHANGED.equals(action);
         if (!start && !stop && !policy) return false;
-        if (start || !deferred.isEmpty()) deferred.add(new Intent(intent));
-        else if (stop) closing.operatorStop = true;
+        if (stop) { // also cancels whatever was waiting to start
+            closing.operatorStop = true;
+            for (Intent waiting : deferred) if ("aa.session.START".equals(waiting.getAction())) notifyEnded(waiting.getIntExtra("generation", 0), true);
+            deferred.clear();
+            synchronized (AaSessionService.class) {
+                if (handoffSocket != null) { try { handoffSocket.close(); } catch (IOException ignored) { } handoffSocket = null; handoffOwner = null; }
+            }
+        } else if (start || !deferred.isEmpty()) deferred.add(new Intent(intent)); // a policy change re-checks a waiting start
         log("SESSION_CLOSING deferred=" + deferred.size() + " action=" + action);
         return true;
     }
 
     /**
-     * Main thread. Only signals: the screen goes away at once and the waiting (threads, decoder, audio, native
-     * objects) happens on its own thread. Waiting here froze the whole head unit for up to 8 s and more.
+     * Main thread. Only signals; the waiting (decoder, screen, threads, audio, native objects) happens on its
+     * own thread. Waiting here froze the whole head unit for up to 8 s and more.
      */
     private void shutdown() {
         if (!stopping.compareAndSet(false, true)) return;
@@ -1946,21 +1952,16 @@ public final class AaSessionService extends Service
         if (navBridge != null) { navBridge.stop(); navBridge = null; } // hands Honda's guiding focus back
         if (gpsForwarder != null) { gpsForwarder.stop(); gpsForwarder = null; }
 
-        // The overlay keeps its SurfaceTexture until the decoder has drained (onSurfaceTextureDestroyed returns false).
-        Intent overlayStop = new Intent(this, AaOverlayService.class);
-        overlayStop.setAction("aa.overlay.STOP");
-        startService(overlayStop);
-
         handler.postDelayed(new Runnable() { public void run() {
-            if (!closeReported) log("SESSION_CLOSE_TIMEOUT after " + CLOSE_LIMIT_MS + " ms");
-            finishShutdown(false);
+            log("SESSION_CLOSE_TIMEOUT after " + CLOSE_LIMIT_MS + " ms");
+            reportClosed(false); // the helper stops waiting; a new session still waits for the release
         }}, CLOSE_LIMIT_MS);
         new Thread(new Runnable() { public void run() {
             boolean clean = false;
             try { clean = releaseSession(); }
             catch (Throwable t) { log("Session release failed: " + t); }
             final boolean result = clean;
-            handler.post(new Runnable() { public void run() { finishShutdown(result); } });
+            handler.post(new Runnable() { public void run() { reportClosed(result); startDeferred(); } });
         }}, "RDX-GAL-close").start();
     }
 
@@ -1980,11 +1981,14 @@ public final class AaSessionService extends Service
 
     /** Close thread. Native objects are destroyed only once every thread that could use them has ended. */
     private boolean releaseSession() {
+        boolean stopped;
+        // The decoder first: once its screen is gone nobody takes its pictures and it could block.
+        try { stopped = decoder == null || decoder.stop(); }
+        finally { startService(new Intent(this, AaOverlayService.class).setAction("aa.overlay.STOP")); }
         if (receiver != null) receiver.prepare();
-        boolean stopped = joinAll(JOIN_BUDGET_MS, readerThread, writerThread, pingThread, inputThread);
+        if (!joinAll(JOIN_BUDGET_MS, readerThread, writerThread, pingThread, inputThread)) stopped = false;
         inputQueue.clear();
         if (nightModeWatcher != null) nightModeWatcher.stop();
-        if (decoder != null && !decoder.stop()) stopped = false;
 
         if (stopped && audioSource != null && !audioSource.destroy()) {
             stopped = false; // capture thread alive: keep receiver and every child object
@@ -2013,13 +2017,11 @@ public final class AaSessionService extends Service
         return stopped;
     }
 
-    /** Main thread, once per session. This instance is never reused: a waiting start gets a new one. */
-    private void finishShutdown(boolean clean) {
+    /** Main thread, once per session. */
+    private void reportClosed(boolean clean) {
         if (closeReported) return;
         closeReported = true;
         handler.removeCallbacksAndMessages(null);
-        nightModeWatcher = null;
-        mediaStatus = null; navigationStatus = null; bluetoothEndpoint = null; wifiEndpoint = null;
         protocolInitialized = false;
         sessionActive = false;
         pendingDevice = null;
@@ -2034,6 +2036,10 @@ public final class AaSessionService extends Service
         CommunityVehicle.event("END");
         notifyEnded(generation, clean);
         log("AA session shutdown complete");
+    }
+
+    /** Main thread, only when nothing of this session is left running. This instance is never reused: a waiting start gets a new one. */
+    private void startDeferred() {
         if (!destroyed) stopSelf();
         closing = null;
         java.util.ArrayList<Intent> waiting = new java.util.ArrayList<Intent>(deferred);

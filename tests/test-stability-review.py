@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs the real vehicle and phone classes on the host for the v5.6.29 stability review:
-F-01 bounded waits off the main thread, F-03 no black layer after a failed mirror start,
+F-01 bounded waits off the main thread, F-02 only a full handshake replaces the phone in use, F-03 no black layer after a failed mirror start,
 F-04 keys and touches never stay stuck, F-05 stream size checks, F-06 diagnostic download checks,
 F-07 one export at a time, F-08 unknown-sources setting restored."""
 import os
@@ -143,11 +143,51 @@ public final class StabilityCheck {
         phone.close(); server.close();
         return calls;
     }
+    // --- F-02: the phone in use is only replaced by a complete handshake ---
+    static Socket[] connect(final MirrorReceiver receiver, byte[] hello) throws Exception {
+        ServerSocket server = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
+        Socket phone = new Socket(server.getInetAddress(), server.getLocalPort());
+        final Socket car = server.accept();
+        server.close();
+        phone.getOutputStream().write(hello); phone.getOutputStream().flush();
+        final Method handle = MirrorReceiver.class.getDeclaredMethod("handleClient", Socket.class);
+        handle.setAccessible(true);
+        Thread t = new Thread(new Runnable() { public void run() { try { handle.invoke(receiver, car); } catch (Exception e) { } } });
+        t.setDaemon(true); t.start();
+        Thread.sleep(200);
+        return new Socket[] { phone, car };
+    }
+    static void replacing() throws Exception {
+        MirrorReceiver receiver = new MirrorReceiver((MirrorReceiver.Host) java.lang.reflect.Proxy.newProxyInstance(
+            StabilityCheck.class.getClassLoader(), new Class<?>[] { MirrorReceiver.Host.class }, new InvocationHandler() {
+                public Object invoke(Object p, Method m, Object[] a) {
+                    return m.getReturnType() == int.class ? (Object) Integer.valueOf(1) : m.getReturnType() == boolean.class ? (Object) Boolean.FALSE : null;
+                }
+            }));
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        DataOutputStream out = new DataOutputStream(bytes);
+        out.writeInt(MirrorReceiver.MAGIC); out.writeShort(MirrorReceiver.VERSION);
+        out.writeShort(1280); out.writeShort(720); out.writeShort(MirrorReceiver.FLAG_STANDBY);
+        byte[] hello = bytes.toByteArray();
+        Socket[] mine = connect(receiver, hello);
+        check(receiver.isPhoneConnected(), "phone not accepted");
+        Socket[] garbage = connect(receiver, new byte[12]);
+        Socket[] silent = connect(receiver, new byte[0]);
+        check(garbage[1].isClosed(), "garbage connection kept");
+        check(!mine[1].isClosed() && receiver.isPhoneConnected(), "a stray connection disconnected the phone");
+        Socket[] again = connect(receiver, hello);
+        check(mine[1].isClosed() && !again[1].isClosed() && receiver.isPhoneConnected(), "a reconnect did not take over");
+        Thread.sleep(3300);
+        check(silent[1].isClosed(), "silent connection kept open");
+        check(receiver.isPhoneConnected(), "phone lost");
+        again[0].close();
+    }
     static byte[] size(int w, int h) { return new byte[] { (byte) (w >> 8), (byte) w, (byte) (h >> 8), (byte) h, 0, 0 }; }
 
     public static void main(String[] args) throws Exception {
         input();
         waits();
+        replacing();
         for (boolean surfaceFails : new boolean[] { true, false }) {
             List<String> c = mirror(surfaceFails, 1280, 720, 0, null);
             check(c.contains("onMirrorStart") && c.indexOf("onMirrorStop") > c.indexOf("onMirrorStart"), "black layer left: " + c);
@@ -244,8 +284,12 @@ with tempfile.TemporaryDirectory() as tmp:
 
 session = (VEH / 'AaSessionService.java').read_text()
 signal = session[session.index('    private void shutdown() {'):session.index('    static boolean joinAll(')]
-assert '.join(' not in signal and 'joinAll' not in signal, 'shutdown() waits on the main thread'
-assert signal.index('aa.overlay.STOP') < signal.index('RDX-GAL-close'), 'the screen must go away before waiting'
+assert '.join(' not in signal and 'joinAll' not in signal and 'decoder.stop' not in signal, 'shutdown() waits on the main thread'
+release = session[session.index('    private boolean releaseSession() {'):session.index('    private void reportClosed(')]
+assert release.index('decoder.stop()') < release.index('aa.overlay.STOP') < release.index('joinAll('), \
+    'the decoder must stop before its screen goes, and the screen must not wait for the threads'
+timeout = signal[signal.index('SESSION_CLOSE_TIMEOUT'):signal.index('CLOSE_LIMIT_MS);')]
+assert 'startDeferred' not in timeout, 'a new session must never start while the old one is being released'
 overlay = (VEH / 'AaOverlayService.java').read_text()
 export = overlay[overlay.index('"download".equals(op)'):overlay.index('"rdx-diag-wifi"')]
 assert 'synchronized (diagExportLock)' in export and 'createTempFile' in export, 'exports must not share a file'

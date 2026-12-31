@@ -90,7 +90,7 @@ public final class MirrorReceiver {
     public static final int TYPE_OTA_FINISH = 15;
     /** Server -> Client OTA status: [0x22][1B code: 0=progress,1=ok,2=err][2B utf8_len][utf8_msg]. */
     public static final int CTRL_OTA_STATUS = 0x22;
-    /** Continuous Diagnostic Recording Wi-Fi control over existing authenticated TCP 5299 link. */
+    /** Continuous Diagnostic Recording Wi-Fi control over the TCP 5299 link (the link itself is not authenticated yet). */
     public static final int TYPE_DIAG_CMD = 16;
     /** Server -> Client diagnostic metadata JSON: [0x23][4B big-endian len][utf8_json]. */
     public static final int CTRL_DIAG_META = 0x23;
@@ -140,7 +140,12 @@ public final class MirrorReceiver {
         enqueueControl(new byte[] { (byte) CTRL_ASK_WELCOME, (byte) style });
     }
     void cancelWallpaper() { photoGrant.clear(); }
-    private final ArrayBlockingQueue<byte[]> ctrlQueue = new ArrayBlockingQueue<byte[]>(64);
+    /** A packet and the connection it was meant for: it is never written to another one. */
+    private static final class Outgoing {
+        final Object session; final byte[] data;
+        Outgoing(Object session, byte[] data) { this.session = session; this.data = data; }
+    }
+    private final ArrayBlockingQueue<Outgoing> ctrlQueue = new ArrayBlockingQueue<Outgoing>(64);
     private volatile boolean stopping;
     private volatile ServerSocket serverSocket;
     private volatile DatagramSocket discoverySocket;
@@ -206,14 +211,14 @@ public final class MirrorReceiver {
     private void ctrlTxLoop() {
         while (!stopping) {
             try {
-                byte[] pkt = ctrlQueue.poll(250, TimeUnit.MILLISECONDS);
+                Outgoing pkt = ctrlQueue.poll(250, TimeUnit.MILLISECONDS);
                 if (pkt == null) continue;
                 Socket s = activeClient;
-                if (s == null || s.isClosed()) continue;
+                if (s == null || s != pkt.session || s.isClosed()) continue;
                 try {
                     synchronized (ctrlOutLock) {
                         OutputStream out = s.getOutputStream();
-                        out.write(pkt);
+                        out.write(pkt.data);
                         out.flush();
                     }
                 } catch (IOException ignored) { }
@@ -351,17 +356,19 @@ public final class MirrorReceiver {
     private boolean enqueueControlBlocking(byte[] data, Object session) {
         if (session == null || activeClient != session || stopping) return false;
         try {
-            return ctrlQueue.offer(data, 5000L, java.util.concurrent.TimeUnit.MILLISECONDS);
+            return ctrlQueue.offer(new Outgoing(session, data), 5000L, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
             return false;
         }
     }
 
     private void enqueueControl(byte[] data) {
-        if (activeClient == null) return;
-        if (!ctrlQueue.offer(data)) {
+        Socket client = activeClient;
+        if (client == null) return;
+        Outgoing pkt = new Outgoing(client, data);
+        if (!ctrlQueue.offer(pkt)) {
             ctrlQueue.poll();
-            ctrlQueue.offer(data);
+            ctrlQueue.offer(pkt);
         }
     }
 
@@ -534,23 +541,16 @@ public final class MirrorReceiver {
                     SystemClock.sleep(500);
                     continue;
                 }
-                // Preempt any stale half-open client immediately so reconnects never stall for 30s!
-                Socket prev = activeClient;
-                Thread prevThread = activeClientThread;
-                if (prev != null && prev != client) {
-                    Log.i(TAG, "MIRROR_PREEMPT_STALE_CLIENT");
-                    closeQuietly(prev);
+                if (greeting.incrementAndGet() > MAX_GREETING) {
+                    greeting.decrementAndGet();
+                    Log.w(TAG, "MIRROR_REFUSED too many connections without a handshake");
+                    closeQuietly(client);
+                    continue;
                 }
-                if (prevThread != null && prevThread.isAlive()) {
-                    try { prevThread.join(800); } catch (InterruptedException ignored) { }
-                }
-                ctrlQueue.clear(); // nothing queued for the previous phone may reach this one
-                activeClient = client;
                 Thread ct = new Thread(new Runnable() {
                     @Override public void run() { handleClient(client); }
                 }, "HackuraMirror-Client");
                 ct.setDaemon(true);
-                activeClientThread = ct;
                 ct.start();
             }
         } catch (Exception e) {
@@ -562,9 +562,35 @@ public final class MirrorReceiver {
         }
     }
 
+    /** Connections that have not completed the handshake yet. */
+    private final java.util.concurrent.atomic.AtomicInteger greeting = new java.util.concurrent.atomic.AtomicInteger();
+    private static final int MAX_GREETING = 4;
+    private static final int GREETING_TIMEOUT_MS = 3000;
+    private final Object replaceLock = new Object();
+
+    /** Replaces the current phone, at once even if it is half open, so a reconnect never waits 30 s for it. */
+    private boolean becomeActive(Socket client) {
+        synchronized (replaceLock) {
+            Socket prev = activeClient;
+            Thread prevThread = activeClientThread;
+            if (prev != null) {
+                Log.i(TAG, "MIRROR_PREEMPT_STALE_CLIENT");
+                closeQuietly(prev);
+            }
+            if (prevThread != null && prevThread.isAlive()) {
+                try { prevThread.join(800); } catch (InterruptedException ignored) { }
+            }
+            if (stopping) return false;
+            ctrlQueue.clear(); // nothing queued for the previous phone may reach this one
+            streamActive = false;
+            activeClient = client;
+            activeClientThread = Thread.currentThread();
+            return true;
+        }
+    }
+
     private void handleClient(Socket client) {
-        activeClient = client;
-        streamActive = false;
+        boolean greeted = false;
         MediaCodec codec = null;
         AudioTrack audioTrack = null;
         boolean audioEnabled = false;
@@ -578,7 +604,7 @@ public final class MirrorReceiver {
         try {
             client.setTcpNoDelay(true);
             try { client.setKeepAlive(true); } catch (Exception ignored) { }
-            client.setSoTimeout(30000);
+            client.setSoTimeout(GREETING_TIMEOUT_MS);
             DataInputStream in = new DataInputStream(new BufferedInputStream(client.getInputStream(), 65536));
 
             int magic = in.readInt();
@@ -591,6 +617,12 @@ public final class MirrorReceiver {
                 return;
             }
             boolean isStandby = (flags & FLAG_STANDBY) != 0;
+            if (!isStandby && !validVideoSize(width, height)) return;
+            greeted = true;
+            greeting.decrementAndGet();
+            // Only now: a stray or broken connection must not disconnect the phone in use.
+            if (!becomeActive(client)) return;
+            client.setSoTimeout(30000);
             audioEnabled = (flags & FLAG_AUDIO) != 0;
             boolean fillMode = (flags & FLAG_FILL) != 0;
             Log.i(TAG, "MIRROR_CONNECTED " + client.getRemoteSocketAddress()
@@ -603,7 +635,6 @@ public final class MirrorReceiver {
             if (isStandby) enqueueControl(new byte[] { (byte) CTRL_CAR_VERSION, (byte) (0x80 | Math.min(127, host.appVersion())) });
 
             if (!isStandby) {
-                if (!validVideoSize(width, height)) return;
                 hostStreaming = true; // from here the host may show its layer: every exit must take it down
                 codec = beginVideoStream(width, height, fillMode);
                 if (codec == null) return;
@@ -802,6 +833,7 @@ public final class MirrorReceiver {
         } catch (Exception e) {
             if (!stopping) Log.w(TAG, "MIRROR_CLIENT_END " + e.getClass().getSimpleName() + ": " + e.getMessage());
         } finally {
+            if (!greeted) greeting.decrementAndGet();
             if (otaOut != null) { try { otaOut.close(); } catch (IOException ignored) { } }
             if (otaPartFile != null) otaPartFile.delete();
             releaseCodec(codec);

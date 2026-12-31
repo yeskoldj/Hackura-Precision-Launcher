@@ -3002,6 +3002,7 @@ public final class AaOverlayService extends Service {
                                 DiagRecorderLogic.ExportResult er = DiagRecorder.buildExport(
                                     AaOverlayService.this, scope, target, outZip);
                                 if (!er.ok) {
+                                    outZip.delete();
                                     mr.sendDiagMeta("{\"op\":\"download_err\",\"error\":" + DiagRecorderLogic.jsonStr(er.error) + "}", session);
                                     return;
                                 }
