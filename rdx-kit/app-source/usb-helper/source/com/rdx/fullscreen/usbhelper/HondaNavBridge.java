@@ -562,9 +562,11 @@ final class HondaNavBridge {
                 return;
             }
 
-            if (showTrip) {
+            {
+                // Always answer: without a distance the cluster fills the slot by itself with "0.0 km".
+                // INVALID is Honda's own "no distance" unit (the default of its Distance class).
                 Class<?> dc = cls("navigationinfo.Distance");
-                Object du = enumValue("navigationinfo.DistanceUnits", kmh ? "KILOMETERS" : "MILES");
+                Object du = enumValue("navigationinfo.DistanceUnits", !showTrip ? "INVALID" : kmh ? "KILOMETERS" : "MILES");
                 Object dTrip = dc.getConstructor().newInstance();
                 dc.getMethod("setUnits", du.getClass()).invoke(dTrip, du);
                 dc.getMethod("setValue", double.class).invoke(dTrip, Math.max(0.0, tripTenths / 10.0));
@@ -575,8 +577,6 @@ final class HondaNavBridge {
                 rc.getMethod("setManeuverProgress", int.class).invoke(ri, -1);
                 currentRouteInfo = ri;
                 appManager.getClass().getMethod("setRouteInfoVolatile", rc).invoke(appManager, ri);
-            } else {
-                currentRouteInfo = null;
             }
         } catch (Throwable e) {
             lastSportSig = ""; // frame never reached the cluster: allow the next 200ms sport tick to retry

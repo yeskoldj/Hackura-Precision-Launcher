@@ -1025,8 +1025,7 @@ public final class CastService extends Service {
                         try {
                             org.json.JSONObject obj=new org.json.JSONObject(meta);
                             if (obj.optString("op").startsWith("community_")) {
-                                String request=CommunityClient.receive(this,obj);
-                                if (request!=null) sendPacket(TYPE_DIAG_CMD,request.getBytes("UTF-8"));
+                                CommunityClient.receive(this,obj);
                             } else VehicleDiagClient.onMeta(CastService.this,meta);
                         } catch (org.json.JSONException malformed) { /* ignore unrelated invalid metadata */ }
                         broadcastState(isRunning, activeMode, lastStatus);

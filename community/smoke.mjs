@@ -14,16 +14,15 @@ async function check(path,method,expected,body) {
  console.log(path,method,response.status)
  assert.equal(response.status,expected)
 }
-await check('check','POST',403)
-db("INSERT INTO invites VALUES ('"+id+"',unixepoch()+300)")
+const report={v:1,mirror:55,cpu:4,available:128,total:256,heap:20,crash:0,freeze:0,stall:0,audio:0,pressure:0,loops:0,starts:1,ends:0,usb:0,timeout:0,drops:0,retrans:0}
+await check('report','POST',403,report)
 try {
- await check('check','POST',204)
- const report={v:1,mirror:55,cpu:4,available:128,total:256,heap:20,crash:0,freeze:0,stall:0,audio:0,pressure:0,loops:0,starts:1,ends:0,usb:0,timeout:0,drops:0,retrans:0}
+ await check('join','POST',204,{})
  await check('report','POST',400,{...report,extra:'fixture'})
  await check('report','POST',204,report)
  assert.equal(db("SELECT count(*) AS n FROM reports WHERE owner='"+id+"'")[0].n,1)
  await check('report','DELETE',204)
- await check('check','POST',403)
+ await check('report','POST',403,report)
  assert.equal(db("SELECT count(*) AS n FROM reports WHERE owner='"+id+"'")[0].n,0)
- console.log('PASS: synthetic record saved and deleted. Test invitation revoked.')
+ console.log('PASS: synthetic record saved and deleted. Test ID removed.')
 } finally {db("DELETE FROM invites WHERE digest='"+id+"'")}

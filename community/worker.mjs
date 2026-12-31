@@ -21,16 +21,20 @@ export async function digest(token) {
 }
 async function handle(req,env) {
   const url = new URL(req.url)
-  if (url.protocol !== 'https:' || !['/v1/report','/v1/check'].includes(url.pathname) || url.search) return reply(404)
+  if (url.protocol !== 'https:' || !['/v1/report','/v1/join'].includes(url.pathname) || url.search) return reply(404)
   if (!['POST','DELETE'].includes(req.method)) return reply(405)
   if (!(await env.LIMIT.limit({key:req.headers.get('CF-Connecting-IP') || 'unknown'})).success) return reply(429)
   const token = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization') || '')
   if (!token) return reply(401)
   const owner = await digest(token[1])
-  if (url.pathname === '/v1/check') {
+  if (url.pathname === '/v1/join') {
     if (req.method !== 'POST') return reply(405)
-    const ok = await env.DB.prepare('SELECT 1 FROM invites WHERE digest=? AND expires>unixepoch()').bind(owner).first()
-    return reply(ok ? 204 : 403)
+    // Open to everyone. The caps keep a flood of made-up phones inside the free plan.
+    const joined = await env.DB.prepare(`INSERT INTO invites SELECT ?1,unixepoch()+7776000
+      WHERE EXISTS(SELECT 1 FROM invites WHERE digest=?1)
+        OR ((SELECT count(*) FROM invites)<1000 AND (SELECT count(*) FROM invites WHERE expires>unixepoch()+7689600)<200)
+      ON CONFLICT(digest) DO UPDATE SET expires=excluded.expires`).bind(owner).run()
+    return reply(joined.meta.changes ? 204 : 429)
   }
   if (req.method === 'DELETE') {
     await env.DB.prepare('DELETE FROM invites WHERE digest=?').bind(owner).run()
@@ -56,6 +60,7 @@ async function handle(req,env) {
   // Single conditional write. A retry within the same five-minute slot cannot inflate counts.
   const result = await env.DB.prepare(`INSERT INTO reports(owner,bucket,payload)
     SELECT digest,unixepoch()/300,? FROM invites WHERE digest=? AND expires>unixepoch()
+      AND (SELECT count(*) FROM (SELECT 1 FROM reports WHERE bucket=unixepoch()/300 LIMIT 100))<100
     ON CONFLICT(owner,bucket) DO NOTHING`).bind(JSON.stringify(data),owner).run()
   if (result.meta.changes) return reply(204)
   const active = await env.DB.prepare('SELECT 1 FROM invites WHERE digest=? AND expires>unixepoch()').bind(owner).first()

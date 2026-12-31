@@ -55,7 +55,8 @@ Reliability release. Install the vehicle update while parked.
 - **Input:** a full input queue no longer leaves a touch or button pressed.
 - **Diagnostics:** ZIP downloads are checked for size and SHA-256, and replies go only to the phone that asked for them.
 - **Sport View and cluster:** redraw only when something changes. Adds the **Sleep Screen** quick action.
-- **Community Diagnostics (invite-only beta, off by default):** shares a small numeric summary, only after joining with an invitation. See `community/README.md`.
+- **Now Playing MID:** removes the `0.0 km` that some cars showed next to the artwork. The app now tells the cluster that there is no distance instead of leaving the slot unanswered.
+- **Community Diagnostics (off by default):** shares a small numeric summary after tapping *Share diagnostics* and *Accept*. No codes. See `community/README.md`.
 - **Windows installer:** a first install remembers the car's original *unknown sources* setting and uninstalling restores it.
 - **Project address:** the phone app also accepts updates from `HackuraProject/hackura`. Update to this version before the repository moves.
 

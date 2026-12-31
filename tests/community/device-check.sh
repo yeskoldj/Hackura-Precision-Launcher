@@ -16,8 +16,7 @@ trap cleanup_probe EXIT
 if adb shell pm path --user 0 "$app" | grep -q package; then echo "Existing probe, abort"; exit 1; fi
 mkdir "$tmp/out" "$tmp/dex"
 "$jdk/javac" -source 8 -target 8 -cp "$lib" -d "$tmp/out" tests/community/*.java \
-    phone-app/src/com/ysk/hackuracast/CommunityWire.java \
-    rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper/{CommunityStats,CommunityVehicle,CommunityWire,TelemetrySample,TelemetryBus,TelemetryProvider,PerformanceTelemetryLogic,CockpitLogic,SportCockpitTheme,SportCockpitMidRenderer,NightModeWatcher}.java
+    rdx-kit/app-source/usb-helper/source/com/rdx/fullscreen/usbhelper/{CommunityStats,CommunityVehicle,TelemetrySample,TelemetryBus,TelemetryProvider,PerformanceTelemetryLogic,CockpitLogic,SportCockpitTheme,SportCockpitMidRenderer,NightModeWatcher}.java
 "$jdk/jar" cf "$tmp/in.jar" -C "$tmp/out" .
 "$jdk/java" -cp "$bt/lib/d8.jar" com.android.tools.r8.D8 --min-api 29 --lib "$lib" --output "$tmp/dex" "$tmp/in.jar"
 cd "$tmp"

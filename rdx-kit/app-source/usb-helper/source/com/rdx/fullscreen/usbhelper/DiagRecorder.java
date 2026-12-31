@@ -83,7 +83,7 @@ final class DiagRecorder {
     static void setEnabled(Context c, boolean enabled, String reason) {
         if (c == null) return;
         Context app = c.getApplicationContext();
-        if (!enabled) CommunityVehicle.forget(app);
+        if (!enabled && CommunityVehicle.active()) CommunityVehicle.decline(app);
         AppSettings.setFeature(app, AppSettings.CONTINUOUS_DIAG_REC, enabled);
         if (enabled) start(app, reason);
         else stop("toggle-off");

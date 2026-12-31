@@ -8,7 +8,7 @@ import java.lang.reflect.Proxy;
 import java.util.HashMap;
 import java.util.Map;
 
-/** No permissions, storage, network or real credentials. Exercise both codecs and the car responder. */
+/** No permissions, storage, network or real credentials. Exercise the car responder. */
 public final class DeviceCheck {
     static void expect(boolean condition) { if(!condition) throw new AssertionError(); }
     public static void main(String[] args) throws Exception {
@@ -32,46 +32,34 @@ public final class DeviceCheck {
         }
         System.out.println("PASS: actual MID signatures and rendered 120x120 bitmaps change at 0.08/0.09 and PK/live threshold");
         AaOverlayService car=new AaOverlayService();
-        JSONObject hello=new JSONObject().put("op","community_hello");
-        CommunityVehicle.handle(car,new JSONObject().put("op","community_pair"));
-        expect(!DiagRecorder.running && !CommunityVehicle.active());
-        String nonce=new JSONObject(CommunityVehicle.handle(car,hello)).getString("challenge");
-        String key=car.code;
-        String command=com.ysk.hackuracast.PhoneCheck.request(key,nonce,"record");
-        JSONObject req=new JSONObject().put("op","community_request").put("box",command);
-        JSONObject response=new JSONObject(CommunityVehicle.handle(car,req));
-        expect(com.ysk.hackuracast.PhoneCheck.read(key,nonce,response.getString("box")).equals("recording"));
+        JSONObject record=new JSONObject().put("op","community_record");
+        expect(new JSONObject(CommunityVehicle.handle(car,record)).getString("text").equals("recording"));
         expect(DiagRecorder.running && CommunityVehicle.active());
-        expect(new JSONObject(CommunityVehicle.handle(car,req)).getString("op").equals("community_retry"));
         CommunityStats stats=CommunityVehicle.current();
         expect(!stats.start(10) && !stats.start(20000) && stats.start(70000));
         stats.event("RECONNECT_LOOP");
         stats.sample(42,528,3200,90,4,0);
-        nonce=new JSONObject(CommunityVehicle.handle(car,hello)).getString("challenge");
-        req.put("box",com.ysk.hackuracast.PhoneCheck.request(key,nonce,"record"));
-        response=new JSONObject(CommunityVehicle.handle(car,req));
-        JSONObject report=new JSONObject(com.ysk.hackuracast.PhoneCheck.read(key,nonce,response.getString("box")));
+        JSONObject report=new JSONObject(new JSONObject(CommunityVehicle.handle(car,record)).getString("text"));
         expect(report.length()==18 && report.getInt("cpu")==42 && report.getInt("loops")==1);
         expect(stats.take(55).equals(""));
-        nonce=new JSONObject(CommunityVehicle.handle(car,hello)).getString("challenge");
-        req.put("box",com.ysk.hackuracast.PhoneCheck.request(key,nonce,"stop"));
-        response=new JSONObject(CommunityVehicle.handle(car,req));
-        expect(com.ysk.hackuracast.PhoneCheck.read(key,nonce,response.getString("box")).equals("stopped"));
-        expect(!DiagRecorder.running && !CommunityVehicle.active() && car.memory.isEmpty());
-        System.out.println("PASS: Android phone/vehicle sealed messages, consent, replay rejection, metrics and opt-out");
+        CommunityVehicle.decline(car);
+        expect(new JSONObject(CommunityVehicle.handle(car,record)).getString("op").equals("community_declined"));
+        expect(!CommunityVehicle.active());
+        expect(new JSONObject(CommunityVehicle.handle(car,new JSONObject(record.toString()).put("fresh",true))).getString("op").equals("community_result"));
+        expect(new JSONObject(CommunityVehicle.handle(car,new JSONObject().put("op","community_stop"))).getString("op").equals("community_stopped"));
+        expect(!DiagRecorder.running && !CommunityVehicle.active());
+        System.out.println("PASS: vehicle lease, metrics, opt-out from the car and stop from the phone");
     }
 }
 class AaOverlayService extends ContextWrapper {
-    String code;
-    final Map<String,String> memory=new HashMap<>();
+    final Map<String,Object> memory=new HashMap<>();
     AaOverlayService(){super(null);}
-    void displayCommunityCode(String s){code=s;}
     public SharedPreferences getSharedPreferences(String name,int mode) {
         ClassLoader loader=getClass().getClassLoader();
         SharedPreferences.Editor editor=(SharedPreferences.Editor)Proxy.newProxyInstance(loader,
             new Class[]{SharedPreferences.Editor.class},(p,m,a)->{
                 if(m.getName().equals("commit")) return true;
-                if(m.getName().equals("putString")) memory.put((String)a[0],(String)a[1]);
+                if(m.getName().startsWith("put")) memory.put((String)a[0],a[1]);
                 if(m.getName().equals("clear")) memory.clear();
                 return p;
             });

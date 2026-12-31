@@ -2127,25 +2127,6 @@ public final class AaOverlayService extends Service {
         return true;
     }
 
-    void displayCommunityCode(final String key) {
-        handler.post(new Runnable() { public void run() {
-            if (destroyed || !isLauncherVisible() || homeToggle.minimized() || oemYield.isYielded()) return;
-            final FrameLayout host=launcherLayer;
-            final TextView card=new TextView(AaOverlayService.this);
-            card.setText("Community diagnostics  ·  Pair only while parked\n"
-                + key.replaceAll("(.{4})","$1 ").trim() + "\nPrivate pairing code  ·  Tap to dismiss");
-            card.setTextSize(24f);
-            card.setTypeface(android.graphics.Typeface.MONOSPACE);
-            card.setTextColor(Color.WHITE);
-            card.setBackgroundColor(0xFF101721);
-            card.setGravity(Gravity.CENTER);
-            card.setPadding(26,12,26,12);
-            card.setOnClickListener(new View.OnClickListener(){ public void onClick(View v){ host.removeView(card); }});
-            host.addView(card,new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.CENTER_HORIZONTAL));
-            handler.postDelayed(new Runnable(){public void run(){host.removeView(card);}},120000L);
-        }});
-    }
-
     private boolean isLauncherVisible() {
         return launcherLayer != null && launcherLayer.getVisibility() == View.VISIBLE && mirrorLayer == null && warmupMask == null;
     }
@@ -2976,7 +2957,7 @@ public final class AaOverlayService extends Service {
                             String op = req.optString("op", "status").trim();
                             if (op.startsWith("community_")) {
                                 try { mr.sendDiagMeta(CommunityVehicle.handle(AaOverlayService.this,req), session); }
-                                catch (Exception rejected) { mr.sendDiagMeta("{\"op\":\"community_unpaired\"}", session); }
+                                catch (Exception rejected) { mr.sendDiagMeta("{\"op\":\"community_unknown\"}", session); }
                                 return;
                             }
                             if ("status".equals(op)) {

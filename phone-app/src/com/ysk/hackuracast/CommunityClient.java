@@ -26,7 +26,7 @@ final class CommunityClient {
     private static volatile String message="";
     private static volatile int generation;
     private static volatile long nextPoll, lastAck;
-    private static String challenge="", pending="";
+    private static String pending="";
     private static boolean uploading;
     private static volatile boolean erasing;
     private static long nextUpload;
@@ -38,10 +38,10 @@ final class CommunityClient {
     static String summary(Context c){
         if (erasing) return "Sharing off · Deleting reports…";
         if (deleting(c)) return "Sharing off · Could not delete reports. Tap to retry.";
-        if (!enabled(c)) return message.isEmpty()?"Off · Invite-only beta":message;
+        if (!enabled(c)) return message.isEmpty()?"Off":message;
         if (!CastService.isRunning || CastService.activeMode==CastService.MODE_NONE) return "Enabled · Waiting for Hands-Free Standby";
-        if (lastAck!=0 && SystemClock.elapsedRealtime()-lastAck>150000L) return "Waiting for the paired Acura";
-        return message.isEmpty()?"Waiting for the paired Acura":message;
+        if (lastAck!=0 && SystemClock.elapsedRealtime()-lastAck>150000L) return "Waiting for your Acura (vehicle mirror55 or newer)";
+        return message.isEmpty()?"Waiting for your Acura (vehicle mirror55 or newer)":message;
     }
     private static SecretKey storageKey() throws Exception {
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");
@@ -58,7 +58,7 @@ final class CommunityClient {
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
         cipher.init(Cipher.DECRYPT_MODE,storageKey(),new GCMParameterSpec(128,Base64.decode(p.getString("iv",""),Base64.NO_WRAP)));
         cached=new String(cipher.doFinal(Base64.decode(p.getString("box",""),Base64.NO_WRAP)),"UTF-8");
-        if (!cached.matches("[a-f0-9]{96}")) {cached=null; throw new IllegalStateException();}
+        if (!cached.matches("[a-f0-9]{64}")) {cached=null; throw new IllegalStateException();}
         return cached;
     }
     private static int request(String path,String method,String token,String data) throws Exception {
@@ -79,31 +79,38 @@ final class CommunityClient {
             return conn.getResponseCode();
         } finally {conn.disconnect();}
     }
-    static void enroll(Context ctx,String token,String code,Runnable done){
+    /** One tap: this phone makes its own random ID, which is all the service ever knows about it. */
+    static void enroll(Context ctx,Runnable done){
         Context c=ctx.getApplicationContext();
         int id=++generation;
-        message="Checking invitation…";
+        message="Turning on…";
         IO.execute(()->{
             try {
-                if (!token.matches("[0-9a-f]{64}") || !code.matches("[0-9a-f]{32}")) {
-                    message="Check the invitation and the 32-character vehicle code."; return;
+                String token=null;
+                try { if (prefs(c).contains("box")) token=credentials(c); } catch(Exception unreadable){}
+                if (token==null) {
+                    byte[] raw=new byte[32];
+                    new java.security.SecureRandom().nextBytes(raw);
+                    StringBuilder hex=new StringBuilder();
+                    for (byte b:raw) hex.append(String.format(java.util.Locale.US,"%02x",b));
+                    token=hex.toString();
                 }
-                int status=request("check","POST",token,"{}");
-                if (status!=204){message=status==403?"Invitation invalid or expired":"Could not verify invitation. Try again.";return;}
+                int status=request("join","POST",token,"{}");
+                if (status!=204){message=status==429?"Too many people joining right now. Try again later.":"Could not turn on sharing. Try again.";return;}
                 Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
                 cipher.init(Cipher.ENCRYPT_MODE,storageKey());
-                byte[] box=cipher.doFinal((token+code).getBytes("UTF-8"));
+                byte[] box=cipher.doFinal(token.getBytes("UTF-8"));
                 synchronized(CommunityClient.class) {
                     if (id!=generation || deleting(c)) return;
                     if (!prefs(c).edit().putString("box",Base64.encodeToString(box,Base64.NO_WRAP))
                             .putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
-                            .putBoolean("stop",false).putBoolean("consentV1",true).commit()) throw new IllegalStateException();
-                    cached=token+code;
-                    challenge=pending="";
+                            .putBoolean("fresh",true).putBoolean("stop",false).putBoolean("consentV1",true).commit()) throw new IllegalStateException();
+                    cached=token;
+                    pending="";
                     nextUpload=nextPoll=lastAck=0;
-                    message="Waiting for vehicle confirmation";
+                    message="";
                 }
-            } catch(Exception e){message="Could not join. Check internet and try again.";}
+            } catch(Exception e){message="Could not turn on sharing. Check internet and try again.";}
             finally { done.run(); }
         });
     }
@@ -111,7 +118,7 @@ final class CommunityClient {
         Context c=ctx.getApplicationContext();
         if (erasing) return;
         generation++;
-        pending=challenge="";
+        pending="";
         lastAck=nextPoll=0;
         prefs(c).edit().putBoolean("consentV1",false).putBoolean("delete",erase)
             .putBoolean("stop",true).putLong("stopUntil",System.currentTimeMillis()+180000L).commit();
@@ -120,11 +127,12 @@ final class CommunityClient {
         erasing=true;
         IO.execute(()->{
             try {
-                if (request("report","DELETE",credentials(c).substring(0,64),null)==204) {
+                if (request("report","DELETE",credentials(c),null)==204) {
                     synchronized(CommunityClient.class) {
-                        prefs(c).edit().clear().commit();
+                        prefs(c).edit().clear().putBoolean("stop",true) // the car still has to hear it
+                            .putLong("stopUntil",System.currentTimeMillis()+180000L).commit();
                         cached=null;
-                        message="Reports deleted · Invitation revoked";
+                        message="Off · Reports deleted";
                     }
                 }
             } catch(Exception ignored){}
@@ -140,48 +148,39 @@ final class CommunityClient {
         }
         if (now<nextPoll || (!enabled(c) && !prefs(c).getBoolean("stop",false))) return null;
         nextPoll=now+60000L;
-        return "{\"op\":\"community_hello\"}";
+        return !enabled(c) ? "{\"op\":\"community_stop\"}"
+            : "{\"op\":\"community_record\",\"fresh\":"+prefs(c).getBoolean("fresh",false)+"}";
     }
-    static synchronized String receive(Context ctx,JSONObject msg) {
+    static synchronized void receive(Context ctx,JSONObject msg) {
         Context c=ctx.getApplicationContext();
         String op=msg.optString("op");
-        if (!enabled(c) && !prefs(c).getBoolean("stop",false)) return null;
         try {
-            if ("community_challenge".equals(op)) {
-                String nonce=msg.getString("challenge");
-                if (!nonce.matches("[a-f0-9]{32}")) return null;
-                challenge=nonce;
-                String command=enabled(c)?"record":"stop";
-                String box=CommunityWire.seal(credentials(c).substring(64),"request/"+nonce,command);
-                return new JSONObject().put("op","community_request").put("box",box).toString();
-            }
-            if ("community_unpaired".equals(op)) {
-                if (enabled(c)) message="Pairing failed · Stop sharing, then request a fresh code";
-                else prefs(c).edit().remove("stop").apply();
-                return null;
-            }
-            if (!"community_result".equals(op) || challenge.isEmpty()) return null;
-            String text=CommunityWire.open(credentials(c).substring(64),"result/"+challenge,msg.getString("box"));
-            challenge="";
             if (!enabled(c)) {
-                if ("stopped".equals(text) && !deleting(c)) {
-                    prefs(c).edit().remove("stop").commit(); cached=null; message="Off";
+                if ("community_stopped".equals(op) && !deleting(c) && prefs(c).getBoolean("stop",false)) {
+                    prefs(c).edit().remove("stop").commit(); cached=null;
+                    if (message.startsWith("Sharing off")) message="Off";
                 }
-                return null;
+                return;
             }
-            if ("unavailable".equals(text)) {message="Vehicle could not start recording";return null;}
+            if ("community_declined".equals(op)) {
+                stop(c,false,()->{}); message="Off · Turned off from the car";
+                return;
+            }
+            if (!"community_result".equals(op)) return;
+            String text=msg.getString("text");
+            prefs(c).edit().remove("fresh").apply();
+            if ("unavailable".equals(text)) {message="Vehicle could not start recording";return;}
             lastAck=SystemClock.elapsedRealtime();
-            if ("recording".equals(text)) {message="Recording · Waiting for the first sample";return null;}
+            if ("recording".equals(text)) {message="Recording · Waiting for the first sample";return;}
             String clean=numericOnly(new JSONObject(text));
             pending=merge(pending,clean);
-            if (uploading || lastAck<nextUpload) return null;
+            if (uploading || lastAck<nextUpload) return;
             final String payload=pending;
             pending="";
             final int id=generation;
             uploading=true;
             IO.execute(()->upload(c,payload,id));
-        } catch(Exception e){message="Pairing unavailable · Check your vehicle code";}
-        return null;
+        } catch(Exception e){message="Could not read the vehicle summary";}
     }
     private static final String[] KEYS={"v","mirror","cpu","available","total","heap","crash","freeze","stall","audio","pressure","loops","starts","ends","usb","timeout","drops","retrans"};
     private static String numericOnly(JSONObject raw) throws Exception {
@@ -207,7 +206,7 @@ final class CommunityClient {
     private static void upload(Context c,String payload,int id) {
         int status=0;
         try {
-            String token=credentials(c).substring(0,64);
+            String token=credentials(c);
             if (enabled(c) && id==generation) status=request("report","POST",token,payload);
         } catch(Exception ignored){}
         synchronized(CommunityClient.class) {
@@ -216,8 +215,13 @@ final class CommunityClient {
             if (status==204) {
                 message="Recording · Latest report sent";
                 nextUpload=SystemClock.elapsedRealtime()+300000L;
+            } else if (status==409) { // this five-minute slot is taken or full: keep the numbers for the next one
+                message="Recording · Waiting for the next report";
+                nextUpload=SystemClock.elapsedRealtime()+300000L;
+                try { pending=pending.isEmpty()?payload:merge(payload,pending); }
+                catch(Exception ignored){pending=payload;}
             } else if (status==403 || status==401) {
-                stop(c,false,()->{}); message="Off · Invitation expired or revoked";
+                stop(c,false,()->{}); message="Off · Sharing expired. Turn it on again to continue.";
             } else {
                 message="Recording · Waiting to retry";
                 try { pending=pending.isEmpty()?payload:merge(payload,pending); }
