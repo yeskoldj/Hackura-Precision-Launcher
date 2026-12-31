@@ -44,6 +44,7 @@ assert '"cluster_nav_view", setting("cluster_nav_view", 0), "Precision", "Classi
 assert launcher.index('HondaNavProviderService.liveNavView = setting(') < launcher.index('HondaNavBridge.configureClusterGauge(')
 assert '"cluster_nav_view"' in (src / 'CockpitLogic.java').read_text()
 assert 'HondaNavProviderService.liveNavMap = null;' in bridge
+assert 'if (!registered || !registeredBitmaps) {' in bridge, 'the chosen view must show with Arrow Only and MID Gauge off'
 crop = """package com.rdx.fullscreen.usbhelper;
 public class CheckCrop {
   public static void main(String[] a) {

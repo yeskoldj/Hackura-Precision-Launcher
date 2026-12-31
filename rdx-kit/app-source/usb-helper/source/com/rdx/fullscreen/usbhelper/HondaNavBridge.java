@@ -670,7 +670,7 @@ final class HondaNavBridge {
                     // Keep existing bitmap-capable registration if active (Honda's CombiMeter caches
                     // hasManeuverTypeImage per app name, so re-registering false leaves 0x0c active);
                     // HondaNavProviderService serves theme-colored 120x120 vector turn arrows (+ live speed) on 0x0c.
-                    if (!registered || (wantedNavSpeed && !registeredBitmaps)) {
+                    if (!registered || !registeredBitmaps) { // every Nav View is a Hackura picture
                         if (registered && appManager != null) {
                             try { appManager.getClass().getMethod("unregisterNaviApp", String.class).invoke(appManager, APP_NAME); } catch (Throwable ignored) { }
                             registered = false;
@@ -678,7 +678,7 @@ final class HondaNavBridge {
                             try { Thread.sleep(200L); } catch (InterruptedException ignored) { }
                         }
                         long t0 = SystemClock.elapsedRealtime();
-                        if (!registerInternal(wantedNavSpeed)) return;
+                        if (!registerInternal(true)) return;
                         waitForProviderBind(t0);
                     }
                     if (registeredBitmaps && wantedNavSpeed) startGaugeGps();
