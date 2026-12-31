@@ -948,7 +948,7 @@ final class CockpitLogic {
         switch (category) {
             case 0: return new String[] { "local_theme_override", "ids_theme_sync", "auto_day_night", "dim", "text_size", "vol_hud_style", "wall", "entrance" };
             case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "layout_mode", "layout_preset", "local_boot_launcher" };
-            case 2: return new String[] { "cluster_mid", "cluster_np_style", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed", "g_axes" };
+            case 2: return new String[] { "cluster_mid", "cluster_np_style", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed", "cluster_nav_view", "g_axes" };
             case 3: return new String[] { "order", "favorites", "hidden", "icons", "split_small", "gain" };
             case 4: return new String[] { "pointer_mode", "response", "cursor", "side_btn_mode", "switcher_timeout", "switcher_thumbs", "switcher_order", "smart_resume", "qa_hidden" };
             default: return new String[0];

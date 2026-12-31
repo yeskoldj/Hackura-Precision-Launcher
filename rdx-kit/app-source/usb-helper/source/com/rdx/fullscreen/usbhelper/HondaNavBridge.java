@@ -125,7 +125,7 @@ final class HondaNavBridge {
     private long lastDistAt;
     private int lastCueStep = Integer.MIN_VALUE;
     private boolean cueScheduled;
-    /** Keeps the bars and the arrow moving between two distances from the phone. Stops itself when idle. */
+    /** Keeps the arrow growing smoothly between two distances from the phone. Stops itself when idle. */
     private final Runnable cueTick = new Runnable() { public void run() {
         cueScheduled = false;
         if (dead || stopped || !registeredBitmaps || !aaNavActive || !hasLastNavTurn || !hasLastNavDist) return;
@@ -133,6 +133,29 @@ final class HondaNavBridge {
         if (NavCue.step(cueDistance(now)) != lastCueStep && now - lastNavSpeedPushAt >= NavCue.TICK_MS - 20L) pushNavFrame(true);
         if (now - lastDistAt < NavCue.MAX_FILL_MS) scheduleCue();
     }};
+
+    private static final long MAP_TICK_MS = 500L, MAP_TICK_SLOW_MS = 1500L;
+    private boolean mapScheduled;
+    /** Refreshes the Mini Map while guidance is active and that view is selected. Stops itself otherwise. */
+    private final Runnable mapTick = new Runnable() { public void run() {
+        mapScheduled = false;
+        if (dead || stopped || !registeredBitmaps || !aaNavActive || !hasLastNavTurn
+                || HondaNavProviderService.liveNavView != HondaNavProviderService.NAV_VIEW_MAP) {
+            HondaNavProviderService.liveNavMap = null;
+            return;
+        }
+        AaOverlayService.captureNavMap(worker, mapReady);
+        scheduleMap();
+    }};
+    private final Runnable mapReady = new Runnable() { public void run() {
+        if (SystemClock.elapsedRealtime() - lastNavSpeedPushAt >= NavCue.TICK_MS - 20L) pushNavFrame(true);
+    }};
+
+    private void scheduleMap() {
+        if (mapScheduled || HondaNavProviderService.liveNavView != HondaNavProviderService.NAV_VIEW_MAP) return;
+        mapScheduled = true;
+        worker.postDelayed(mapTick, AaOverlayService.navMapSlow ? MAP_TICK_SLOW_MS : MAP_TICK_MS);
+    }
 
     // Live GPS + sprint + trip state for Cluster MID Gauge (managed on worker thread)
     private boolean gaugeRunning;
@@ -287,7 +310,7 @@ final class HondaNavBridge {
                 if (b.aaNavActive && b.registeredBitmaps) {
                     if (wantedNavSpeed) b.startGaugeGps();
                     else b.stopGaugeGps();
-                    if (b.hasLastNavTurn) b.pushNavFrame(true);
+                    if (b.hasLastNavTurn) { b.pushNavFrame(true); b.scheduleMap(); }
                 } else {
                     b.syncGaugeOnWorker();
                 }
@@ -782,11 +805,12 @@ final class HondaNavBridge {
             hasLastNavTurn = true;
             hasLastNavDist = false;
             pushNavFrame(false);
+            scheduleMap();
         }});
     }
 
     private int cueDistance(long now) {
-        return hasLastNavDist ? NavCue.estimate(lastDistMeters, gaugeSpeedMps, now - lastDistAt) : -1;
+        return hasLastNavDist && HondaNavProviderService.liveNavView == HondaNavProviderService.NAV_VIEW_PRECISION ? NavCue.estimate(lastDistMeters, gaugeSpeedMps, now - lastDistAt) : -1;
     }
 
     private void scheduleCue() {
@@ -806,8 +830,10 @@ final class HondaNavBridge {
                 hasLastNavDist = true;
                 lastDistAt = SystemClock.elapsedRealtime();
                 sendRouteInfo(meters, seconds, displayE3, unit);
-                if (registeredBitmaps && lastCueStep == -1) pushNavFrame(true);
-                scheduleCue();
+                if (HondaNavProviderService.liveNavView == HondaNavProviderService.NAV_VIEW_PRECISION) {
+                    if (registeredBitmaps && lastCueStep == -1) pushNavFrame(true);
+                    scheduleCue();
+                }
             } catch (Throwable e) { fail("distance", e); }
         }});
     }

@@ -2727,6 +2727,14 @@ public final class CarLauncherView extends FrameLayout {
             cell(navRow, "Nav MID", 21, Color.WHITE, 1.25f, null, false);
             choice(navRow, "Arrow + Speed", "cluster_nav_speed:1", setting("cluster_nav_speed", 1) == 1);
             choice(navRow, "Arrow Only", "cluster_nav_speed:0", setting("cluster_nav_speed", 1) == 0);
+            optionsH(panel, 62, "Nav View", "cluster_nav_view", setting("cluster_nav_view", 0), "Precision", "Classic", "Mini Map (Beta)");
+            TextView mapHint = new TextView(getContext());
+            mapHint.setText("Mini Map copies the map from the Android Auto screen. Keep Google Maps or Waze open there.");
+            mapHint.setTextColor(0xFF94A3B8);
+            mapHint.setTextSize(TypedValue.COMPLEX_UNIT_PX, 15f * CockpitLogic.menuTextScale(textSizeMode()));
+            LinearLayout.LayoutParams mapHintLp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            mapHintLp.setMargins(8, 2, 8, 8);
+            panel.addView(mapHint, mapHintLp);
 
             if (exp) {
                 subHeader(panel, "SPORT COCKPIT");
@@ -3647,6 +3655,7 @@ public final class CarLauncherView extends FrameLayout {
                 getContext().startService(si);
             } catch (Throwable ignored) { }
         }
+        HondaNavProviderService.liveNavView = setting("cluster_nav_view", 0);
         HondaNavBridge.configureClusterGauge(getContext(), cm, clusterTopMode(),
             setting("speed_kmh", 0) == 1, setting("cluster_trip", 0) == 1,
             setting("cluster_nav_speed", 1) == 1, setting("hours", 0) == 1, theme.accent,

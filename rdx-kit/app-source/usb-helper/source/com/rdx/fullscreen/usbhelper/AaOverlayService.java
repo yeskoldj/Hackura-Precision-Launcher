@@ -3139,6 +3139,35 @@ public final class AaOverlayService extends Service {
         Log.i(TAG, "MIRROR_LAYER_SHOWN " + width + "x" + height + " fill=" + fill);
     }
 
+    /** Reading the picture back took too long on this head unit: ask for it less often. */
+    static volatile boolean navMapSlow;
+    private Bitmap navMapShot;
+
+    /** Cuts the area around the car from the Android Auto map for the cluster. Nothing is stored or sent anywhere. */
+    static void captureNavMap(final Handler replyOn, final Runnable ready) {
+        final AaOverlayService s = instance;
+        if (s == null || s.handler == null) return;
+        s.handler.post(new Runnable() { public void run() {
+            if (s.destroyed || s.testMode || s.textureView == null || !s.surfaceReady || !s.textureView.isAvailable()) return;
+            try {
+                long before = SystemClock.elapsedRealtime();
+                if (s.navMapShot == null) s.navMapShot = Bitmap.createBitmap(NavMapCrop.SHOT_W, NavMapCrop.SHOT_H, Bitmap.Config.ARGB_8888);
+                s.textureView.getBitmap(s.navMapShot);
+                int[] px = new int[NavMapCrop.SIZE * NavMapCrop.SIZE];
+                s.navMapShot.getPixels(px, 0, NavMapCrop.SIZE, NavMapCrop.LEFT, NavMapCrop.TOP, NavMapCrop.SIZE, NavMapCrop.SIZE);
+                long took = SystemClock.elapsedRealtime() - before;
+                if (took > 60L && !navMapSlow) { navMapSlow = true; Log.i("RDX.MID", "NAV_MAP_SLOW readbackMs=" + took); }
+                if (NavMapCrop.blank(px)) return;
+                HondaNavProviderService.liveNavMap = Bitmap.createBitmap(px, NavMapCrop.SIZE, NavMapCrop.SIZE, Bitmap.Config.ARGB_8888);
+                HondaNavProviderService.liveNavMapAt = SystemClock.elapsedRealtime();
+                replyOn.post(ready);
+            } catch (RuntimeException | OutOfMemoryError e) {
+                navMapSlow = true;
+                Log.w("RDX.MID", "NAV_MAP_FAILED " + e.getClass().getSimpleName());
+            }
+        }});
+    }
+
     private boolean splitOn() { return splitMode; }
 
     private void toggleSplit() {
