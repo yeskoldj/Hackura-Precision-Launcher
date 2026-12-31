@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 57;
+    static final int LATEST_VEHICLE = 58;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -201,6 +201,10 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.33", "58",
+            "58|Simpler Hackura Settings: General now has Connection, Screen & Sound and Send to the Car. Turn-by-Turn moved there because the cluster arrow and Mini Map need it.",
+            "58|Buttons & Pad: settings are grouped by physical button, and Side Panel shows the one thing a short press does.",
+            "58|Less Clutter: settings that do nothing in your setup are hidden, and the screen tells you when one setting needs another."},
         {"5.6.32", "57",
             "57|Mini Map on the Cluster: during a route, choose Turn Arrow or Mini Map. It copies the live map from the Android Auto screen, so keep Google Maps or Waze open there.",
             "57|Simpler Cluster & Sport Menu: one group for what shows without a route and one for what shows during a route. You only see the settings of the view you picked.",

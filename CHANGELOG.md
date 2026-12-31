@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.33** | Update from the app | **Yes: mirror58 (1-Tap Wi-Fi OTA)** — simpler Hackura Settings, grouped by physical button |
 | **5.6.32** | Update from the app | **Yes: mirror57 (1-Tap Wi-Fi OTA)** — Mini Map on the cluster, bigger turn arrow & simpler Cockpit Menu |
 | **5.6.31** | Update from the app | **Yes: mirror56 (1-Tap Wi-Fi OTA)** — Beta: new turn arrow with distance bars and IDS Bar tracking; MID Trip units, centered 0-60 gauge, G-Force axes option & Connection Doctor by setup |
 | **5.6.30** | Update from the app | **Yes: mirror55 (1-Tap Wi-Fi OTA)** — Android Auto startup black screen fix, session closing that never blocks the car screen, phone link and input reliability, Sleep Screen & support for the future shared project address |
@@ -46,6 +47,14 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.33 / Vehicle mirror58] - 2026-12-31
+
+- **Hackura Settings > General:** Connection, Screen & Sound, and Send to the Car. Turn-by-Turn, Track Info and Acura Audio Source moved here from Developer.
+- **Hackura Settings > Buttons & Pad:** grouped by physical button. Side Panel shows the one thing a short press does: Gemini or the Button Mode from Cockpit Menu.
+- **Hackura Settings > Developer:** startup, reset and uninstall, wireless tuning, logs and tests are separate.
+- **Less clutter:** settings that do nothing in the current setup are hidden, and a note explains when one setting needs another.
+- **Wording:** visible texts now say Acura.
 
 ## [Phone 5.6.32 / Vehicle mirror57] - 2026-12-30
 

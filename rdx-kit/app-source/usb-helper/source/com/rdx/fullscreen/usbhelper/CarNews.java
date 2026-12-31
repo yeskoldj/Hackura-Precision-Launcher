@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 57;
+    static final int LATEST_VEHICLE_PUBLISHED = 58;
 
     static final class Highlight {
         final String id;
@@ -165,6 +165,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(58, "vehicle", "Hackura Settings is easier to follow: buttons are grouped by physical button, Turn-by-Turn is now in General, and settings that do nothing in your setup are hidden or explained."),
         new MinorFix(57, "vehicle", "Mini Map on the cluster during a route, a bigger turn arrow, and a simpler Cockpit Menu that groups the choices that replace each other."),
         new MinorFix(56, "vehicle", "New turn arrow with distance bars (Beta), IDS Bar that keeps following the dial (Beta), MID Trip in your MPH or KM/H setting, centered 0-60 gauge and an option to rotate the G-Force axes."),
         new MinorFix(0, "phone", "Welcome Car Studio polish: displays full official Acura OEM paint names (2-line uniform swatches) with verified factory paint codes (NH-893P, R-568P, B-621P, NH-883P, NH-885M, YR-651P, plus extended OEM codes) and clear Coming Soon guidance for on-demand colors rendered by community request."),
@@ -189,6 +190,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror58: Hackura Settings reorganized by what each choice does, and clearer Acura wording.",
             "mirror57: Mini Map on the cluster, bigger turn arrow and a simpler Cockpit Menu.",
             "mirror56: New turn arrow with distance bars (Beta), IDS Bar that follows the dial (Beta), MID Trip units, centered 0-60 gauge and G-Force axes option.",
             "mirror55: Reliability release — fixes the black picture when the car starts straight into Android Auto; closes Android Auto without blocking the screen and starts the next session only after the previous one has finished; keeps the phone in use connected when an unknown device connects and hands the screen over cleanly between phones; prevents stuck touches and buttons; adds the Sleep Screen quick action; redraws Sport View and the cluster only when something changes; removes the '0.0 km' that some cars showed in Now Playing Media Only; and adds Community Diagnostics, off by default.",
