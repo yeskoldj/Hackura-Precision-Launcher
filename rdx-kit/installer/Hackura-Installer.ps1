@@ -812,6 +812,9 @@ function Invoke-Install([string]$Phone) {
     Say OK 'Start without laptop is on.'
 
     Say STEP 'Enabling wireless in-place vehicle updates from your phone...'
+    # Remember the car's own value on a first install, before changing it, so Uninstall can put it back.
+    # On an update from an installer that did not keep it, the original is unknown and stays unrecorded.
+    if (-not $s.Installed) { Set-Settings @{ unknownSourcesBefore = [string](Get-Setting secure install_non_market_apps) } }
     $null = Sh 'settings put secure install_non_market_apps 1'
     if ((Get-Setting secure install_non_market_apps) -eq '1') {
         Say OK 'Phone Wi-Fi vehicle updates enabled (signed in-place updates only).'
@@ -890,9 +893,7 @@ function Invoke-Uninstall([bool]$CopyLogs, [bool]$Stock = $false) {
     if (@(Get-A11yList | Where-Object { Test-OwnA11y $_ }).Count) { throw 'Hackura''s accessibility entry could not be removed.' }
     if ((Get-Settings).a11yWasOff -and @(Get-A11yList).Count -and (Get-Setting secure accessibility_enabled) -eq '1') { $null = Sh 'settings put secure accessibility_enabled 0' }
     Say OK 'Accessibility entry removed (other entries kept).'
-    Say STEP 'Restoring stock unknown-sources setting...'
-    $null = Sh 'settings put secure install_non_market_apps 0'
-    Say OK 'Unknown-sources setting restored to stock (0).'
+    Restore-UnknownSources
     if ($s.Installed) {
         Say STEP 'Removing the app...'
         $r = Sh "pm uninstall $($Rdx.Pkg)" 180
@@ -930,6 +931,14 @@ function Clear-HondaWarningHistory {
     $r = Sh 'pm clear com.honda.maliciousdetector'
     if ($r.Out -notmatch 'Success') { throw 'The car did not clear Honda''s warning history (see the installer log). Hackura itself is fully removed.' }
     Say OK 'Honda''s warning history is cleared. It should not appear at the next start (installing any app again brings it back).'
+}
+
+function Restore-UnknownSources {
+    Say STEP 'Restoring the unknown-sources setting...'
+    $before = (Get-Settings).unknownSourcesBefore
+    if ($before -eq '1') { Say OK 'Unknown sources was already on before Hackura; left on.' }
+    elseif ($before -eq 'null') { $null = Sh 'settings delete secure install_non_market_apps'; Say OK 'Unknown-sources setting removed, as it was before Hackura.' }
+    else { $null = Sh 'settings put secure install_non_market_apps 0'; Say OK 'Unknown-sources setting is off (0).' }
 }
 
 # ---------------------------------------------------------------- remembered settings (this laptop only)

@@ -315,8 +315,11 @@ public final class MirrorReceiver {
         } catch (Exception ignored) { }
     }
 
+    /** The connection a diagnostic reply belongs to; nothing is sent once another one replaced it. */
+    Object diagSession() { return activeClient; }
+
     /** Reliably sends a framed diagnostic metadata JSON packet (4B big-endian len) without dropping chunks. */
-    public boolean sendDiagMeta(String json) {
+    boolean sendDiagMeta(String json, Object session) {
         try {
             byte[] utf8 = (json == null ? "{}" : json).getBytes("UTF-8");
             byte[] pkt = new byte[5 + utf8.length];
@@ -326,14 +329,14 @@ public final class MirrorReceiver {
             pkt[3] = (byte) ((utf8.length >>> 8) & 0xFF);
             pkt[4] = (byte) (utf8.length & 0xFF);
             if (utf8.length > 0) System.arraycopy(utf8, 0, pkt, 5, utf8.length);
-            return enqueueControlBlocking(pkt);
+            return enqueueControlBlocking(pkt, session);
         } catch (Exception e) {
             return false;
         }
     }
 
     /** Reliably sends a framed diagnostic ZIP chunk without silently dropping bytes under backpressure. */
-    public boolean sendDiagChunk(byte[] buf, int off, int len) {
+    boolean sendDiagChunk(byte[] buf, int off, int len, Object session) {
         if (buf == null || len <= 0) return true;
         byte[] pkt = new byte[5 + len];
         pkt[0] = (byte) CTRL_DIAG_CHUNK;
@@ -342,11 +345,11 @@ public final class MirrorReceiver {
         pkt[3] = (byte) ((len >>> 8) & 0xFF);
         pkt[4] = (byte) (len & 0xFF);
         System.arraycopy(buf, off, pkt, 5, len);
-        return enqueueControlBlocking(pkt);
+        return enqueueControlBlocking(pkt, session);
     }
 
-    private boolean enqueueControlBlocking(byte[] data) {
-        if (activeClient == null || stopping) return false;
+    private boolean enqueueControlBlocking(byte[] data, Object session) {
+        if (session == null || activeClient != session || stopping) return false;
         try {
             return ctrlQueue.offer(data, 5000L, java.util.concurrent.TimeUnit.MILLISECONDS);
         } catch (InterruptedException e) {
@@ -541,6 +544,7 @@ public final class MirrorReceiver {
                 if (prevThread != null && prevThread.isAlive()) {
                     try { prevThread.join(800); } catch (InterruptedException ignored) { }
                 }
+                ctrlQueue.clear(); // nothing queued for the previous phone may reach this one
                 activeClient = client;
                 Thread ct = new Thread(new Runnable() {
                     @Override public void run() { handleClient(client); }
@@ -599,10 +603,10 @@ public final class MirrorReceiver {
             if (isStandby) enqueueControl(new byte[] { (byte) CTRL_CAR_VERSION, (byte) (0x80 | Math.min(127, host.appVersion())) });
 
             if (!isStandby) {
-                if (width < 160 || width > 2560 || height < 120 || height > 1440) return;
+                if (!validVideoSize(width, height)) return;
+                hostStreaming = true; // from here the host may show its layer: every exit must take it down
                 codec = beginVideoStream(width, height, fillMode);
                 if (codec == null) return;
-                hostStreaming = true;
                 streamActive = true;
             }
 
@@ -753,14 +757,17 @@ public final class MirrorReceiver {
                     audioEnabled = (sf & FLAG_AUDIO) != 0;
                     boolean sFill = (sf & FLAG_FILL) != 0;
                     pendingConfig = null; configFed = false; frames = 0;
-                    codec = beginVideoStream(sw, sh, sFill);
-                    if (codec != null) {
+                    boolean validSize = validVideoSize(sw, sh);
+                    if (!validSize) Log.w(TAG, "MIRROR_BAD_SIZE " + sw + "x" + sh);
+                    if (validSize) {
                         hostStreaming = true;
+                        codec = beginVideoStream(sw, sh, sFill);
+                    }
+                    if (codec != null) {
                         streamActive = true;
                     } else {
-                        hostStreaming = false;
                         streamActive = false;
-                        host.onMirrorStop(true);
+                        if (hostStreaming) { hostStreaming = false; host.onMirrorStop(true); }
                     }
                 } else if (type == TYPE_STREAM_STOP) {
                     releaseCodec(codec); codec = null;
@@ -815,6 +822,10 @@ public final class MirrorReceiver {
             }
             Log.i(TAG, "MIRROR_SESSION_CLOSED");
         }
+    }
+
+    static boolean validVideoSize(int width, int height) {
+        return width >= 160 && width <= 2560 && height >= 120 && height <= 1440;
     }
 
     private MediaCodec beginVideoStream(int width, int height, boolean fillMode) throws InterruptedException {

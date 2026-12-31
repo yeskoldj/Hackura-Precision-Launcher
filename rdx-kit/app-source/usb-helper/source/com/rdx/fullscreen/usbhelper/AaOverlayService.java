@@ -2966,37 +2966,43 @@ public final class AaOverlayService extends Service {
                 return "OK:Verified " + vr.versionName + " on vehicle. Open Cockpit Menu > System > Updates > Install Update while parked.";
             }
             @Override public void onDiagCommand(final String json) {
+                final MirrorReceiver mr = mirrorReceiver;
+                if (mr == null) return;
+                final Object session = mr.diagSession(); // replies go only to the phone that asked
                 new Thread(new Runnable() {
                     @Override public void run() {
                         android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
-                        MirrorReceiver mr = mirrorReceiver;
-                        if (mr == null) return;
                         try {
                             org.json.JSONObject req = new org.json.JSONObject(json == null ? "{}" : json);
                             String op = req.optString("op", "status").trim();
                             if (op.startsWith("community_")) {
-                                try { mr.sendDiagMeta(CommunityVehicle.handle(AaOverlayService.this,req)); }
-                                catch (Exception rejected) { mr.sendDiagMeta("{\"op\":\"community_unpaired\"}"); }
+                                try { mr.sendDiagMeta(CommunityVehicle.handle(AaOverlayService.this,req), session); }
+                                catch (Exception rejected) { mr.sendDiagMeta("{\"op\":\"community_unpaired\"}", session); }
                                 return;
                             }
                             if ("status".equals(op)) {
-                                mr.sendDiagMeta(DiagRecorder.statusJson(AaOverlayService.this));
+                                mr.sendDiagMeta(DiagRecorder.statusJson(AaOverlayService.this), session);
                                 return;
                             }
                             if ("clear".equals(op)) {
                                 int deleted = DiagRecorder.clearStoredLogs(AaOverlayService.this);
                                 String st = DiagRecorder.statusJson(AaOverlayService.this);
-                                mr.sendDiagMeta("{\"op\":\"cleared\",\"deleted\":" + deleted + ",\"status\":" + st + "}");
+                                mr.sendDiagMeta("{\"op\":\"cleared\",\"deleted\":" + deleted + ",\"status\":" + st + "}", session);
                                 return;
                             }
                             if ("download".equals(op)) {
                                 String scope = req.optString("scope", "latest");
                                 String target = req.optString("target", "");
-                                java.io.File outZip = new java.io.File(getCacheDir(), "hackura-diag-export.zip");
+                                synchronized (diagExportLock) {
+                                if (mr.diagSession() != session) return; // that phone left while another export ran
+                                java.io.File[] left = getCacheDir().listFiles();
+                                if (left != null) for (java.io.File f : left)
+                                    if (f.getName().startsWith("hackura-diag-") && f.getName().endsWith(".zip")) f.delete();
+                                java.io.File outZip = java.io.File.createTempFile("hackura-diag-", ".zip", getCacheDir());
                                 DiagRecorderLogic.ExportResult er = DiagRecorder.buildExport(
                                     AaOverlayService.this, scope, target, outZip);
                                 if (!er.ok) {
-                                    mr.sendDiagMeta("{\"op\":\"download_err\",\"error\":" + DiagRecorderLogic.jsonStr(er.error) + "}");
+                                    mr.sendDiagMeta("{\"op\":\"download_err\",\"error\":" + DiagRecorderLogic.jsonStr(er.error) + "}", session);
                                     return;
                                 }
                                 String fileName = "hackura-diag-" + scope.replaceAll("[^a-zA-Z0-9_-]", "") + "-"
@@ -3004,25 +3010,26 @@ public final class AaOverlayService extends Service {
                                 mr.sendDiagMeta("{\"op\":\"download_start\",\"fileName\":" + DiagRecorderLogic.jsonStr(fileName)
                                     + ",\"totalBytes\":" + er.zipBytes
                                     + ",\"fileCount\":" + er.fileCount
-                                    + ",\"sha256\":" + DiagRecorderLogic.jsonStr(er.sha256) + "}");
+                                    + ",\"sha256\":" + DiagRecorderLogic.jsonStr(er.sha256) + "}", session);
                                 java.io.BufferedInputStream in = null;
                                 try {
                                     in = new java.io.BufferedInputStream(new java.io.FileInputStream(outZip), 32768);
                                     byte[] buf = new byte[32768];
                                     int n;
                                     while ((n = in.read(buf)) > 0) {
-                                        if (!mr.sendDiagChunk(buf, 0, n)) return;
+                                        if (!mr.sendDiagChunk(buf, 0, n, session)) return;
                                     }
                                     mr.sendDiagMeta("{\"op\":\"download_done\",\"fileName\":" + DiagRecorderLogic.jsonStr(fileName)
                                         + ",\"totalBytes\":" + er.zipBytes
-                                        + ",\"sha256\":" + DiagRecorderLogic.jsonStr(er.sha256) + "}");
+                                        + ",\"sha256\":" + DiagRecorderLogic.jsonStr(er.sha256) + "}", session);
                                 } finally {
                                     if (in != null) try { in.close(); } catch (java.io.IOException ignored) { }
                                     outZip.delete();
                                 }
+                                }
                             }
                         } catch (Throwable t) {
-                            mr.sendDiagMeta("{\"op\":\"download_err\",\"error\":" + DiagRecorderLogic.jsonStr(t.getClass().getSimpleName()) + "}");
+                            mr.sendDiagMeta("{\"op\":\"download_err\",\"error\":" + DiagRecorderLogic.jsonStr(t.getClass().getSimpleName()) + "}", session);
                         }
                     }
                 }, "rdx-diag-wifi").start();
@@ -3032,6 +3039,9 @@ public final class AaOverlayService extends Service {
         if(launcherView!=null) mirrorReceiver.setCastGain(launcherView.castGain());
         mirrorReceiver.start();
     }
+
+    /** One diagnostic export at a time: two would share the connection and mix their pieces. */
+    private final Object diagExportLock = new Object();
 
     private void stopMirrorReceiver() {
         MirrorReceiver mr = mirrorReceiver;

@@ -50,6 +50,13 @@ final class VehicleDiagClient {
     static volatile List<SessionEntry> sessions = new ArrayList<SessionEntry>();
     static volatile List<IncidentEntry> incidents = new ArrayList<IncidentEntry>();
 
+    /** Same limit the vehicle applies when it builds the export. */
+    static final long MAX_ZIP_BYTES = 16L * 1024L * 1024L;
+
+    static boolean validOffer(long bytes, String sha) {
+        return bytes > 0L && bytes <= MAX_ZIP_BYTES && sha != null && sha.matches("[0-9a-f]{64}");
+    }
+
     private static final Object RX_LOCK = new Object();
     private static File partFile;
     private static String targetFileName = "";
@@ -98,6 +105,13 @@ final class VehicleDiagClient {
             } else if ("download_start".equals(op)) {
                 synchronized (RX_LOCK) {
                     abortTransferLocked();
+                    long offeredBytes = obj.optLong("totalBytes", 0L);
+                    String offeredSha = obj.optString("sha256", "").toLowerCase(Locale.US);
+                    if (!validOffer(offeredBytes, offeredSha)) {
+                        busy = false;
+                        statusMessage = "Vehicle sent an export without a valid size or checksum. Nothing was saved.";
+                        return;
+                    }
                     File dir = DiagExportProvider.exportsDir(ctx);
                     if (dir == null) {
                         busy = false;
@@ -107,8 +121,8 @@ final class VehicleDiagClient {
                     String fn = obj.optString("fileName", "hackura-diag.zip").replaceAll("[^a-zA-Z0-9._-]", "");
                     if (!fn.endsWith(".zip")) fn += ".zip";
                     targetFileName = fn;
-                    expectedBytes = obj.optLong("totalBytes", 0L);
-                    expectedSha = obj.optString("sha256", "").toLowerCase(Locale.US);
+                    expectedBytes = offeredBytes;
+                    expectedSha = offeredSha;
                     receivedBytes = 0L;
                     partFile = new File(dir, fn + ".part");
                     if (partFile.exists()) partFile.delete();
@@ -139,14 +153,18 @@ final class VehicleDiagClient {
         if (data == null || data.length == 0) return;
         synchronized (RX_LOCK) {
             if (outStream == null || digest == null) return;
+            if (data.length > expectedBytes - receivedBytes) {
+                abortTransferLocked();
+                busy = false;
+                statusMessage = "Diagnostic ZIP is larger than announced. Nothing was saved.";
+                return;
+            }
             try {
                 outStream.write(data);
                 digest.update(data);
                 receivedBytes += data.length;
-                if (expectedBytes > 0L) {
-                    int pct = (int) Math.min(99L, (receivedBytes * 100L) / expectedBytes);
-                    statusMessage = "Downloading diagnostics (" + pct + "%)...";
-                }
+                int pct = (int) Math.min(99L, (receivedBytes * 100L) / expectedBytes);
+                statusMessage = "Downloading diagnostics (" + pct + "%)...";
             } catch (IOException e) {
                 abortTransferLocked();
                 busy = false;
@@ -169,8 +187,7 @@ final class VehicleDiagClient {
             StringBuilder hex = new StringBuilder(64);
             for (int i = 0; i < d.length; i++) hex.append(String.format(Locale.US, "%02x", d[i] & 0xFF));
             String actualSha = hex.toString();
-            if ((expectedBytes > 0L && receivedBytes != expectedBytes)
-                    || (expectedSha.length() == 64 && !expectedSha.equals(actualSha))) {
+            if (receivedBytes != expectedBytes || !expectedSha.equals(actualSha)) {
                 partFile.delete();
                 partFile = null;
                 busy = false;

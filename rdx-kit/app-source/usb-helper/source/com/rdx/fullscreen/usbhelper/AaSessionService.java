@@ -204,13 +204,7 @@ public final class AaSessionService extends Service
     // connection can never block the UI thread's touch/key dispatch. A blocked native
     // send on the UI thread backs up the overlay's input channel, which times out as
     // "Input dispatching timed out" and reboots the head unit (observed 2026-11-17).
-    private static final int IN_KEY = 0, IN_TOUCHPAD = 1, IN_TOUCHSCREEN = 2, IN_KEYLONG = 3;
-    private static final class InputMsg {
-        int type; int code; boolean down; int action; int x; int y; long time; boolean droppable;
-    }
-    private final java.util.concurrent.ArrayBlockingQueue<InputMsg> inputQueue =
-            new java.util.concurrent.ArrayBlockingQueue<InputMsg>(256);
-    private volatile int droppedMoves;
+    private final InputBacklog inputQueue = new InputBacklog(256);
 
     // State
     private UsbDevice pendingDevice;
@@ -289,7 +283,7 @@ public final class AaSessionService extends Service
     private final InputEvents.SkipGate skipGate = new InputEvents.SkipGate();
 
     /** A START was accepted and the session has not shut down yet (includes the protocol start-up window). */
-    static boolean sessionActiveNow() { AaSessionService s = current; return s != null && s.sessionActive; }
+    static boolean sessionActiveNow() { AaSessionService s = current; return closing != null || (s != null && s.sessionActive); }
 
     /** Sends one media key press (down, then up 100 ms later, like stock) to the phone. */
     static boolean sendMediaKey(final int code) {
@@ -521,9 +515,9 @@ public final class AaSessionService extends Service
         if (AaOverlayService.sendVideoVoice()) return true; // a car app is on screen: voice search inside it
         // T391 (review finding D1): hand the long-press to inputThread instead of the main/handler thread,
         // so a stalled native send can never block the UI thread (the class of failure T390 addressed).
-        InputMsg m = new InputMsg();
-        m.type = IN_KEYLONG; m.code = 84;
-        s.enqueueInput(m, false);   // critical: never dropped
+        InputBacklog.Msg m = new InputBacklog.Msg();
+        m.type = InputBacklog.KEYLONG; m.code = 84;
+        s.inputQueue.offer(m);
         return true;
     }
 
@@ -531,6 +525,11 @@ public final class AaSessionService extends Service
     public int onStartCommand(Intent intent, int flags, int startId) {
         String action = intent != null ? intent.getAction() : null;
         log("onStartCommand action=" + action);
+        if (closing != null && deferUntilClosed(intent, action)) return START_NOT_STICKY;
+        if (closeReported && intent != null) { // delivered to a finished instance on its way out: a new one takes it
+            if (!"aa.session.STOP".equals(action) && !ACTION_POLICY_CHANGED.equals(action)) getApplicationContext().startService(new Intent(intent));
+            return START_NOT_STICKY;
+        }
 
         if ("aa.session.START".equals(action)) {
             if (sessionActive && tcpMode) {
@@ -746,9 +745,9 @@ public final class AaSessionService extends Service
             } else if (videoKeyDown == code) { videoKeyDown = 0; return; }
         }
         if (running && inputSource != null && InputEvents.key(code)) {
-            InputMsg m = new InputMsg();
-            m.type = IN_KEY; m.code = code; m.down = down; m.time = timestampMs;
-            enqueueInput(m, false);
+            InputBacklog.Msg m = new InputBacklog.Msg();
+            m.type = InputBacklog.KEY; m.code = code; m.down = down; m.time = timestampMs;
+            inputQueue.offer(m);
         }
     }
 
@@ -763,61 +762,41 @@ public final class AaSessionService extends Service
                 && action != android.view.MotionEvent.ACTION_MOVE) return;
 
         if (features.absoluteTouch) return; // hover only moves our cursor in absolute mode
-        InputMsg m = new InputMsg();
-        m.type = IN_TOUCHPAD;
+        InputBacklog.Msg m = new InputBacklog.Msg();
+        m.type = InputBacklog.TOUCHPAD;
         m.action = action;
         m.x = Math.max(0, Math.min((int) rawX, 1324));
         m.y = Math.max(0, Math.min((int) rawY, 719));
         m.time = timestampMs;
-        enqueueInput(m, action == android.view.MotionEvent.ACTION_MOVE);
+        inputQueue.offer(m);
     }
 
     @Override
     public void onAaTouchscreen(int action, int frameX, int frameY, long timestampMs) {
         if (inputSource == null || !running) return;
-        InputMsg m = new InputMsg();
-        m.type = IN_TOUCHSCREEN;
+        InputBacklog.Msg m = new InputBacklog.Msg();
+        m.type = InputBacklog.TOUCHSCREEN;
         m.action = action;
         m.x = frameX;
         m.y = frameY;
         m.time = timestampMs;
-        enqueueInput(m, action == android.view.MotionEvent.ACTION_MOVE);
-    }
-
-    /**
-     * Non-blocking hand-off to inputThread. Never blocks the caller (the UI thread).
-     * Under back-pressure a droppable MOVE is coalesced away. When the queue is full and a
-     * critical event (DOWN/UP/key) arrives, we evict a queued MOVE - never a queued critical
-     * event - so press/release pairs and keys are preserved (T391 fix for review finding D5).
-     */
-    private void enqueueInput(InputMsg m, boolean droppable) {
-        m.droppable = droppable;
-        if (inputQueue.offer(m)) return;
-        // Full: drop the oldest queued MOVE to make room, keeping all critical events.
-        for (java.util.Iterator<InputMsg> it = inputQueue.iterator(); it.hasNext(); ) {
-            if (it.next().droppable) { it.remove(); droppedMoves++; break; }
-        }
-        if (inputQueue.offer(m)) return;
-        if (m.droppable) { droppedMoves++; return; }   // this is a MOVE and no room freed: drop it
-        // Pathological: the queue is full of critical events. Admit the newest by evicting the oldest.
-        inputQueue.poll();
-        if (!inputQueue.offer(m)) log("Input dropped: queue saturated");
+        inputQueue.offer(m);
     }
 
     private void inputLoop() {
         try {
             while (running) {
-                InputMsg m = inputQueue.poll(500, java.util.concurrent.TimeUnit.MILLISECONDS);
+                InputBacklog.Msg m = inputQueue.poll(500);
                 if (m == null) continue;
                 if (!running) break;
                 InputSource in = inputSource;
                 if (in == null) continue;
                 try {
                     switch (m.type) {
-                        case IN_KEY:         in.sendKey(m.code, m.down, m.time); break;
-                        case IN_TOUCHPAD:    in.sendTouchPad(m.action, m.x, m.y, m.time); break;
-                        case IN_TOUCHSCREEN: in.sendTouch(m.action, m.x, m.y); break;
-                        case IN_KEYLONG:     in.sendKeyLong(m.code); break;
+                        case InputBacklog.KEY:         in.sendKey(m.code, m.down, m.time); break;
+                        case InputBacklog.TOUCHPAD:    in.sendTouchPad(m.action, m.x, m.y, m.time); break;
+                        case InputBacklog.TOUCHSCREEN: in.sendTouch(m.action, m.x, m.y); break;
+                        case InputBacklog.KEYLONG:     in.sendKeyLong(m.code); break;
                     }
                 } catch (Exception e) {
                     log("Input send failed: " + e);
@@ -826,7 +805,7 @@ public final class AaSessionService extends Service
         } catch (InterruptedException ignored) {
             Thread.currentThread().interrupt();
         }
-        log("Input loop ended; coalesced MOVE drops=" + droppedMoves);
+        log("Input loop ended; " + inputQueue.summary());
     }
 
     // --- Diagnostics (no USB device needed) ---
@@ -1065,7 +1044,6 @@ public final class AaSessionService extends Service
                 public void run() { pingLoop(); }
             }, "RDX-GAL-ping");
             inputQueue.clear();
-            droppedMoves = 0;
             inputThread = new Thread(new Runnable() {
                 public void run() { inputLoop(); }
             }, "RDX-GAL-input");
@@ -1924,44 +1902,88 @@ public final class AaSessionService extends Service
 
     // --- Shutdown ---
 
+    /** The session whose threads and native objects are still being released. A new one waits for it. */
+    private static volatile AaSessionService closing;
+    /** Start/stop requests that arrived meanwhile, in order. Main thread only. */
+    private static final java.util.ArrayList<Intent> deferred = new java.util.ArrayList<Intent>();
+    private static final long JOIN_BUDGET_MS = 4000;
+    /** Past this the session is reported as not closed cleanly, so a stuck native call cannot block the car forever. */
+    private static final long CLOSE_LIMIT_MS = 15000;
+    private boolean closeReported;
+
+    private boolean deferUntilClosed(Intent intent, String action) {
+        boolean start = "aa.session.START".equals(action) || ACTION_ACCEPT_TCP.equals(action) || ACTION_START_TCP.equals(action);
+        boolean stop = "aa.session.STOP".equals(action), policy = ACTION_POLICY_CHANGED.equals(action);
+        if (!start && !stop && !policy) return false;
+        if (start || !deferred.isEmpty()) deferred.add(new Intent(intent));
+        else if (stop) closing.operatorStop = true;
+        log("SESSION_CLOSING deferred=" + deferred.size() + " action=" + action);
+        return true;
+    }
+
+    /**
+     * Main thread. Only signals: the screen goes away at once and the waiting (threads, decoder, audio, native
+     * objects) happens on its own thread. Waiting here froze the whole head unit for up to 8 s and more.
+     */
     private void shutdown() {
         if (!stopping.compareAndSet(false, true)) return;
         log("Shutting down AA session...");
+        closing = this;
         AaOverlayService.clearMedia();
-        if (AppSettings.feature(this, AppSettings.WIRELESS_AA) || AppSettings.feature(this, AppSettings.WIRELESS_TEST)) {
-            WirelessProbeService.sessionEnded(this); // release btEstablished in both everyday Wireless AA and test mode
-        }
         if (talkBridge != null) { talkBridge.stop(); talkBridge = null; }
         if (siriBridge != null) { siriBridge.stop(); siriBridge = null; }
         endWarmupMask("shutdown"); // T394: clear the logo / unmute before the overlay and sinks go away
 
         handler.removeCallbacksAndMessages(null);
-        if (surfaceTimeoutRunnable != null) {
-            surfaceTimeoutRunnable = null;
-        }
+        surfaceTimeoutRunnable = null;
 
         running = false;
         releaseTcpWifiLock();
         AaMediaSourceService.sessionChanged();
         if (transport != null) transport.close();
         if (pendingSocket != null) { try { pendingSocket.close(); } catch (IOException ignored) { } pendingSocket = null; tcpStatus = "ended"; }
-        if (receiver != null) receiver.prepare();
         if (inputThread != null) inputThread.interrupt();   // wake it out of poll()
-
-        boolean stopped = true;
-        for (Thread t : new Thread[]{readerThread, writerThread, pingThread, inputThread}) {
-            if (t != null) {
-                try { t.join(2000); } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
-                if (t.isAlive()) stopped = false;
-            }
-        }
-        inputQueue.clear();
-
         if (navBridge != null) { navBridge.stop(); navBridge = null; } // hands Honda's guiding focus back
-        if (nightModeWatcher != null) { nightModeWatcher.stop(); nightModeWatcher = null; }
         if (gpsForwarder != null) { gpsForwarder.stop(); gpsForwarder = null; }
+
+        // The overlay keeps its SurfaceTexture until the decoder has drained (onSurfaceTextureDestroyed returns false).
+        Intent overlayStop = new Intent(this, AaOverlayService.class);
+        overlayStop.setAction("aa.overlay.STOP");
+        startService(overlayStop);
+
+        handler.postDelayed(new Runnable() { public void run() {
+            if (!closeReported) log("SESSION_CLOSE_TIMEOUT after " + CLOSE_LIMIT_MS + " ms");
+            finishShutdown(false);
+        }}, CLOSE_LIMIT_MS);
+        new Thread(new Runnable() { public void run() {
+            boolean clean = false;
+            try { clean = releaseSession(); }
+            catch (Throwable t) { log("Session release failed: " + t); }
+            final boolean result = clean;
+            handler.post(new Runnable() { public void run() { finishShutdown(result); } });
+        }}, "RDX-GAL-close").start();
+    }
+
+    /** Waits for every thread within one shared budget. False if any is still alive. */
+    static boolean joinAll(long budgetMs, Thread... threads) {
+        long end = System.nanoTime() + budgetMs * 1000000L;
+        boolean stopped = true;
+        for (Thread t : threads) {
+            if (t == null) continue;
+            long left = (end - System.nanoTime()) / 1000000L;
+            try { if (left > 0) t.join(left); }
+            catch (InterruptedException e) { Thread.currentThread().interrupt(); }
+            if (t.isAlive()) stopped = false;
+        }
+        return stopped;
+    }
+
+    /** Close thread. Native objects are destroyed only once every thread that could use them has ended. */
+    private boolean releaseSession() {
+        if (receiver != null) receiver.prepare();
+        boolean stopped = joinAll(JOIN_BUDGET_MS, readerThread, writerThread, pingThread, inputThread);
+        inputQueue.clear();
+        if (nightModeWatcher != null) nightModeWatcher.stop();
         if (decoder != null && !decoder.stop()) stopped = false;
 
         if (stopped && audioSource != null && !audioSource.destroy()) {
@@ -1976,10 +1998,10 @@ public final class AaSessionService extends Service
             if (audioSinkGuidance != null && !audioSinkGuidance.workerStopped()) stopped = false;
         }
         if (stopped) {
-            if (mediaStatus != null) { mediaStatus.destroy(); mediaStatus = null; }
-            if (navigationStatus != null) { navigationStatus.destroy(); navigationStatus = null; }
-            if (bluetoothEndpoint != null) { bluetoothEndpoint.destroy(); bluetoothEndpoint = null; }
-            if (wifiEndpoint != null) { wifiEndpoint.destroy(); wifiEndpoint = null; }
+            if (mediaStatus != null) mediaStatus.destroy();
+            if (navigationStatus != null) navigationStatus.destroy();
+            if (bluetoothEndpoint != null) bluetoothEndpoint.destroy();
+            if (wifiEndpoint != null) wifiEndpoint.destroy();
             if (sensorSource != null) sensorSource.destroy();
             if (inputSource != null) inputSource.destroy();
             if (videoSink != null) videoSink.destroy();
@@ -1988,27 +2010,35 @@ public final class AaSessionService extends Service
         } else {
             log("Workers not confirmed stopped: native objects retained");
         }
+        return stopped;
+    }
 
-        // Remove overlay
-        Intent overlayStop = new Intent(this, AaOverlayService.class);
-        overlayStop.setAction("aa.overlay.STOP");
-        startService(overlayStop);
-
+    /** Main thread, once per session. This instance is never reused: a waiting start gets a new one. */
+    private void finishShutdown(boolean clean) {
+        if (closeReported) return;
+        closeReported = true;
+        handler.removeCallbacksAndMessages(null);
+        nightModeWatcher = null;
+        mediaStatus = null; navigationStatus = null; bluetoothEndpoint = null; wifiEndpoint = null;
         protocolInitialized = false;
         sessionActive = false;
         pendingDevice = null;
-        if (pendingSocket != null) { try { pendingSocket.close(); } catch (IOException ignored) { } pendingSocket = null; tcpStatus = "ended"; }
         tcpMode = false; tcpToken++;
-        running = false;
-        stopping.set(false);
+        // stopping stays set: a late "surface lost" from the overlay must not close this session twice.
+        if (AppSettings.feature(this, AppSettings.WIRELESS_AA) || AppSettings.feature(this, AppSettings.WIRELESS_TEST)) {
+            WirelessProbeService.sessionEnded(this); // release btEstablished in both everyday Wireless AA and test mode
+        }
 
         // Tell a still-running helper the session is over. A dynamic, package-scoped broadcast,
         // so a stopped helper is never restarted by it.
-        if (!tcpMode) CommunityVehicle.event("END");
-        notifyEnded(generation, stopped);
-
+        CommunityVehicle.event("END");
+        notifyEnded(generation, clean);
         log("AA session shutdown complete");
-        stopSelf();
+        if (!destroyed) stopSelf();
+        closing = null;
+        java.util.ArrayList<Intent> waiting = new java.util.ArrayList<Intent>(deferred);
+        deferred.clear();
+        for (Intent next : waiting) getApplicationContext().startService(next);
     }
 
     private void notifyEnded(int gen, boolean clean) {
@@ -2038,6 +2068,7 @@ public final class AaSessionService extends Service
         if (pendingSocket != null && !running) { try { pendingSocket.close(); } catch (IOException ignored) { } pendingSocket = null; }
         if (current == this) current = null;
         if (running) shutdown();
+        else if (closing == this) log("Destroyed while closing: the close thread will report the end");
         else if (sessionActive) {
             // Destroyed before the protocol ran: resources unknown, so report unclean (fail closed).
             sessionActive = false;
