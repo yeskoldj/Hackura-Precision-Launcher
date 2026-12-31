@@ -31,10 +31,10 @@ final class AppSettings {
     /** Car-passed options, default ON. */
     static final String[] OPTIONS = {ABSOLUTE_TOUCH, MEDIA_SOURCE, TRACK_INFO, TURN_BY_TURN, REMEMBER_PHONE, NAV_VOLUME,
         DRIVE_START, SIDE_RETURN, TALK_VOICE, STEADY_CURSOR, SIDE_SCROLL, AUTO_DISMISS, STUCK_PROTECT, WIRELESS_AA, BTN_HOME, BTN_BACK_HOLD, BTN_SIDE_HOLD, BTN_NIGHT_HOLD, BTN_SKIP, BTN_PLAY, WIRELESS_QUIET_SCANS, WARMUP_MASK};
-    static final String[] OPTION_NAMES = {"Absolute touchpad", "Honda audio source (steering-wheel track buttons)",
-        "Track info to Honda", "Maps turn-by-turn to Honda", "Remember this phone (no USB popups)",
+    static final String[] OPTION_NAMES = {"Absolute touchpad", "Acura audio source (steering-wheel track buttons)",
+        "Track info to Acura", "Maps turn-by-turn to Acura", "Remember this phone (no USB popups)",
         "Separate navigation volume", "Start AA when plugged in while driving", "Side-panel press returns to AA",
-        "Talk button opens Gemini", "Steady cursor", "Side-strip scroll (large pane)", "Auto-dismiss Honda warning", "Stuck-screen protection", "Wireless Android Auto", "Home: Honda Home", "Hold Back: Honda screen", "Hold side panel: Settings",
+        "Talk button opens Gemini", "Steady cursor", "Side-strip scroll (large pane)", "Auto-dismiss Acura warning", "Stuck-screen protection", "Wireless Android Auto", "Home: Acura Home", "Hold Back: Acura screen", "Hold side panel: Settings",
         "Hold skip-forward: map colours", "Console and wheel skip", "Knob and power: play / pause", "Fewer car Wi-Fi scans", "Wireless start-up logo"};
     /** Test switches, default OFF, in Settings-screen order. */
     static final String[] FEATURES = {SIDE_ASSISTANT, TALK_HOLD, WIRELESS_ANNOUNCE, CAR_GPS, BOOT_BLACKOUT, WIRELESS_TEST, WIRELESS_BOOT_DELAY, CONTINUOUS_DIAG_REC};

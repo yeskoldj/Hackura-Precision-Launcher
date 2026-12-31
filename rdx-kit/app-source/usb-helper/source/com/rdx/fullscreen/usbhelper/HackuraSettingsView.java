@@ -24,6 +24,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.util.ArrayList;
+import java.util.List;
+
 /**
  * Fullscreen 1920x720 Acura Precision Settings View (shared between Precision Launcher's
  * fullscreen TYPE_SYSTEM_ERROR overlay and standalone SettingsActivity).
@@ -128,7 +131,7 @@ final class HackuraSettingsView extends LinearLayout {
         rail.addView(topSep, lpMatch(1, 0, 0, 0, 16));
 
         rail.addView(railTab("General", MAIN, 0), lpMatchWrap(0, 0, 0, 10));
-        rail.addView(railTab("Buttons", BUTTONS, 1), lpMatchWrap(0, 0, 0, 10));
+        rail.addView(railTab("Buttons & Pad", BUTTONS, 1), lpMatchWrap(0, 0, 0, 10));
         rail.addView(railTab("Phone & Devices", DEVICES, 2), lpMatchWrap(0, 0, 0, 10));
         rail.addView(railTab("Developer", DEVELOPER, 3), lpMatchWrap(0, 0, 0, 10));
 
@@ -217,8 +220,9 @@ final class HackuraSettingsView extends LinearLayout {
             "Wireless AA \u00B7 " + wStatus,
             wReady ? 0xFF22C55E : (wOn ? 0xFFF59E0B : TEXT_MUTED));
 
-        addSubHeader(content, "WIRELESS & DISPLAY");
-        addTileGrid(content, 2,
+        int cols = fullscreenOverlay ? 3 : 2;
+        addSubHeader(content, "CONNECTION");
+        addTileGrid(content, cols,
             toggleTile("Wireless Android Auto",
                 wOn ? ("Status: " + WirelessProbeService.status) : "Disabled \u2014 USB only",
                 wOn, new OnClickListener() {
@@ -230,7 +234,13 @@ final class HackuraSettingsView extends LinearLayout {
                         handler.postDelayed(new Runnable() { public void run() { refresh(); } }, next ? 4000 : 800);
                     }
                 }),
-            valueTile("Map Day / Night", "Override car headlight mode",
+            featureToggleTile("Stuck-Screen Guard", "Turn off with a wireless adapter (dongle)", AppSettings.STUCK_PROTECT),
+            featureToggleTile("Start AA While Driving", "Open when the phone is plugged in", AppSettings.DRIVE_START));
+
+        addSubHeader(content, "SCREEN & SOUND");
+        final boolean volOn = AppSettings.volumeDisplay(ctx);
+        List<View> screen = new ArrayList<View>();
+        screen.add(valueTile("Map Day / Night", "Auto follows the car",
                 AppSettings.NIGHT_NAMES[AppSettings.nightOverride(ctx)], new OnClickListener() {
                     @Override public void onClick(View v) {
                         int next = AppSettings.nextNight(AppSettings.nightOverride(ctx));
@@ -239,81 +249,38 @@ final class HackuraSettingsView extends LinearLayout {
                         refresh();
                     }
                 }));
-
-        addSubHeader(content, "AUDIO & VOLUME HUD");
-        addTileGrid(content, 2,
-            toggleTile("Volume Popup", "Style is in Cockpit Menu > Appearance",
+        screen.add(valueTile("AA Screen Density", "Size of everything in Android Auto",
+                    AppSettings.dpi(ctx) < AppSettings.DPI_DEFAULT ? "Smaller" : "Standard", new OnClickListener() {
+                        @Override public void onClick(View v) {
+                            int next = AppSettings.dpi(ctx) < AppSettings.DPI_DEFAULT ? AppSettings.DPI_DEFAULT : AppSettings.DPI_CHOICES[0];
+                            log("SETTINGS_DPI=" + next + " ok=" + AppSettings.setDpi(ctx, next));
+                            refresh();
+                        }
+                    }));
+        screen.add(featureToggleTile("Separate Navigation Volume", "Voice directions get their own volume", AppSettings.NAV_VOLUME));
+        screen.add(toggleTile("Volume Popup", "Style is in Cockpit Menu > Appearance",
                 AppSettings.volumeDisplay(ctx), new OnClickListener() {
                     @Override public void onClick(View v) {
                         boolean on = !AppSettings.volumeDisplay(ctx);
                         log("SETTINGS_VOLUME_DISPLAY=" + on + " ok=" + AppSettings.setVolumeDisplay(ctx, on));
                         refresh();
                     }
-                }),
-            valueTile("Volume Popup Size", "Size of the on-screen volume overlay",
+                }));
+        if (volOn) screen.add(valueTile("Volume Popup Size", "Size of the on-screen volume overlay",
                 AppSettings.VOLUME_SIZE_NAMES[AppSettings.volumeSize(ctx)], new OnClickListener() {
                     @Override public void onClick(View v) {
                         int next = (AppSettings.volumeSize(ctx) + 1) % AppSettings.VOLUME_SIZE_NAMES.length;
                         log("SETTINGS_VOLUME_SIZE=" + next + " ok=" + AppSettings.setVolumeSize(ctx, next));
                         refresh();
                     }
-                }),
-            featureToggleTile("Separate Navigation Volume", "Independent Honda guidance channel", AppSettings.NAV_VOLUME));
-
-        addSubHeader(content, "TOUCHPAD & MAINTENANCE");
-        addTileGrid(content, 2,
-            featureToggleTile("Absolute Touchpad", "1:1 finger position on main pad", AppSettings.ABSOLUTE_TOUCH),
-            featureToggleTile("Steady Cursor", "Direct pointer mode only", AppSettings.STEADY_CURSOR),
-            featureToggleTile("Side-Strip Scroll", "Scroll lists using the right strip", AppSettings.SIDE_SCROLL),
-            dangerTile(
-                resetArmed ? "Tap Again to Reset All" : "Reset All Settings",
-                resetArmed ? "Restores defaults & persistent mode" : "Restores factory Hackura preferences",
-                resetArmed, new OnClickListener() {
-                    @Override public void onClick(View v) {
-                        long now = SystemClock.uptimeMillis();
-                        if (!resetArmed || now - resetArmedAt > RESET_CONFIRM_MS) {
-                            resetArmed = true;
-                            resetArmedAt = now;
-                            refresh();
-                            handler.postDelayed(new Runnable() { public void run() {
-                                if (resetArmed && SystemClock.uptimeMillis() - resetArmedAt >= RESET_CONFIRM_MS) {
-                                    resetArmed = false;
-                                    refresh();
-                                }
-                            }}, RESET_CONFIRM_MS + 50);
-                            return;
-                        }
-                        resetArmed = false;
-                        boolean ok = AppSettings.resetAll(ctx);
-                        boolean persist = PersistentMode.setEnabled(ctx, true);
-                        AaSessionService.nightOverrideChanged();
-                        log("SETTINGS_RESET_ALL ok=" + ok + " persistentOn=" + persist);
-                        refresh();
-                    }
-                }),
-            dangerTile(
-                dealerUninstallArmed ? "Tap Again: Clean & Uninstall" : "Clean Uninstall (Dealer Mode)",
-                dealerUninstallArmed ? "Restores stock Wi-Fi/A11y/Unknown Sources & opens Uninstall"
-                                     : "Removes traces & opens Android Uninstall (no laptop)",
-                dealerUninstallArmed, new OnClickListener() {
-                    @Override public void onClick(View v) {
-                        long now = SystemClock.uptimeMillis();
-                        if (!dealerUninstallArmed || now - dealerUninstallArmedAt > RESET_CONFIRM_MS) {
-                            dealerUninstallArmed = true;
-                            dealerUninstallArmedAt = now;
-                            refresh();
-                            handler.postDelayed(new Runnable() { public void run() {
-                                if (dealerUninstallArmed && SystemClock.uptimeMillis() - dealerUninstallArmedAt >= RESET_CONFIRM_MS) {
-                                    dealerUninstallArmed = false;
-                                    refresh();
-                                }
-                            }}, RESET_CONFIRM_MS + 50);
-                            return;
-                        }
-                        dealerUninstallArmed = false;
-                        performDealerCleanUninstall(ctx);
-                    }
                 }));
+        addTileGrid(content, cols, screen.toArray(new View[screen.size()]));
+
+        addSubHeader(content, "SEND TO THE CAR  \u00B7  TURN ON ANY YOU WANT");
+        addTileGrid(content, cols,
+            featureToggleTile("Turn-by-Turn", "Turns and Mini Map on cluster and HUD", AppSettings.TURN_BY_TURN),
+            featureToggleTile("Track Info", "Song and artist, also for Now Playing", AppSettings.TRACK_INFO),
+            featureToggleTile("Acura Audio Source", "Lets wheel and knob control the music", AppSettings.MEDIA_SOURCE));
     }
 
     /**
@@ -357,7 +324,7 @@ final class HackuraSettingsView extends LinearLayout {
             log("DEALER_CLEAN_UNINSTALL prompt_launched");
         } catch (RuntimeException e) {
             log("DEALER_CLEAN_UNINSTALL launch_failed=" + e.getClass().getSimpleName());
-            Toast.makeText(ctx, "Cleanup done. Finish uninstall in Honda Settings > Apps.", Toast.LENGTH_LONG).show();
+            Toast.makeText(ctx, "Cleanup done. Finish uninstall in Acura Settings > Apps.", Toast.LENGTH_LONG).show();
         }
     }
 
@@ -372,26 +339,62 @@ final class HackuraSettingsView extends LinearLayout {
         f.delete();
     }
 
+    private int launcherSetting(String name, int fallback) {
+        SharedPreferences lp = getContext().getSharedPreferences("hackura_launcher_prefs", Context.MODE_PRIVATE);
+        return lp.getInt(CockpitLogic.key(lp.getInt("driver", 0), name), fallback);
+    }
+    private int sidePanelMode() { return QuickSwitcherLogic.normalizeMode(launcherSetting("side_btn_mode", QuickSwitcherLogic.MODE_HYBRID)); }
+    private boolean trackpadPointer() { return launcherSetting("pointer_mode", 0) == 1; }
+
     private void buildButtonsPage(LinearLayout content) {
-        addPageHeader(content, "Physical Buttons",
-            "Acura steering wheel, console, and touchpad shortcuts. Side-panel & talk changes apply at next plug-in.",
+        final Context ctx = getContext();
+        int cols = fullscreenOverlay ? 3 : 2;
+        addPageHeader(content, "Buttons & Pad",
+            "Side Panel and Talk changes apply the next time you plug in.",
             null, 0);
 
-        addSubHeader(content, "NAVIGATION & SYSTEM CONTROLS");
-        addTileGrid(content, 2,
-            featureToggleTile("Home \u2192 Honda Home", "Minimize Hackura to Acura Home", AppSettings.BTN_HOME),
-            featureToggleTile("Hold Back \u2192 Honda Screen", "Long-press Back returns to Acura UI", AppSettings.BTN_BACK_HOLD),
-            featureToggleTile("Side Panel (Hidden) \u2192 AA", "Short press returns to minimized AA", AppSettings.SIDE_RETURN),
-            featureToggleTile("Side Panel (Visible) \u2192 Gemini", "Replaces Button Mode in Cockpit Menu", AppSettings.SIDE_ASSISTANT),
-            featureToggleTile("Hold Side Panel \u2192 Settings", "Not used while Button Mode is Hybrid", AppSettings.BTN_SIDE_HOLD));
+        // The short press does one thing: Cockpit Menu's Button Mode or Gemini. One tile shows which.
+        final boolean gemini = AppSettings.feature(ctx, AppSettings.SIDE_ASSISTANT);
+        int mode = sidePanelMode();
+        addSubHeader(content, "SIDE PANEL BUTTON");
+        List<View> side = new ArrayList<View>();
+        side.add(valueTile("Short Press",
+            gemini ? "Button Mode in Cockpit Menu is not used" : "Set in Cockpit Menu > Controls",
+            gemini ? "Gemini" : QuickSwitcherLogic.MODE_NAMES[mode], new OnClickListener() {
+                @Override public void onClick(View v) {
+                    log("SETTINGS_FEATURE " + AppSettings.SIDE_ASSISTANT + "=" + !gemini + " ok=" + AppSettings.setFeature(ctx, AppSettings.SIDE_ASSISTANT, !gemini));
+                    refresh();
+                }
+            }));
+        boolean hybrid = mode == QuickSwitcherLogic.MODE_HYBRID; // there, holding opens Quick Switcher while Hackura is visible
+        side.add(featureToggleTile("Hold → Hackura Settings", hybrid ? "With Hybrid, only while Hackura is hidden" : "Long press opens this screen", AppSettings.BTN_SIDE_HOLD));
+        side.add(featureToggleTile("Return to Android Auto", "Short press while Hackura is hidden", AppSettings.SIDE_RETURN));
+        addTileGrid(content, cols, side.toArray(new View[side.size()]));
 
-        addSubHeader(content, "MEDIA & VOICE CONTROLS");
-        addTileGrid(content, 2,
-            featureToggleTile("Hold Skip Forward \u2192 Map Colors", "Cycle Auto / Day / Night while driving", AppSettings.BTN_NIGHT_HOLD),
-            featureToggleTile("Console & Wheel Skip", "Previous / Next track control", AppSettings.BTN_SKIP),
-            featureToggleTile("Knob & Power \u2192 Play / Pause", "Toggle audio playback from center knob", AppSettings.BTN_PLAY),
-            featureToggleTile("Talk Button Press \u2192 Gemini", "Take over Acura voice with Gemini", AppSettings.TALK_VOICE),
-            featureToggleTile("Talk Button Hold \u2192 Gemini", "Long-press Talk opens Gemini", AppSettings.TALK_HOLD));
+        addSubHeader(content, "TALK BUTTON");
+        addTileGrid(content, cols,
+            featureToggleTile("Press → Gemini", "Replaces the Acura voice assistant", AppSettings.TALK_VOICE),
+            featureToggleTile("Hold → Gemini", "Long press opens Gemini", AppSettings.TALK_HOLD));
+
+        addSubHeader(content, "HOME & BACK");
+        addTileGrid(content, cols,
+            featureToggleTile("Home → Acura Home", "Hides Hackura and shows Acura", AppSettings.BTN_HOME),
+            featureToggleTile("Hold Back → Acura Screen", "Long press returns to Acura", AppSettings.BTN_BACK_HOLD));
+
+        addSubHeader(content, "MUSIC BUTTONS");
+        addTileGrid(content, cols,
+            featureToggleTile("Previous / Next", "Console and steering wheel", AppSettings.BTN_SKIP),
+            featureToggleTile("Knob & Power → Play / Pause", "Center knob", AppSettings.BTN_PLAY),
+            featureToggleTile("Hold Next → Map Colors", "Switches Auto, Day and Night", AppSettings.BTN_NIGHT_HOLD));
+        if (!AppSettings.feature(ctx, AppSettings.MEDIA_SOURCE)) content.addView(infoBanner("Acura Audio Source is off in General, so Play / Pause and some wheel buttons do not work."), lpMatchWrap(0, 0, 0, 14));
+
+        addSubHeader(content, "TOUCHPAD");
+        boolean absolute = AppSettings.feature(ctx, AppSettings.ABSOLUTE_TOUCH);
+        List<View> pad = new ArrayList<View>();
+        pad.add(featureToggleTile("Absolute Touchpad", "Android Auto follows your finger 1:1", AppSettings.ABSOLUTE_TOUCH));
+        if (!trackpadPointer()) pad.add(featureToggleTile("Steady Cursor", "Holds the cursor still while you press", AppSettings.STEADY_CURSOR));
+        if (absolute) pad.add(featureToggleTile("Side-Strip Scroll", "Scroll lists on the right edge", AppSettings.SIDE_SCROLL));
+        addTileGrid(content, cols, pad.toArray(new View[pad.size()]));
     }
 
     private void buildDevicesPage(LinearLayout content) {
@@ -400,7 +403,7 @@ final class HackuraSettingsView extends LinearLayout {
         final String phone = p.getString("phoneSerial", null);
 
         addPageHeader(content, "Phone & Devices",
-            "Disabled devices are ignored. Keep each phone on Disabled/Never inside Honda\u2019s Android Auto menu.",
+            "Disabled devices are ignored. Keep each phone on Disabled/Never inside Acura\u2019s Android Auto menu.",
             phone != null ? "Main Phone Set" : "Setup Mode",
             phone != null ? 0xFF22C55E : 0xFFF59E0B);
 
@@ -546,50 +549,88 @@ final class HackuraSettingsView extends LinearLayout {
         int cols = fullscreenOverlay ? 3 : 2;
         LinearLayout subTabs = new LinearLayout(getContext());
         subTabs.setOrientation(HORIZONTAL);
-        subTabs.addView(devSubTab("Persistence & OEM  (9)", 0), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        subTabs.addView(devSubTab("Startup & Reset", 0), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         View spacer = new View(getContext());
         subTabs.addView(spacer, new LayoutParams(14, 1));
-        subTabs.addView(devSubTab("Wireless & Logs  (11)", 1), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
+        subTabs.addView(devSubTab("Wireless & Logs", 1), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
         content.addView(subTabs, lpMatchWrap(0, 2, 0, 14));
 
         if (devSubPage == 0) {
-            addSubHeader(content, "PERSISTENCE & OEM INTEGRATION");
-            addTileGrid(content, cols,
-                toggleTile("Start Without Laptop", "Re-enable auto-accept at boot", PersistentMode.isEnabled(ctx), new OnClickListener() {
+            addSubHeader(content, "STARTUP");
+        addTileGrid(content, cols,
+            toggleTile("Start Without Laptop", "Re-enable auto-accept at boot", PersistentMode.isEnabled(ctx), new OnClickListener() {
                     @Override public void onClick(View v) {
                         boolean next = !PersistentMode.isEnabled(ctx);
                         log("SETTINGS_PERSISTENT=" + next + " ok=" + PersistentMode.setEnabled(ctx, next));
                         refresh();
                     }
                 }),
-                valueTile("Enable Auto-Accept", "Apply accessibility now", a11yOn ? "Active" : "Turn On", new OnClickListener() {
+            valueTile("Enable Auto-Accept", "Apply accessibility now", a11yOn ? "Active" : "Turn On", new OnClickListener() {
                     @Override public void onClick(View v) {
                         lastAutoAccept = PersistentMode.ensureAccessibilityResult(ctx);
                         log("SETTINGS_AUTO_ACCEPT_NOW " + lastAutoAccept);
                         handler.postDelayed(new Runnable() { public void run() { refresh(); } }, 1500);
                     }
                 }),
-                featureToggleTile("Auto-Dismiss Warning", "Dismiss Honda boot notice", AppSettings.AUTO_DISMISS),
-                featureToggleTile("Remember This Phone", "Tick default USB checkbox", AppSettings.REMEMBER_PHONE),
-                featureToggleTile("Start AA While Driving", "Auto-start on USB plug-in", AppSettings.DRIVE_START),
-                featureToggleTile("Stuck-Screen Guard", "Return Home if USB freezes", AppSettings.STUCK_PROTECT),
-                featureToggleTile("Honda Audio Source", "Wheel track controls via OEM", AppSettings.MEDIA_SOURCE),
-                featureToggleTile("Track Info to Honda", "Forward track metadata", AppSettings.TRACK_INFO),
-                featureToggleTile("Turn-by-Turn to Honda", "Navigation bridge to MID", AppSettings.TURN_BY_TURN));
-        } else {
-            addSubHeader(content, "WIRELESS TUNING & DIAGNOSTICS");
-            final boolean wtOn = AppSettings.feature(ctx, AppSettings.WIRELESS_TEST);
-            String logLabel = SettingsActivity.lastLogStatus();
-            addTileGrid(content, cols,
-                valueTile("AA Screen Density", "UI scale in Android Auto",
-                    AppSettings.dpi(ctx) < AppSettings.DPI_DEFAULT ? "Smaller" : "Standard", new OnClickListener() {
-                        @Override public void onClick(View v) {
-                            int next = AppSettings.dpi(ctx) < AppSettings.DPI_DEFAULT ? AppSettings.DPI_DEFAULT : AppSettings.DPI_CHOICES[0];
-                            log("SETTINGS_DPI=" + next + " ok=" + AppSettings.setDpi(ctx, next));
+            featureToggleTile("Auto-Dismiss Warning", "Closes the car's start notice", AppSettings.AUTO_DISMISS),
+            featureToggleTile("Remember This Phone", "Ticks the USB permission box", AppSettings.REMEMBER_PHONE),
+            featureToggleTile("Car GPS to Phone", "Sends the car location to the phone", AppSettings.CAR_GPS));
+            addSubHeader(content, "RESET & UNINSTALL");
+        addTileGrid(content, 2,
+            dangerTile(
+                resetArmed ? "Tap Again to Reset All" : "Reset All Settings",
+                resetArmed ? "Restores defaults & persistent mode" : "Restores factory Hackura preferences",
+                resetArmed, new OnClickListener() {
+                    @Override public void onClick(View v) {
+                        long now = SystemClock.uptimeMillis();
+                        if (!resetArmed || now - resetArmedAt > RESET_CONFIRM_MS) {
+                            resetArmed = true;
+                            resetArmedAt = now;
                             refresh();
+                            handler.postDelayed(new Runnable() { public void run() {
+                                if (resetArmed && SystemClock.uptimeMillis() - resetArmedAt >= RESET_CONFIRM_MS) {
+                                    resetArmed = false;
+                                    refresh();
+                                }
+                            }}, RESET_CONFIRM_MS + 50);
+                            return;
                         }
-                    }),
-                valueTile("Wireless Channel", "Toggle Wireless AA to apply",
+                        resetArmed = false;
+                        boolean ok = AppSettings.resetAll(ctx);
+                        boolean persist = PersistentMode.setEnabled(ctx, true);
+                        AaSessionService.nightOverrideChanged();
+                        log("SETTINGS_RESET_ALL ok=" + ok + " persistentOn=" + persist);
+                        refresh();
+                    }
+                }),
+            dangerTile(
+                dealerUninstallArmed ? "Tap Again: Clean & Uninstall" : "Clean Uninstall (Dealer Mode)",
+                dealerUninstallArmed ? "Restores stock Wi-Fi/A11y/Unknown Sources & opens Uninstall"
+                                     : "Removes traces & opens Android Uninstall (no laptop)",
+                dealerUninstallArmed, new OnClickListener() {
+                    @Override public void onClick(View v) {
+                        long now = SystemClock.uptimeMillis();
+                        if (!dealerUninstallArmed || now - dealerUninstallArmedAt > RESET_CONFIRM_MS) {
+                            dealerUninstallArmed = true;
+                            dealerUninstallArmedAt = now;
+                            refresh();
+                            handler.postDelayed(new Runnable() { public void run() {
+                                if (dealerUninstallArmed && SystemClock.uptimeMillis() - dealerUninstallArmedAt >= RESET_CONFIRM_MS) {
+                                    dealerUninstallArmed = false;
+                                    refresh();
+                                }
+                            }}, RESET_CONFIRM_MS + 50);
+                            return;
+                        }
+                        dealerUninstallArmed = false;
+                        performDealerCleanUninstall(ctx);
+                    }
+                }));
+        } else {
+            if (AppSettings.feature(ctx, AppSettings.WIRELESS_AA)) {
+                addSubHeader(content, "WIRELESS ANDROID AUTO  \u00B7  TURN IT OFF AND ON TO APPLY");
+        addTileGrid(content, cols,
+            valueTile("Wireless Channel", "Try the other one if it freezes",
                     "Ch " + AppSettings.wirelessChannel(ctx), new OnClickListener() {
                         @Override public void onClick(View v) {
                             int next = (AppSettings.wirelessChannelIndex(ctx) + 1) % AppSettings.WIRELESS_CHANNELS.length;
@@ -598,7 +639,7 @@ final class HackuraSettingsView extends LinearLayout {
                             refresh();
                         }
                     }),
-                valueTile("Audio Stutter Fix", "Unacked buffer (re-toggle AA)",
+            valueTile("Audio Stutter Fix", "Higher rides out longer Wi-Fi gaps",
                     AppSettings.STUTTER_NAMES[AppSettings.stutterIndex(ctx)], new OnClickListener() {
                         @Override public void onClick(View v) {
                             int next = (AppSettings.stutterIndex(ctx) + 1) % AppSettings.STUTTER_FRAMES.length;
@@ -607,20 +648,17 @@ final class HackuraSettingsView extends LinearLayout {
                             refresh();
                         }
                     }),
-                featureToggleTile("Fewer Wi-Fi Scans", "Reduces 5 GHz drop pauses", AppSettings.WIRELESS_QUIET_SCANS),
-                featureToggleTile("Wireless Start Logo", "Hide initial Wi-Fi settle", AppSettings.WARMUP_MASK),
-                featureToggleTile("Car GPS to Phone", "Forward head-unit GPS", AppSettings.CAR_GPS),
-                featureToggleTile("Boot Delay (30 s)", "Wait after boot before P2P", AppSettings.WIRELESS_BOOT_DELAY),
-                toggleTile("Wireless Test (P4)", wtOn ? WirelessProbeService.status : "30 min dev session", wtOn, new OnClickListener() {
-                    @Override public void onClick(View v) {
-                        boolean next = !AppSettings.feature(ctx, AppSettings.WIRELESS_TEST);
-                        log("SETTINGS_WIRELESS_TEST=" + next + " ok=" + AppSettings.setFeature(ctx, AppSettings.WIRELESS_TEST, next));
-                        if (next) WirelessProbeService.start(ctx);
-                        else WirelessProbeService.stop(ctx);
-                        handler.postDelayed(new Runnable() { public void run() { refresh(); } }, next ? 5000 : 800);
-                    }
-                }),
-                valueTile("Save Diagnostic Logs", logLabel.isEmpty() ? "Write logs to app storage" : logLabel,
+            featureToggleTile("Fewer Wi-Fi Scans", "Fewer pauses", AppSettings.WIRELESS_QUIET_SCANS),
+            featureToggleTile("Wireless Start Logo", "Covers the first seconds", AppSettings.WARMUP_MASK),
+            featureToggleTile("Boot Delay (30 s)", "Waits after the car starts", AppSettings.WIRELESS_BOOT_DELAY));
+            } else {
+                content.addView(infoBanner("Wireless Android Auto is off, so its tuning is hidden. Turn it on in General."), lpMatchWrap(0, 0, 0, 14));
+            }
+            final boolean wtOn = AppSettings.feature(ctx, AppSettings.WIRELESS_TEST);
+            String logLabel = SettingsActivity.lastLogStatus();
+            addSubHeader(content, "LOGS");
+        addTileGrid(content, cols,
+            valueTile("Save Diagnostic Logs", logLabel.isEmpty() ? "Write logs to app storage" : logLabel,
                     "Save", new OnClickListener() {
                         @Override public void onClick(View v) {
                             SettingsActivity.saveLogsWithCallback(ctx, new Runnable() {
@@ -629,7 +667,7 @@ final class HackuraSettingsView extends LinearLayout {
                             refresh();
                         }
                     }),
-                toggleTile("Continuous Recording", DiagRecorder.uiSummary(ctx),
+            toggleTile("Continuous Recording", DiagRecorder.uiSummary(ctx),
                     AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC) || CommunityVehicle.active(), new OnClickListener() {
                         @Override public void onClick(View v) {
                             boolean next = !CommunityVehicle.active() && !AppSettings.feature(ctx, AppSettings.CONTINUOUS_DIAG_REC);
@@ -638,7 +676,7 @@ final class HackuraSettingsView extends LinearLayout {
                             handler.postDelayed(new Runnable() { public void run() { if (page == DEVELOPER) refresh(); } }, 350);
                         }
                     }),
-                valueTile("Recording Limit", "Rotating cap (oldest removed)",
+            valueTile("Recording Limit", "Rotating cap (oldest removed)",
                     AppSettings.diagStorageLimitMb(ctx) + " MB", new OnClickListener() {
                         @Override public void onClick(View v) {
                             int next = DiagRecorderLogic.nextStorageMb(AppSettings.diagStorageLimitMb(ctx));
@@ -649,6 +687,17 @@ final class HackuraSettingsView extends LinearLayout {
                             refresh();
                         }
                     }));
+            addSubHeader(content, "TESTING ONLY");
+        addTileGrid(content, cols,
+            toggleTile("Wireless Test (P4)", wtOn ? WirelessProbeService.status : "30 min dev session", wtOn, new OnClickListener() {
+                    @Override public void onClick(View v) {
+                        boolean next = !AppSettings.feature(ctx, AppSettings.WIRELESS_TEST);
+                        log("SETTINGS_WIRELESS_TEST=" + next + " ok=" + AppSettings.setFeature(ctx, AppSettings.WIRELESS_TEST, next));
+                        if (next) WirelessProbeService.start(ctx);
+                        else WirelessProbeService.stop(ctx);
+                        handler.postDelayed(new Runnable() { public void run() { refresh(); } }, next ? 5000 : 800);
+                    }
+                }));
         }
     }
 
@@ -834,7 +883,7 @@ final class HackuraSettingsView extends LinearLayout {
             listener);
         card.addView(tileTextCol(title, subtitle), new LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView badge = label(armed ? "CONFIRM" : "RESET", px(16), armed ? TEXT : 0xFFFCA5A5, true);
+        TextView badge = label(armed ? "CONFIRM" : (title.contains("Uninstall") ? "UNINSTALL" : "RESET"), px(16), armed ? TEXT : 0xFFFCA5A5, true);
         badge.setPadding(16, 8, 16, 8);
         badge.setBackground(makeRounded(armed ? 0xFFDC2626 : 0x33EF4444, 16, BORDER_DANGER, 2));
         LayoutParams blp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -883,7 +932,7 @@ final class HackuraSettingsView extends LinearLayout {
                 LayoutParams lp = new LayoutParams(0, LayoutParams.MATCH_PARENT, 1f);
                 lp.setMargins(c == 0 ? 0 : gap / 2, 0, c == cols - 1 ? 0 : gap / 2, 0);
                 if (idx < tiles.length) row.addView(tiles[idx], lp);
-                else row.addView(new View(getContext()), lp);
+                else row.addView(new android.widget.Space(getContext()), lp); // a plain View here stretches the row
             }
             parent.addView(row, lpMatchWrap(0, 0, 0, gap));
         }

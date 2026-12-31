@@ -114,7 +114,7 @@ public final class SettingsActivity extends Activity {
         super.onBackPressed();
     }
 
-    static final String SETUP_HINT = "No main phone yet. 1) Disable your phone in Honda's Android Auto (Settings > Connections > Android Auto > your phone > Disable). "
+    static final String SETUP_HINT = "No main phone yet. 1) Disable your phone in Acura's Android Auto (Settings > Connections > Android Auto > your phone > Disable). "
         + "2) Plug it into the USB port. 3) Tap it below (Refresh if it is not listed yet). If Android Auto does not start, unplug and plug it in again.";
 
     static String setupLabel(String name, String serial) {

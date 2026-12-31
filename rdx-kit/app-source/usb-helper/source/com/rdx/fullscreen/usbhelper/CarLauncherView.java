@@ -2727,17 +2727,19 @@ public final class CarLauncherView extends FrameLayout {
                 choice(npRow, "Media Only", "cluster_np_pick:0", npStyle == NowPlayingMidLogic.STYLE_MEDIA_ONLY);
                 choice(npRow, "Media + Speed", "cluster_np_pick:1", npStyle == NowPlayingMidLogic.STYLE_MEDIA_SPEED);
                 choice(npRow, "Media + Road Info", "cluster_np_pick:2", npStyle == NowPlayingMidLogic.STYLE_MEDIA_ROAD);
+                if (!AppSettings.feature(getContext(), AppSettings.TRACK_INFO)) note(panel, "Android Auto songs do not show: Track Info is off in Hackura Settings > General.");
             } else if (cMode != 0) {
                 optionsH(panel, 62, "Top Line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
             }
             if (exp && (cMode == 5 || cMode == 6)) {
                 LinearLayout axes = row(panel, 62);
                 cell(axes, "G-Force Axes", 21, Color.WHITE, 1.2f, null, false);
-                choice(axes, "Honda", "g_axes:0", setting("g_axes", 0) == 0);
+                choice(axes, "Standard", "g_axes:0", setting("g_axes", 0) == 0);
                 choice(axes, "Rotate 90°", "g_axes:1", setting("g_axes", 0) == 1);
             }
 
             subHeader(panel, "DURING A ROUTE");
+            if (!AppSettings.feature(getContext(), AppSettings.TURN_BY_TURN)) note(panel, "Not in use: Turn-by-Turn is off in Hackura Settings > General.");
             LinearLayout navRow = row(panel, 62);
             cell(navRow, "Show", 21, Color.WHITE, 0.8f, null, false);
             choice(navRow, "Turn Arrow", "cluster_nav_view:0", setting("cluster_nav_view", 0) == 0);

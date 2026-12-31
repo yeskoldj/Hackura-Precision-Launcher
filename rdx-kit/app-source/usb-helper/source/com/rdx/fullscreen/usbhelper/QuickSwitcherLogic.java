@@ -15,6 +15,9 @@ final class QuickSwitcherLogic {
     static final int MODE_QUICK_SWITCHER = 1; // Short press opens Quick Switcher overlay
     static final int MODE_HYBRID = 2;         // Short press cycles Hackura screens (incl. Split Screen); hold (~0.65s) opens Quick Switcher (default)
 
+    /** Same names as Cockpit Menu > Controls > Button Mode, by mode. */
+    static final String[] MODE_NAMES = {"Direct Cycle", "Quick Switcher", "Hybrid"};
+
     static final int TIMEOUT_OFF = 0;
     static final int TIMEOUT_5S = 1;
     static final int TIMEOUT_8S = 2;  // default

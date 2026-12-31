@@ -107,7 +107,7 @@ Park the car, turn ignition **ON**, and **unplug your phone**. On your Acura con
 ### Step 3 — Power-Cycle Your Car & One-Time Settings
 1. Unplug your laptop and **turn the vehicle completely OFF and back ON**.  
    *(Power-cycling automatically exits ADB and restores **CarPlay / Android Auto** USB mode — no manual switch back needed.)*
-2. When Honda's *"Non-authorized app"* popup appears on boot, tap **Dismiss** *(never tap "Remove all")*.
+2. When Acura's *"Non-authorized app"* popup appears on boot, tap **Dismiss** *(never tap "Remove all")*.
 3. In Acura settings, disable factory Android Auto for your phone: **Settings → Connections → Android Auto → [Your Phone] → Disable** *(do not disable Android Auto on your phone)*.
 4. On your Android phone, set **Settings → Apps → Hackura Launcher → Battery → Unrestricted**.
 

@@ -15,7 +15,7 @@ Inside **Cockpit Menu → Clock**, you can enable **Cluster MID** (default: **`O
 | **Speed units** | `MPH` · `KM/H` | Switches both the Cluster MID gauge and the optional Launcher Speed widget simultaneously. |
 | **MID trip** | `Off` · `Trip mi` | Keeps the left OEM distance slot completely clean (`Off`) or displays a live GPS trip odometer (`12.4 mi` / `19.8 km`). |
 
-- **Automatic Google Maps / Waze Yield:** The moment you start turn-by-turn navigation in Android Auto, Hackura automatically pauses the custom MID gauge and restores standard Honda turn arrows. When you arrive or cancel your route, your chosen MID gauge returns automatically.
+- **Automatic Google Maps / Waze Yield:** The moment you start turn-by-turn navigation in Android Auto, Hackura automatically pauses the custom MID gauge and restores standard Acura turn arrows. When you arrive or cancel your route, your chosen MID gauge returns automatically.
 - **No Phone App Update Needed:** Runs 100% on the vehicle head unit.
 
 ---

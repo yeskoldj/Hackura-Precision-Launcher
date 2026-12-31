@@ -1263,7 +1263,7 @@ function Invoke-FullAuto {
     Write-Host 'Next steps in the car:'
     Write-Host '  1. Unplug your laptop and power the car OFF and back ON.'
     Write-Host '     (Power-cycling automatically exits ADB and restores CarPlay / Android Auto USB mode.)'
-    Write-Host '  2. On the car, disable Honda stock Android Auto for your phone:'
+    Write-Host '  2. On the car, disable Acura stock Android Auto for your phone:'
     Write-Host '     Settings -> Connections -> Android Auto -> [Your Phone] -> Disable.'
     Write-Host '  3. Important - prevent factory Acura OTA updates from breaking Hackura:'
     Write-Host '     Home -> System Updates -> MENU -> Auto Download -> turn OFF/Disallow for saved Wi-Fi networks,'

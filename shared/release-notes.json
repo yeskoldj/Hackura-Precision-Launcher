@@ -212,7 +212,7 @@
     {
       "minVehicle": 48,
       "scope": "both",
-      "text": "Decoupled the welcome animation from Android Auto and launcher visibility: upgrades aa.overlay.VIDEO in-place without interrupting playback, adds Honda OEM LCD ignition detection, prevents false replays on AA/Wi-Fi reconnects, yields immediately to reverse camera & OEM safety screens, and defaults first-time installs to a vehicle-neutral Hackura Precision intro."
+      "text": "Decoupled the welcome animation from Android Auto and launcher visibility: upgrades aa.overlay.VIDEO in-place without interrupting playback, adds Acura OEM LCD ignition detection, prevents false replays on AA/Wi-Fi reconnects, yields immediately to reverse camera & OEM safety screens, and defaults first-time installs to a vehicle-neutral Hackura Precision intro."
     },
     {
       "minVehicle": 47,
@@ -227,7 +227,7 @@
     {
       "minVehicle": 44,
       "scope": "vehicle",
-      "text": "Now Playing MID v2.1 polish: replaced steppy character-shifting on Honda's static OEM top line with clean 3.5s Song Title <-> Artist alternation (word-safe trimming), paired with enlarged 98x98 Media Only artwork and spacious stacked 72x72 artwork + full-width Digital Speed."
+      "text": "Now Playing MID v2.1 polish: replaced steppy character-shifting on Acura's static OEM top line with clean 3.5s Song Title <-> Artist alternation (word-safe trimming), paired with enlarged 98x98 Media Only artwork and spacious stacked 72x72 artwork + full-width Digital Speed."
     },
     {
       "minVehicle": 42,

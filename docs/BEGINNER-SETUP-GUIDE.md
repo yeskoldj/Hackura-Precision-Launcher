@@ -47,8 +47,8 @@ On your Acura center-console touchpad / physical buttons:
 
 1. Unplug your laptop and **turn the vehicle completely OFF, wait ~10 seconds, and turn it back ON**.
    - **Good to know:** Power-cycling the Acura automatically exits ADB mode and restores **CarPlay / Android Auto** USB mode — you do **not** need to switch it back manually.
-2. When the car boots and shows Honda's *"Non-authorized app"* popup, tap **Dismiss** (*never tap "Remove all"* — that uninstalls Hackura).
-3. On the Acura screen, disable Honda's factory Android Auto for your phone so it doesn't compete with Hackura:
+2. When the car boots and shows Acura's *"Non-authorized app"* popup, tap **Dismiss** (*never tap "Remove all"* — that uninstalls Hackura).
+3. On the Acura screen, disable Acura's factory Android Auto for your phone so it doesn't compete with Hackura:
    - **Settings → Connections → Android Auto → [Your Phone] → Disable** *(do NOT disable Android Auto on your phone itself)*.
 4. Put **Hackura** on your car home screen: swipe left-to-right to **All Apps**, press and hold **Hackura**, and place it on your Home screen.
 
@@ -101,7 +101,7 @@ Pick the mode that matches how you use Android Auto:
 
 ## Step 7 — Returning to Stock Anytime (Clean Uninstall / Dealer Mode)
 
-Hackura runs as a regular overlay app without modifying Honda's factory software. To remove everything cleanly:
+Hackura runs as a regular overlay app without modifying Acura's factory software. To remove everything cleanly:
 
 - **No Laptop Needed (In the Car):** Open **`Cockpit Menu → System → Hackura Settings → Developer`** → tap **`Clean Uninstall (Dealer Mode)`** twice to confirm. It restores Wi-Fi, Accessibility, and `install_non_market_apps=0`, cleans caches, and opens Android's Uninstall prompt.
-- **From Laptop:** Double-click **`install-hackura-launcher.cmd`** → run `install-hackura-launcher.cmd vehicle-menu` → choose **Uninstall** (saves car logs first; tick *Return to stock* only if you want to clear Honda's *"Non-authorized"* history permanently).
+- **From Laptop:** Double-click **`install-hackura-launcher.cmd`** → run `install-hackura-launcher.cmd vehicle-menu` → choose **Uninstall** (saves car logs first; tick *Return to stock* only if you want to clear Acura's *"Non-authorized"* history permanently).
