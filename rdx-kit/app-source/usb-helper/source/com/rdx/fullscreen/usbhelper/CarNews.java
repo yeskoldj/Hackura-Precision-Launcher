@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 55;
+    static final int LATEST_VEHICLE_PUBLISHED = 56;
 
     static final class Highlight {
         final String id;
@@ -158,6 +158,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(56, "vehicle", "New turn arrow with distance bars (Beta), IDS Bar that keeps following the dial (Beta), MID Trip in your MPH or KM/H setting, centered 0-60 gauge and an option to rotate the G-Force axes."),
         new MinorFix(0, "phone", "Welcome Car Studio polish: displays full official Acura OEM paint names (2-line uniform swatches) with verified factory paint codes (NH-893P, R-568P, B-621P, NH-883P, NH-885M, YR-651P, plus extended OEM codes) and clear Coming Soon guidance for on-demand colors rendered by community request."),
         new MinorFix(53, "vehicle", "Built-in Wireless AA Anti-Freeze Hardening: acquires WIFI_MODE_FULL_HIGH_PERF WifiLock (with WAKE_LOCK) during P2P and active TCP AA sessions to prevent Android 5.1 Wi-Fi power-save stalls, pauses background wifi_scan_always_enabled alongside 5-min scan intervals (safely restored on stop/boot), adds IPTOS_LOWDELAY QoS + 256 KB TCP send buffer, raises default Audio Stutter Buffer to Low (32 frames), and triggers instant IDR keyframe recovery after >=2.5s Wi-Fi hiccups."),
         new MinorFix(0, "phone", "Upgraded Welcome Car Studio with live real-3D H.264 playback of the actual bundled Acura Blender animations (zero extra APK overhead), custom single-family automotive vector icons across the 4-tab bottom bar (Drive tachometer, Cockpit car, Apps grid, Settings gear), Tiger Eye Pearl (YR-651P) 3D welcome packs for both Acura RDX and TLX Type S, and on-demand support for 6 additional OEM paints (Modern Steel, Lunar Silver, Gunmetal, Fathom Blue, Canyon Bronze, White Diamond)."),
@@ -180,6 +181,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror56: New turn arrow with distance bars (Beta), IDS Bar that follows the dial (Beta), MID Trip units, centered 0-60 gauge and G-Force axes option.",
             "mirror55: Reliability release — fixes the black picture when the car starts straight into Android Auto; closes Android Auto without blocking the screen and starts the next session only after the previous one has finished; keeps the phone in use connected when an unknown device connects and hands the screen over cleanly between phones; prevents stuck touches and buttons; adds the Sleep Screen quick action; redraws Sport View and the cluster only when something changes; removes the '0.0 km' that some cars showed in Now Playing Media Only; and adds Community Diagnostics, off by default.",
             "mirror54: Consolidated Stability, Installer & Continuous Diagnostics Release — fixes P0 Interactive Feature Tour & Quick Actions NumberFormatException crash (safe OptionCommand parser + crash-isolated touch dispatch + guaranteed Back-Hold->Honda Home zero-reboot recovery); adds P1 OEM Seat/Lumbar/HVAC/Comfort popup temporary overlay yield & auto-restore (plus privacy-safe OEM_WIN_EVENT diagnostic logging); removes the red Split Screen divider seam and matches exact OEM Coolwalk 1920x720 card geometry & rounded corners; suppresses false Volume HUD popups on notification/guidance DSP preset swaps; eliminates stale YouTube/SPA album artwork on Now Playing MID track changes; adds optional Continuous Diagnostic Recording (disabled by default under Developer / Diagnostics, rotating 16/32/64 MB logs, crash-safe recovery, incident markers, strict privacy sanitization, and laptop-free Wi-Fi ZIP download/share in Hackura Launcher); and hardens Windows/Linux/macOS installers with a 120s ADB RSA authorization wait (zero kill-server loop), 8s post-RSA shell stall retry, macOS Bash 3.2 compatibility, Linux udev no-permissions guidance, and zero-JDK certificate pre-checks.",
             "mirror53: Built-in Wireless AA Anti-Freeze Hardening — adds WAKE_LOCK permission and non-reference-counted WIFI_MODE_FULL_HIGH_PERF WifiLock in both WirelessProbeService and AaSessionService (released cleanly on stop/shutdown/destroy) to prevent Android 5.1 Wi-Fi PS-Poll/DTIM sleep stalls; extends quietScans() to pause background wifi_scan_always_enabled=0 alongside 300s scan intervals (restored cleanly on stop/crash/boot); configures IPTOS_LOWDELAY (0x10) QoS + 256 KB send buffer on Wireless AA TCP sockets; changes default Audio Stutter Buffer from Off (16) to Low (32 frames); and triggers immediate pictureLost() IDR keyframe recovery when a >=2.5s Wi-Fi stall recovers.",

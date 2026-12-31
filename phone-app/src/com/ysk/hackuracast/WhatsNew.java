@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 55;
+    static final int LATEST_VEHICLE = 56;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -194,6 +194,11 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.31", "56",
+            "56|New Turn Arrow (Beta): one solid arrow in your theme color, with five distance bars that empty as you get close to the turn. Not confirmed in every car yet, so tell us how it looks on your cluster and HUD.",
+            "56|IDS Bar Tracking (Beta): the bar keeps following the dial through Snow, Comfort, Sport and Sport+ while you turn it. Individual is not supported yet.",
+            "56|Cluster & Sport Fixes: MID Trip follows your MPH or KM/H setting, the 0-60 gauge is centered, and G-Force Axes can be rotated if your meter moves the wrong way.",
+            "|Connection Doctor by Setup: choose how your phone connects and see the steps for that setup, including when you need Mobile Hotspot."},
         {"5.6.30", "55",
             "55|Android Auto Startup Black Screen Fix & Cleaner Session Closing: the picture no longer stays black when the car starts straight into Android Auto; ending Android Auto no longer blocks the car screen while it closes, and starting it again waits until the previous session has finished.",
             "55|Phone Link & Input Reliability: an unknown connection can no longer disconnect the phone in use, switching from one phone to another no longer leaves the old video on screen, and a busy moment no longer leaves a touch or button stuck.",

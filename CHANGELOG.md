@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.31** | Update from the app | **Yes: mirror56 (1-Tap Wi-Fi OTA)** — Beta: new turn arrow with distance bars and IDS Bar tracking; MID Trip units, centered 0-60 gauge, G-Force axes option & Connection Doctor by setup |
 | **5.6.30** | Update from the app | **Yes: mirror55 (1-Tap Wi-Fi OTA)** — Android Auto startup black screen fix, session closing that never blocks the car screen, phone link and input reliability, Sleep Screen & support for the future shared project address |
 | **5.6.29** | Update from the app | **Yes: mirror54 (1-Tap Wi-Fi OTA)** — P0 Feature Tour & Quick Actions freeze fix + Back-Hold zero-reboot recovery, P1 OEM seat/lumbar/climate popup yield, Pure OEM Coolwalk Split Screen (no red seam), Volume HUD notification fix, YouTube Now Playing MID artwork fix, optional Continuous Diagnostic Recording + Phone Wi-Fi ZIP export & Windows/Linux/macOS ADB RSA 120s installer overhaul |
 | **5.6.28** | Update from the app | Nothing to do if you have **mirror53** (Full Acura OEM paint names & factory paint codes in Welcome Car Studio) |
@@ -44,6 +45,17 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.31 / Vehicle mirror56] - 2026-12-30
+
+Beta release. The items marked Beta passed bench tests but have not been confirmed in a car. Install the vehicle update while parked and report what you see.
+
+- **New turn arrow (Beta):** one solid arrow in the theme color, with five distance bars that empty as the turn gets close.
+- **IDS Bar (Beta):** keeps following the dial while it is being turned, and clears the old mode if the new one cannot be read. Individual is not supported yet.
+- **MID Trip:** follows the MPH or KM/H setting.
+- **0-60 gauge:** centered.
+- **G-Force axes:** new option to rotate them if the meter moves the wrong way.
+- **Connection Doctor:** steps for each connection setup, including when Mobile Hotspot is needed.
 
 ## [Phone 5.6.30 / Vehicle mirror55] - 2026-12-30
 
