@@ -280,7 +280,7 @@ def test_full_connection_recovery_matrix():
         assert 'Acura head unit is still connected' in r.stdout
         assert 'USB debugging is not authorized yet' in r.stdout
         assert 'Detected an offline ADB device' in r.stdout
-        assert '[OK] Hackura Launcher v5.6.34' in r.stdout
+        assert '[OK] Hackura Launcher v5.6.35' in r.stdout
         st = json.loads(state.read_text(encoding='utf-8'))
         assert st.get('reconnect_calls', 0) >= 1, 'Expected automatic adb reconnect offline'
         assert all(t['serial'] != 'CARRDX01' for t in st.get('install_targets', [])), 'Must NEVER install phone app onto car!'
@@ -385,7 +385,7 @@ def test_paths_with_spaces_phone_only():
             [PWSH, '-NoLogo', '-NoProfile', '-File', str(spaced / 'install-hackura-launcher.ps1'), 'phone', '-AdbPath', str(mock_adb)],
             capture_output=True, text=True, check=True
         )
-        assert '[OK] Hackura Launcher v5.6.34' in r.stdout, r.stdout + r.stderr
+        assert '[OK] Hackura Launcher v5.6.35' in r.stdout, r.stdout + r.stderr
         st = json.loads(state.read_text(encoding='utf-8'))
         assert st['install_targets'][0]['exists'], 'APK path with spaces was mangled!'
         assert 'Hackura Precision (Test Folder) v5.6.25' in st['install_targets'][0]['apk']
@@ -405,7 +405,7 @@ def test_compat_profiles_and_ota_continuity():
     build_meta = json.loads(VEHICLE_BUILD_JSON.read_text(encoding='utf-8'))
     veh_sha = hashlib.sha256(VEHICLE_APK.read_bytes()).hexdigest().upper()
     assert veh_sha == build_meta['sha256'].upper(), 'Vehicle APK SHA-256 mismatch vs build.json'
-    assert build_meta['versionCode'] == 59
+    assert build_meta['versionCode'] == 60
     assert build_meta['universalZeroOem'] is True
     with zipfile.ZipFile(VEHICLE_APK) as zf:
         names = zf.namelist()

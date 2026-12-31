@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 59;
+    static final int LATEST_VEHICLE_PUBLISHED = 60;
 
     static final class Highlight {
         final String id;
@@ -165,6 +165,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(60, "vehicle", "The cluster keeps your navigation view for the whole route, music gets priority when the processor is busy, Android Auto Video can run at 30 fps, and a still map no longer sends you to the Acura home screen."),
         new MinorFix(59, "vehicle", "Mini Map adjusts by itself when the Android Auto map is split screen or full screen."),
         new MinorFix(58, "vehicle", "Hackura Settings is easier to follow: buttons are grouped by physical button, Turn-by-Turn is now in General, and settings that do nothing in your setup are hidden or explained."),
         new MinorFix(57, "vehicle", "Mini Map on the cluster during a route, a bigger turn arrow, and a simpler Cockpit Menu that groups the choices that replace each other."),
@@ -191,6 +192,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror60: Navigation view stays during a route, lighter Mini Map, audio priority, 60 or 30 fps Android Auto video, parked screen and volume popup fixes.",
             "mirror59: Mini Map crop follows the split screen or full screen map layout.",
             "mirror58: Hackura Settings reorganized by what each choice does, and clearer Acura wording.",
             "mirror57: Mini Map on the cluster, bigger turn arrow and a simpler Cockpit Menu.",

@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.35** | Update from the app | **Yes: mirror60 (1-Tap Wi-Fi OTA)** — navigation stays on the cluster, audio priority & lighter Android Auto video |
 | **5.6.34** | Update from the app | **Yes: mirror59 (1-Tap Wi-Fi OTA)** — Mini Map adjusts to split screen or full screen maps |
 | **5.6.33** | Update from the app | **Yes: mirror58 (1-Tap Wi-Fi OTA)** — simpler Hackura Settings, grouped by physical button |
 | **5.6.32** | Update from the app | **Yes: mirror57 (1-Tap Wi-Fi OTA)** — Mini Map on the cluster, bigger turn arrow & simpler Cockpit Menu |
@@ -48,6 +49,17 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.35 / Vehicle mirror60] - 2026-12-31
+
+- **Cluster navigation:** the Mini Map or turn arrow stays while a route is active. A short pause in the phone's guidance no longer brings back the speed gauge.
+- **Mini Map:** a smaller turn arrow, and less work for the processor: it is sent only when the map changes.
+- **Audio:** playback runs ahead of screens and menus when the processor is busy. Gaps are now measured and counted in the diagnostic log.
+- **Android Auto Video:** Smooth (60 fps) or Performance (30 fps) in Hackura Settings > General > Screen & Sound.
+- **Stuck-Screen Guard:** a still map while parked no longer sends the car to the Acura home screen.
+- **Volume popup:** stays quiet when a notification changes the volume by itself.
+- **Diagnostics:** the local log lists what uses the processor, once a minute.
+- **Known limit:** the Mini Map copies the large side of the split screen. If music is there, the cluster shows music. The car can also sit off center, depending on the app.
 
 ## [Phone 5.6.34 / Vehicle mirror59] - 2026-12-31
 
