@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 58;
+    static final int LATEST_VEHICLE_PUBLISHED = 59;
 
     static final class Highlight {
         final String id;
@@ -165,6 +165,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(59, "vehicle", "Mini Map adjusts by itself when the Android Auto map is split screen or full screen."),
         new MinorFix(58, "vehicle", "Hackura Settings is easier to follow: buttons are grouped by physical button, Turn-by-Turn is now in General, and settings that do nothing in your setup are hidden or explained."),
         new MinorFix(57, "vehicle", "Mini Map on the cluster during a route, a bigger turn arrow, and a simpler Cockpit Menu that groups the choices that replace each other."),
         new MinorFix(56, "vehicle", "New turn arrow with distance bars (Beta), IDS Bar that keeps following the dial (Beta), MID Trip in your MPH or KM/H setting, centered 0-60 gauge and an option to rotate the G-Force axes."),
@@ -190,6 +191,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror59: Mini Map crop follows the split screen or full screen map layout.",
             "mirror58: Hackura Settings reorganized by what each choice does, and clearer Acura wording.",
             "mirror57: Mini Map on the cluster, bigger turn arrow and a simpler Cockpit Menu.",
             "mirror56: New turn arrow with distance bars (Beta), IDS Bar that follows the dial (Beta), MID Trip units, centered 0-60 gauge and G-Force axes option.",

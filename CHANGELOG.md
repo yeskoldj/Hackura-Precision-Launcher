@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.34** | Update from the app | **Yes: mirror59 (1-Tap Wi-Fi OTA)** — Mini Map adjusts to split screen or full screen maps |
 | **5.6.33** | Update from the app | **Yes: mirror58 (1-Tap Wi-Fi OTA)** — simpler Hackura Settings, grouped by physical button |
 | **5.6.32** | Update from the app | **Yes: mirror57 (1-Tap Wi-Fi OTA)** — Mini Map on the cluster, bigger turn arrow & simpler Cockpit Menu |
 | **5.6.31** | Update from the app | **Yes: mirror56 (1-Tap Wi-Fi OTA)** — Beta: new turn arrow with distance bars and IDS Bar tracking; MID Trip units, centered 0-60 gauge, G-Force axes option & Connection Doctor by setup |
@@ -47,6 +48,10 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.34 / Vehicle mirror59] - 2026-12-31
+
+- **Mini Map:** the crop now follows the Android Auto layout. It detects split screen or a full screen map on every picture, with no setting. Reported by Dwing. The full screen position was calculated and is not confirmed in a car yet.
 
 ## [Phone 5.6.33 / Vehicle mirror58] - 2026-12-31
 
