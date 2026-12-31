@@ -409,7 +409,7 @@ final class DiagRecorder {
                         "logcat", "-v", "time", "-T", "1",
                         "RDX.AA:I", "RDX.SESSION:I", "RDX.AUDIO:I", "RDX.AAOVERLAY:I", "RDX.MIRROR:I",
                         "RDX.USB:I", "RDX.PERSIST:I", "RDX.WIFI:I", "RDX.OTA:I",
-                        "RDX.IDS:I", "RDX.MID:I", "RDX.LAUNCHER:I", "RDX.SETTINGS:I",
+                        "RDX.IDS:I", "RDX.MID:I", "RDX.NAV:I", "RDX.LAUNCHER:I", "RDX.SETTINGS:I",
                         "AndroidRuntime:E", "MediaCodec:W", "AudioFlinger:W", "AudioTrack:W", "*:S"
                     });
                     logcatProc = p;

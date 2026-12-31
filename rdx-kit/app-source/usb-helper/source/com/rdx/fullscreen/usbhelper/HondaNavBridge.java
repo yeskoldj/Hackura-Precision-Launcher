@@ -647,7 +647,20 @@ final class HondaNavBridge {
         worker.post(new Runnable() { public void run() {
             if (dead || stopped) return;
             try {
-                if (status == com.google.android.projection.protocol.NavigationStatus.STATUS_ACTIVE) {
+                boolean active = status == com.google.android.projection.protocol.NavigationStatus.STATUS_ACTIVE;
+                worker.removeCallbacks(guidanceEnd);
+                if (keepGuidance(aaNavActive, hasLastNavTurn)) {
+                    if (active) { // same route again, or back after a short gap: keep the turn and the map on screen
+                        Log.i(TAG, "NAV_GUIDANCE_KEPT");
+                        pushNavFrame(true);
+                        scheduleMap();
+                    } else {
+                        Log.i(TAG, "NAV_GUIDANCE_GAP status=" + status + " waitMs=" + GUIDANCE_GAP_MS);
+                        worker.postDelayed(guidanceEnd, GUIDANCE_GAP_MS);
+                    }
+                    return;
+                }
+                if (active) {
                     aaNavActive = true;
                     gaugeRunning = false;
                     worker.removeCallbacks(gaugePeriodicTick);
@@ -686,21 +699,36 @@ final class HondaNavBridge {
                         setGuidance("GUIDANCE_ON_ROUTE");
                     }
                 } else {
-                    boolean wasAa = aaNavActive;
-                    aaNavActive = false;
-                    hasLastNavTurn = false;
-                    hasLastNavDist = false;
-                    HondaNavProviderService.navActive = false;
-                    if (wantedGaugeMode > 0) {
-                        currentRouteInfo = null;
-                        syncGaugeOnWorker();
-                    } else {
-                        stopGaugeGps();
-                        if (wasAa && focused) release("phone status " + status);
-                    }
+                    endGuidance("phone status " + status);
                 }
             } catch (Throwable e) { fail("focus", e); }
         }});
+    }
+
+    /** The phone drops guidance for a moment while it recalculates or changes map app: wait before showing the gauge. */
+    static final long GUIDANCE_GAP_MS = 10000L;
+    static boolean keepGuidance(boolean wasActive, boolean hasTurn) { return wasActive && hasTurn; }
+
+    private final Runnable guidanceEnd = new Runnable() { public void run() {
+        if (dead || stopped || !aaNavActive) return;
+        endGuidance("no route");
+    }};
+
+    /** No route: hand the cluster to the chosen MID Gauge, or give it back to the car. */
+    private void endGuidance(String why) {
+        boolean wasAa = aaNavActive;
+        aaNavActive = false;
+        hasLastNavTurn = false;
+        hasLastNavDist = false;
+        HondaNavProviderService.navActive = false;
+        Log.i(TAG, "NAV_GUIDANCE_END why=" + why);
+        if (wantedGaugeMode > 0) {
+            currentRouteInfo = null;
+            syncGaugeOnWorker();
+        } else {
+            stopGaugeGps();
+            if (wasAa && focused) release(why);
+        }
     }
 
     private void setGuidance(String name) throws Exception {
@@ -854,6 +882,7 @@ final class HondaNavBridge {
         boolean wasActive = (activeBridge == this);
         if (clearActive && wasActive) activeBridge = null;
         gaugeRunning = false;
+        worker.removeCallbacks(guidanceEnd);
         if (wasActive) {
             HondaNavProviderService.liveGaugeMode = 0;
             HondaNavProviderService.navActive = false;

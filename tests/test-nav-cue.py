@@ -31,6 +31,8 @@ with tempfile.TemporaryDirectory() as t:
 bridge = (src / 'HondaNavBridge.java').read_text()
 assert bridge.count('HondaNavProviderService.navDistance = -1;') == 1
 assert 'HondaNavProviderService.navDistance = cue;' in bridge
+assert 'worker.postDelayed(guidanceEnd, GUIDANCE_GAP_MS);' in bridge and bridge.count('worker.removeCallbacks(guidanceEnd);') == 2, 'a short gap in guidance must not swap the map for the gauge'
+assert bridge.count('aaNavActive = false;') == 1, 'guidance ends in one place'
 assert 'liveKmh, navDistance)' in (src / 'HondaNavProviderService.java').read_text()
 
 # Nav views: arrow or Mini Map, default arrow, and the Mini Map never outlives its picture
