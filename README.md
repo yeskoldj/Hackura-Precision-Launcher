@@ -98,7 +98,7 @@ Park the car, turn ignition **ON**, and **unplug your phone**. On your Acura con
 ### Step 2 — Plug In & Double-Click `install-hackura-launcher.cmd`
 > **Important:** Double-click **`install-hackura-launcher.cmd`** *(do **not** double-click `.ps1` — Windows opens `.ps1` in Notepad)*. No Admin rights and no PowerShell commands needed.
 
-1. Download and extract **`Hackura-Precision-Launcher-v5.6.7-mirror35.zip`** from [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) (e.g., to `C:\Hackura`).
+1. Open the latest version in [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest), download **`Source code (zip)`** under *Assets* and extract it (e.g., to `C:\Hackura`). It includes the installer and both apps. *(The two `.apk` files are for updates, they do not include the installer.)*
 2. Connect your laptop with a **USB data cable** to the **center-console Android Auto / CarPlay USB port** and tap **Allow** on the car's RSA prompt if shown.
 3. Double-click **`install-hackura-launcher.cmd`**:
    - **Stage 1 (~10 seconds):** Runs `Check → Compat → StageUniversal → Install` on your Acura automatically.
@@ -152,7 +152,7 @@ Works on any Android phone (no *Wi-Fi Sharing* required):
 
 ### Setup C — Built-In Hackura Wireless AA (No Dongle, No Hotspot)
 1. On the car (**`Cockpit Menu → System → Hackura Settings`**): turn **`Wireless Android Auto` ON**.
-2. Pair Bluetooth (`HandsFreeLink`) and leave phone Wi-Fi on.
+2. Pair Bluetooth (`HandsFreeLink`), leave phone Wi-Fi **ON** and turn **Mobile Hotspot OFF** (running both can make Android Auto choppy).
 3. In **Hackura Launcher**: confirm **`Receiver IPv4`** is **`192.168.49.1`** / port **`5299`**, tap **`Link Car BT`** (`HandsFreeLink`), and tap **`▶ Connect Hands-Free Standby (Precision Launcher)`**.
 
 ---
@@ -162,6 +162,8 @@ Works on any Android phone (no *Wi-Fi Sharing* required):
 Updating preserves **all settings, themes, clocks, wallpapers, profiles, and phone pairings**.
 
 - **Phone App (`Hackura Launcher`):** Open **Hackura Launcher → Updates → Check for updates** (1-tap self-update from GitHub Releases).
+- **Update the phone first, then the vehicle.** Install the vehicle update while parked.
+- **The project will move to `HackuraProject/hackura`.** Update to **v5.6.30 or newer** before the move. Older phone apps only accept updates from the current address and would need one manual install afterwards.
 - **Vehicle over Wi-Fi (`mirror35+`):** **Hackura Launcher** automatically detects new `HackuraVehicle-mirrorXX.apk` releases on GitHub. Tap **`Download & Update Vehicle to mirrorXX (Wi-Fi)`** while connected in Standby, then confirm **Install** on your Acura screen in **`Cockpit Menu → System → Updates`** (while parked).
 - **Upgrading from legacy `owner-key` builds (`mirror16`–`mirror34`):** Run `install-hackura-launcher.cmd vehicle` (Windows) or `./install-hackura-launcher.sh vehicle` (Linux) once — the installer lets you switch once to Universal Zero-OEM (recommended for 1-tap Wi-Fi OTA forever) or keep your legacy `owner-key` in-place.
 
@@ -176,6 +178,7 @@ Updating preserves **all settings, themes, clocks, wallpapers, profiles, and pho
 | **`adb` shows `unauthorized` or car not found** | Re-enter ADB mode with the **3-button combo** (`Back + Home + Side-Panel` → bottom option → hold all 3 again → `USB Mode` → `ADB`), use the center-console AA/CarPlay port with a data cable, and tap **Allow** on the car screen. |
 | **`Compat` did not match** | Do **not** force-install. Open an issue with the saved report from `rdx-kit/installer/reports/`. |
 | **Phone won't connect (`No route to host` / VPN / Tailscale)** | Confirm the car is connected to your hotspot and verify the IP in **`Cockpit Menu → System`** (*Connectivity*). With Tailscale/VPN, enable **Allow LAN access** or exclude **Hackura Launcher** in Split Tunneling. |
+| **Wireless AA is choppy or laggy** | **Setup C** (built-in Wireless AA): turn the phone's **Mobile Hotspot OFF** and keep Wi-Fi **ON**, connected to the car's `DIRECT-…` network. The hotspot can compete with that connection. **Setups A and B:** keep the hotspot **ON**, Hackura Launcher uses it to reach the car. |
 | **Audio stutters on built-in Wireless AA** | Known head-unit Wireless AA quirk — switch to **Setup A** (wireless dongle + `USB Only` + hotspot) or **Setup B** (wired USB + hotspot) for drop-free audio. |
 | **Returning to stock / dealership visit** | Open **`Cockpit Menu → System → Hackura Settings → Developer → Clean Uninstall (Dealer Mode)`** (2-tap confirm, no laptop needed) — or run `install-hackura-launcher.cmd vehicle-menu` → **Uninstall**. |
 
@@ -215,14 +218,17 @@ chmod +x install-hackura-launcher.sh
 - **1-Tap Voice Search & Audio Sync:** Tap **Voice** (phone or car HUD) to search inside whichever app is open on screen. Adjust **Audio sync** live (default `180 ms`) if video and Bluetooth/AA audio drift.
 - **Custom Wallpaper:** Tap **`Cockpit Menu → Appearance → Receive Photo`** on the car (2-minute window), then **Choose wallpaper → Send photo** on your phone.
 - **Mode 2 (Screen Mirror Fallback):** Expand *Advanced & Native App Fallback* for native-only or strict Widevine L1 apps; enable *Hackura Launcher Touch Control* in Android Accessibility once.
+- **Community Diagnostics (optional, off by default):** tap **Share diagnostics → Accept** to send a small numeric summary that helps find freezes and disconnects. No VIN, location, messages or log files. Stop or delete it anytime. Details: [`community/README.md`](community/README.md).
+- **Sleep Screen:** a Quick Action that turns the Hackura home screen black. Tap or press Back to wake it.
 
 ### Legacy `owner-key` Upgrade Note (`mirror26`–`mirror31`)
 If upgrading from an older per-owner build gives `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, copy your old `rdx-kit/owner-key/` (`owner-signing.p12` + `owner-signing.pass`) into `%LOCALAPPDATA%\Hackura\owner-key\` (Windows) or `~/.config/hackura/owner-key/` (Linux/macOS), then run `vehicle`. **Never share or commit private signing keys.**
 
-### Host Verification Suite (9 Suites, JDK 17 + `pwsh`)
+### Host Verification Suite (JDK 17, `pwsh` and Node.js)
 ```bash
-python3 tests/test-connection.py && python3 tests/test-cockpit.py && python3 tests/test-frame-delay.py && python3 tests/test-whats-new.py && python3 tests/test-signing-persistence.py && python3 tests/test-sport-cockpit-telemetry.py && python3 tests/test-vehicle-ota.py && python3 tests/test-base-stability.py && python3 tests/test-windows-installer.py
+for t in tests/test-*.py; do python3 "$t" || echo "FAILED: $t"; done
 ```
+*(Signing checks need the maintainer's private release key, which is never in this repository.)*
 
 </details>
 

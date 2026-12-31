@@ -12,6 +12,15 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Shipped & Completed
 
+### `v5.6.30-mirror55`
+- **Reliability:** Android Auto startup black screen, session closing that keeps the car screen responsive, steadier phone link and no stuck touches or buttons.
+- **Cluster:** empty distance in Now Playing `Media Only` instead of `0.0 km` (awaiting community confirmation), and fewer redraws in Sport View and the MID.
+- **Sleep Screen** quick action and optional **Community Diagnostics** (one tap, no codes, off by default).
+- **Bridge release:** the phone app accepts updates from both the current address and `HackuraProject/hackura`.
+
+### `v5.6.26` to `v5.6.29-mirror54`
+- 3D Welcome Car Studio with Acura paint names and codes, built-in Wireless AA anti-freeze hardening, Feature Tour and Quick Actions freeze fix, OEM seat and climate popup yield, Continuous Diagnostic Recording with ZIP export. See [CHANGELOG.md](CHANGELOG.md).
+
 ### `v5.6.25-mirror52`
 - **Startup USB Permission Reliability Fix (`mirror52`):** Fixes the recurring `UsbConfirmActivity` startup popup with boot-time scan, two-phase verified Use-by-Default checkbox commit (`usb_device_manager.xml` persistence), overlay yield & Welcome deferral for focus-free manual confirmation, duplicate `requestPermission` suppression, and post-OTA accessibility re-bind (`versionCode 52` preserves clean OTA continuity over reserved private builds `50`/`51`).
 - **Precision 4-Tab Phone App Redesign (`v5.6.25`):** Thumb-zone bottom navigation (`Drive / Cockpit / Apps / Settings`), Progressive Welcome Car Studio (Model → model-specific OEM paint swatches → Animation + live studio preview), Contextual Update Hierarchy (Phone Step 1 → Vehicle Step 2, calm compact state when current), non-clipping category tabs, consistent toggles, and progressive disclosure for advanced/network controls.
@@ -65,18 +74,28 @@ This document tracks shipped releases, active roadmap milestones, known issues, 
 
 ## Upcoming Coordinated Releases
 
+### Move to the Shared Project (`HackuraProject/hackura`)
+1. Publish `v5.6.30`, which accepts both addresses.
+2. Give the community time to update.
+3. Allow the new repository to send release notifications.
+4. Transfer this repository, keeping the same signing key. The old repository name must never be reused.
+5. Bring in Jono's `RDX-ReverseEngineering-public` history with full credit.
+6. Publish a small release from the new address to confirm updates and notifications.
+
 ### Next Milestone — Native `$0` Sport Cockpit & Cluster MID Expansion
 *Strict rule: never display estimated or unsupported values as genuine OEM data.*
 - **Visual Speed Limit & Route Weather:** Expanded native speed-limit sign rendering in the 120×120 MID (from verified OEM nav info) + phone-synced exterior weather widget for Launcher & MID top line.
 - **Native Climate & Additional OEM Investigation:** Audit remaining unprotected Honda/Acura broadcasts (`com.honda.auto.*`) on `gen1CBD_HS` for genuine read-only climate/vehicle state.
 
-### Future Research Only — Bluetooth OBD-II Integration
-*Research-only phase: no hardware purchase or app dependencies until adapter testing begins.*
+### Research — Bluetooth OBD-II Integration
+*First read-only test done on a 2021 RDX with a low-cost Bluetooth LE adapter. No release date. Findings: [docs/CLUSTER-TELEMETRY-ROADMAP.md](docs/CLUSTER-TELEMETRY-ROADMAP.md).*
 - Target architecture: read-only ELM327 / OBDLink Bluetooth provider feeding the existing `TelemetryBus` (RPM, shift indicator, Turbo Boost PSI for 2.0T/3.0T, Coolant/Oil/IAT temperatures, battery voltage, throttle %, read-only DTC viewer in Sport View).
 
 ---
 
 ## Known Issues & Limitations
+- **Choppy built-in Wireless AA with the phone hotspot on:** a community member reported it was smooth again after the hotspot stopped competing with the car's Wi-Fi. Turn the hotspot off in Setup C only.
+- **Android Auto session that never finishes closing:** Hackura will not open a second one on top. Restart the head unit if Android Auto does not reconnect.
 - **Legacy `owner-key` → Universal Zero-OEM Migration:** Cars running pre-`mirror35` per-owner signed builds require one final USB laptop install (press `Y` at Step 3/4) to switch signing certificates; all subsequent releases update over Wi-Fi OTA with 1 tap.
 - **Single-Touch Hardware Pad:** The Acura True Touchpad Interface reports a single contact point; multi-touch gestures are unsupported by hardware.
 - **Factory Acura OTA:** Owners must disable Acura factory Auto Download (`System Updates → MENU → Auto Download OFF`) to prevent OEM updates from modifying `/system`.

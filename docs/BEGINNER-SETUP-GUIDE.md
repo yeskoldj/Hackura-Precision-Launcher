@@ -9,7 +9,7 @@ This step-by-step guide is written for **everyday Acura RDX (2019–2021) and TL
 
 ## Step 1 — Download & Unzip on Windows
 
-1. Go to [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) and download **`Hackura-Precision-Launcher-v5.6.7-mirror35.zip`**.
+1. Go to [**Releases**](https://github.com/yeskoldj/Hackura-Precision-Launcher/releases/latest) and, under *Assets*, download **`Source code (zip)`**. It includes the installer and both apps. *(The two `.apk` files are for updates, they do not include the installer.)*
 2. Right-click the ZIP file → **Extract All…** into a simple folder (for example `C:\Hackura`).
 3. Make sure you have an ordinary **USB data cable** (a cable that transfers files, not a charge-only cable).
 
@@ -94,7 +94,7 @@ Pick the mode that matches how you use Android Auto:
 
 ### Alternative: Built-In Hackura Wireless AA (No Dongle, No Hotspot)
 1. On the car (**`Cockpit Menu → System → Hackura Settings`**), turn **`Wireless Android Auto` ON**.
-2. Pair Bluetooth (**`HandsFreeLink`**) and leave phone Wi-Fi on.
+2. Pair Bluetooth (**`HandsFreeLink`**), leave phone Wi-Fi **ON** and turn **Mobile Hotspot OFF** (running both can make Android Auto choppy).
 3. In **Hackura Launcher**, confirm **`Receiver IPv4`** is **`192.168.49.1`** / port **`5299`**, tap **`Link Car BT`** (`HandsFreeLink`), and tap **`▶ Connect Hands-Free Standby (Precision Launcher)`**.
 
 ---
