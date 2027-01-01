@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.38** | Update from the app | **Yes: mirror63 (1-Tap Wi-Fi OTA)** — Community Diagnostics with optional detail and a reporter code |
 | **5.6.37** | Update from the app | **Yes: mirror62 (1-Tap Wi-Fi OTA)** — video catches up with the sound after a connection pause |
 | **5.6.36** | Update from the app | **Yes: mirror61 (1-Tap Wi-Fi OTA)** — Match Drive Mode, Mini Map position and zoom, quiet start |
 | **5.6.35** | Update from the app | **Yes: mirror60 (1-Tap Wi-Fi OTA)** — navigation stays on the cluster, audio priority & lighter Android Auto video |
@@ -51,6 +52,12 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.38 / Vehicle mirror63] - 2027-01-01
+
+- **Community Diagnostics:** people who already share choose **Share more** or **Keep as is**. The new detail covers Acura model, connection type, processor use and how long Android Auto, phone video, split screen and the Mini Map were in use.
+- **Reporter code:** the phone shows a short code that identifies your reports without saying who you are. Adding your name is optional and off by default.
+- **Privacy:** still no app, song or video names, VIN, location, messages, contacts or log files.
 
 ## [Phone 5.6.37 / Vehicle mirror62] - 2027-01-01
 

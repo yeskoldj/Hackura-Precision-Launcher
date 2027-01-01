@@ -9,7 +9,7 @@ import java.util.List;
  */
 final class CarNews {
     static final int SCHEMA_VERSION = 1;
-    static final int LATEST_VEHICLE_PUBLISHED = 62;
+    static final int LATEST_VEHICLE_PUBLISHED = 63;
 
     static final class Highlight {
         final String id;
@@ -165,6 +165,7 @@ final class CarNews {
     };
 
     static final MinorFix[] MINOR_FIXES = {
+        new MinorFix(63, "both", "Community Diagnostics can share more detail, only if you accept: Acura model, how you connect and which features were in use. Your phone shows a reporter code, and adding your name is optional."),
         new MinorFix(62, "both", "YouTube and other video catches up with the sound after a connection pause instead of staying seconds behind. Update the phone app and the vehicle."),
         new MinorFix(61, "vehicle", "Match Drive Mode reads Snow, Comfort, Sport and Sport+ and can color the whole launcher, the Mini Map can move left and zoom in, and apps no longer open by themselves when the car starts."),
         new MinorFix(60, "vehicle", "The cluster keeps your navigation view for the whole route, music gets priority when the processor is busy, Android Auto Video can run at 30 fps, and a still map no longer sends you to the Acura home screen."),
@@ -194,6 +195,7 @@ final class CarNews {
     /** Full technical changelog kept accessible separately from the Highlights view. */
     static final String[][] PAGES = {
         {"Technical Changelog",
+            "mirror63: Community Diagnostics with optional detail, a reporter code and an optional name.",
             "mirror62: Video catches up with the sound after a connection pause (shorter queues, jumps to the newest picture).",
             "mirror61: Match Drive Mode for the launcher and cluster gauges, Mini Map position and zoom, apps wait for a tap when the car starts.",
             "mirror60: Navigation view stays during a route, lighter Mini Map, audio priority, 60 or 30 fps Android Auto video, parked screen and volume popup fixes.",

@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 62;
+    static final int LATEST_VEHICLE = 63;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -201,6 +201,9 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.38", "63",
+            "63|More Helpful Diagnostics: if you share diagnostics, you can now choose to include your Acura model, how you connect and which features were in use. Keep as is if you prefer.",
+            "|Reporter Code: Community Diagnostics shows a short code you can give us so we can find your reports. Adding your name is optional."},
         {"5.6.37", "62",
             "62|Video Catches Up: after a connection pause, YouTube and other video jumps to the newest picture instead of staying seconds behind the sound."},
         {"5.6.36", "61",
