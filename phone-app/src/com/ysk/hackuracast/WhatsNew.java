@@ -8,7 +8,7 @@ final class WhatsNew {
     /** Shared schema version synchronized with shared/release-notes.json & vehicle CarNews.java. */
     static final int SCHEMA_VERSION = 1;
     /** Newest vehicle version published when this app was built. */
-    static final int LATEST_VEHICLE = 64;
+    static final int LATEST_VEHICLE = 65;
 
     static final class Highlight {
         final String id, title, summary, howTo, settingsPath, icon, scope, minPhone;
@@ -201,6 +201,10 @@ final class WhatsNew {
 
     /** version, vehicle version published with it ("" = phone app only), then its notes. */
     private static final String[][] NOTES = {
+        {"5.6.40", "65",
+            "65|Seat Adjustment on Screen: Hackura steps aside while Acura shows the lumbar or seat adjustment and comes back on its own.",
+            "65|G-Meter Set Zero: park on level ground and tap Set Zero in Sport View. G-Force Axes now has four directions.",
+            "65|Gauge Position: move the cluster gauge to the right if it does not line up with the title above it."},
         {"5.6.39", "64",
             "64|Automatic Logs: accept once and your phone sends technical logs from the car on its own, so we can find the cause of audio cuts and freezes. App names, addresses and text are removed first. Keep as is if you prefer."},
         {"5.6.38", "63",

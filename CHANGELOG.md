@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.40** | Update from the app | **Yes: mirror65 (1-Tap Wi-Fi OTA)** — seat adjustment over the launcher, G-meter Set Zero, cluster Gauge Position |
 | **5.6.39** | Update from the app | **Yes: mirror64 (1-Tap Wi-Fi OTA)** — Automatic logs for Community Diagnostics, only if you accept |
 | **5.6.38** | Update from the app | **Yes: mirror63 (1-Tap Wi-Fi OTA)** — Community Diagnostics with optional detail and a reporter code |
 | **5.6.37** | Update from the app | **Yes: mirror62 (1-Tap Wi-Fi OTA)** — video catches up with the sound after a connection pause |
@@ -53,6 +54,12 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.40 / Vehicle mirror65] - 2027-01-01
+
+- **Seat adjustment:** Hackura steps aside while Acura shows the lumbar or seat adjustment for either front seat, and comes back when it closes.
+- **G-meter:** **Set Zero** in Sport View removes the reading a parked car shows. **G-Force Axes** offers Standard, 90°, 180° and 270° whatever the cluster shows.
+- **Cluster:** **Gauge Position** moves the gauge to the right when it does not line up with the title above it.
 
 ## [Phone 5.6.39 / Vehicle mirror64] - 2027-01-01
 
