@@ -1,5 +1,6 @@
 import {DatabaseSync} from 'node:sqlite'
 import {readFileSync} from 'node:fs'
+import {gzipSync,gunzipSync} from 'node:zlib'
 import assert from 'node:assert/strict'
 import worker,{digest} from './worker.mjs'
 const db = new DatabaseSync(':memory:')
@@ -79,6 +80,28 @@ await send(403,{name:'Other'},z,'POST','name')
 await send(204,null,z,'DELETE')
 assert.equal(db.prepare('SELECT count(*) n FROM names').get().n,0)
 await send(403,null,z,'POST','join')
+// Recordings: only gzip from participants, once each, with caps, gone with the person or after 30 days.
+const y='4'.repeat(64), gz=new Uint8Array(gzipSync('# mirror64\nSYS_HB'))
+async function log(status,name='20270101-151500-s001',data=gz,key=y,type='application/gzip',mirror='64') {
+ const res=await worker.fetch(new Request('https://unit.test/v1/log',{method:'POST',body:data,headers:{Authorization:'Bearer '+key,
+   'Content-Length':String(data.length),'Content-Type':type,'X-Hackura-File':name,'X-Hackura-Mirror':mirror}}),env)
+ assert.equal(res.status,status)
+}
+await log(403)
+await send(204,null,y,'POST','join')
+await log(204)
+await log(409)
+assert.equal(gunzipSync(db.prepare('SELECT data FROM logs').get().data).toString(),'# mirror64\nSYS_HB')
+await log(400,'../x'); await log(400,'20270101-151500-s002',new TextEncoder().encode('plain text'))
+await log(400,'20270101-151500-s002',gz,y,'application/gzip','x'); await log(415,'20270101-151500-s002',gz,y,'text/plain')
+await log(413,'20270101-151500-s002',new Uint8Array(204801))
+db.exec('UPDATE log_days SET bytes=12582912'); await log(507,'20270101-151500-s002')
+db.exec('UPDATE log_days SET bytes=0'); await log(204,'20270101-151500-s002')
+db.exec("UPDATE logs SET at=0 WHERE name LIKE '%s001'"); await worker.scheduled(null,env)
+assert.equal(db.prepare('SELECT count(*) n FROM logs').get().n,1)
+await send(405,null,y,'DELETE','log')
+await send(204,null,y,'DELETE')
+assert.equal(db.prepare('SELECT count(*) n FROM logs').get().n,0)
 env.LIMIT.limit=async()=>({success:false})
 await send(429)
 console.log('PASS: open joining and its caps, schema, size, deduplication, privacy, expiry, deletion and throttling')

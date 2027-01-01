@@ -32,9 +32,45 @@ export async function digest(token) {
   const bytes = await crypto.subtle.digest('SHA-256',new TextEncoder().encode(token))
   return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('')
 }
+/** The announced bytes, or the status to answer with. */
+async function body(req,max) {
+  const size = Number(req.headers.get('Content-Length'))
+  if (!(size > 0 && size <= max) || !req.body) return 413
+  const reader = req.body.getReader()
+  const bytes = new Uint8Array(size)
+  let pos = 0
+  for (;;) {
+    const {done,value} = await reader.read()
+    if (done) break
+    if (pos+value.length>size) {await reader.cancel(); return 413}
+    bytes.set(value,pos)
+    pos += value.length
+  }
+  return pos === size ? bytes : 400
+}
+const LOG_MAX = 204800, DAY_MAX = 12*1024*1024, PERSON_MAX = 300
+/** 204 saved, 409 already here, 507 full for today, 403 not a participant. */
+async function saveLog(req,env,owner) {
+  const name = req.headers.get('X-Hackura-File') || '', mirror = Number(req.headers.get('X-Hackura-Mirror'))
+  if (req.headers.get('Content-Type') !== 'application/gzip' || req.headers.has('Content-Encoding')) return reply(415)
+  if (!/^\d{8}-\d{6}-s\d{3,4}$/.test(name) || !Number.isSafeInteger(mirror) || mirror < 1 || mirror > 9999) return reply(400)
+  const person = await env.DB.prepare(`SELECT (SELECT count(*) FROM logs WHERE owner=?1) n, EXISTS(SELECT 1 FROM logs WHERE owner=?1 AND name=?2) same,
+    coalesce((SELECT bytes FROM log_days WHERE day=unixepoch()/86400),0) used
+    FROM invites WHERE digest=?1 AND expires>unixepoch() AND digest NOT IN (SELECT digest FROM blocked)`).bind(owner,name).first()
+  if (!person) return reply(403)
+  if (person.same) return reply(409)
+  const bytes = await body(req,LOG_MAX)
+  if (typeof bytes === 'number') return reply(bytes)
+  if (bytes[0] !== 0x1f || bytes[1] !== 0x8b) return reply(400)
+  if (person.n >= PERSON_MAX || person.used+bytes.length > DAY_MAX) return reply(507)
+  await env.DB.batch([
+    env.DB.prepare('INSERT INTO log_days VALUES(unixepoch()/86400,?) ON CONFLICT(day) DO UPDATE SET bytes=bytes+excluded.bytes').bind(bytes.length),
+    env.DB.prepare('INSERT INTO logs VALUES(?,?,unixepoch(),?,?) ON CONFLICT DO NOTHING').bind(owner,name,mirror,bytes)])
+  return reply(204)
+}
 async function handle(req,env) {
   const url = new URL(req.url)
-  if (url.protocol !== 'https:' || !['/v1/report','/v1/join','/v1/name'].includes(url.pathname) || url.search) return reply(404)
+  if (url.protocol !== 'https:' || !['/v1/report','/v1/join','/v1/name','/v1/log'].includes(url.pathname) || url.search) return reply(404)
   if (!['POST','DELETE'].includes(req.method)) return reply(405)
   if (!(await env.LIMIT.limit({key:req.headers.get('CF-Connecting-IP') || 'unknown'})).success) return reply(429)
   const token = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get('Authorization') || '')
@@ -50,6 +86,7 @@ async function handle(req,env) {
       ON CONFLICT(digest) DO UPDATE SET expires=excluded.expires`).bind(owner).run()
     return reply(joined.meta.changes ? 204 : 429)
   }
+  if (url.pathname === '/v1/log') return req.method === 'POST' ? saveLog(req,env,owner) : reply(405)
   if (req.method === 'DELETE') {
     if (url.pathname === '/v1/name') {
       await env.DB.prepare('DELETE FROM names WHERE owner=?').bind(owner).run()
@@ -59,19 +96,8 @@ async function handle(req,env) {
     return reply(204)
   }
   if (req.headers.get('Content-Type') !== 'application/json' || req.headers.has('Content-Encoding')) return reply(415)
-  const size = Number(req.headers.get('Content-Length'))
-  if (!(size > 0 && size <= 1024) || !req.body) return reply(413)
-  const reader = req.body.getReader()
-  const bytes = new Uint8Array(size)
-  let pos = 0
-  for (;;) {
-    const {done,value} = await reader.read()
-    if (done) break
-    if (pos+value.length>size) {await reader.cancel(); return reply(413)}
-    bytes.set(value,pos)
-    pos += value.length
-  }
-  if (pos !== size) return reply(400)
+  const bytes = await body(req,1024)
+  if (typeof bytes === 'number') return reply(bytes)
   let data
   try { data=JSON.parse(new TextDecoder().decode(bytes)) } catch {return reply(400)}
   if (url.pathname === '/v1/name') {
@@ -98,6 +124,8 @@ export default {
   async fetch(req,env) {try {return await handle(req,env)} catch {return reply(503)}},
   async scheduled(event,env) {
     await env.DB.batch([env.DB.prepare('DELETE FROM reports WHERE bucket <= unixepoch()/300-8640'),
+      env.DB.prepare('DELETE FROM logs WHERE at<=unixepoch()-2592000'),
+      env.DB.prepare('DELETE FROM log_days WHERE day<unixepoch()/86400-1'),
       env.DB.prepare('DELETE FROM invites WHERE expires<=unixepoch()')])
   }
 }

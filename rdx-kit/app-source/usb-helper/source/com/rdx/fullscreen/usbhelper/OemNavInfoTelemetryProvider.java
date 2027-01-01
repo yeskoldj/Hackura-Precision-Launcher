@@ -153,7 +153,7 @@ public final class OemNavInfoTelemetryProvider implements TelemetryProvider {
                         boolean validLimit = limit > 0 && limit <= 200;
                         bus.publish(TelemetrySample.CH_SPEED_LIMIT, TelemetrySample.SRC_NATIVE_OEM,
                             limit, isKmh ? 1d : 0d, now, STALE_ROAD_MS, validLimit, false);
-                        Log.i(TAG, "OEM_ROAD street=" + street + " limit=" + limit + " unit=" + unitStr);
+                        Log.i(TAG, "OEM_ROAD streetLen=" + (street == null ? 0 : street.length()) + " limit=" + limit + " unit=" + unitStr);
                     }
                     return null;
                 }

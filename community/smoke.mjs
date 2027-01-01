@@ -1,6 +1,7 @@
 // Operator-only synthetic end-to-end smoke. No participant data.
 import {execFileSync} from 'node:child_process'
 import {randomBytes} from 'node:crypto'
+import {gzipSync} from 'node:zlib'
 import {digest} from './worker.mjs'
 import assert from 'node:assert/strict'
 const base='https://hackura-community.yeskoldj.workers.dev/v1/'
@@ -25,7 +26,12 @@ try {
  await check('name','POST',400,{name:'a@b.co'})
  db("UPDATE reports SET bucket=bucket-1 WHERE owner='"+id+"'")
  await check('report','POST',204,{...report,v:2,samples:6,cpuavg:4,own:1,aa:6,wifi:0,video:0,split:0,map:0,fps:60,late:0,model:1,link:1,net:2,bt:1})
+ const gz=gzipSync('# mirror1 synthetic')
+ const put=await fetch(base+'log',{method:'POST',redirect:'error',body:gz,headers:{Authorization:'Bearer '+token,'Content-Type':'application/gzip','X-Hackura-File':'20270101-000000-s001','X-Hackura-Mirror':'1'}})
+ console.log('log POST',put.status); assert.equal(put.status,204)
+ assert.equal(db("SELECT hex(data) h FROM logs WHERE owner='"+id+"'")[0].h,gz.toString('hex').toUpperCase())
  await check('report','DELETE',204)
+ assert.equal(db("SELECT count(*) AS n FROM logs WHERE owner='"+id+"'")[0].n,0)
  await check('report','POST',403,report)
  assert.equal(db("SELECT count(*) AS n FROM reports WHERE owner='"+id+"'")[0].n,0)
  console.log('PASS: synthetic record saved and deleted. Test ID removed.')

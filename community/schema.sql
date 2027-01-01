@@ -12,6 +12,15 @@ CREATE TABLE IF NOT EXISTS names (
 );
 -- Kept apart so that deleting and joining again does not lift a block.
 CREATE TABLE IF NOT EXISTS blocked (digest TEXT PRIMARY KEY);
+-- Filtered recordings, only from people who accepted sending them. Compressed by the car.
+CREATE TABLE IF NOT EXISTS logs (
+  owner TEXT NOT NULL REFERENCES invites(digest) ON DELETE CASCADE,
+  name TEXT NOT NULL, at INTEGER NOT NULL, mirror INTEGER NOT NULL, data BLOB NOT NULL CHECK(length(data)<=204800),
+  PRIMARY KEY(owner,name)
+);
+CREATE INDEX IF NOT EXISTS logs_at ON logs(at);
+-- Bytes accepted per UTC day, so a flood cannot fill the free database.
+CREATE TABLE IF NOT EXISTS log_days (day INTEGER PRIMARY KEY, bytes INTEGER NOT NULL);
 CREATE INDEX IF NOT EXISTS recent ON reports(bucket);
 CREATE VIEW IF NOT EXISTS daily AS SELECT
  date(bucket*300,'unixepoch') AS day, json_extract(payload,'$.mirror') AS mirror,

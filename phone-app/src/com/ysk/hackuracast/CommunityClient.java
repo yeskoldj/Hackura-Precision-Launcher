@@ -18,7 +18,7 @@ import javax.crypto.spec.GCMParameterSpec;
 import javax.net.ssl.HttpsURLConnection;
 import org.json.JSONObject;
 
-/** Opt-in only. This path accepts a fixed numeric summary, never a file or a log line. */
+/** Opt-in only. Numbers always; recordings already filtered by the car only for people who accepted them. */
 final class CommunityClient {
     private static final String API="https://hackura-community.yeskoldj.workers.dev/v1/";
     private static final String ALIAS="hackura.community.v1";
@@ -36,7 +36,13 @@ final class CommunityClient {
     static void videoLate(int n){late.addAndGet(n);}
     /** Accepted the text that lists the usage times. Earlier participants keep the first report until they do. */
     static boolean detailed(Context c){return prefs(c).getBoolean("detailV2",false);}
-    static boolean asked(Context c){return prefs(c).getBoolean("detailAsked",false);}
+    static boolean asked(Context c){return prefs(c).getBoolean("filesAsked",false);}
+    /** Accepted sending the recordings of the car. Separate from the numbers and off until accepted. */
+    static boolean files(Context c){return prefs(c).getBoolean("filesV1",false);}
+    private static final java.util.regex.Pattern LOG_NAME=java.util.regex.Pattern.compile("sess-(\\d{8}-\\d{6}-s\\d{3,4})-share-([0-9A-F]{6})\\.log");
+    /** Recording the car offers, the one being moved, and the one the service already has. */
+    private static String logOffered="", logDone="";
+    private static long logWait;
     static String code(Context c){return prefs(c).getString("code","");}
     static String sharedName(Context c){return prefs(c).getString("name","");}
     /** A first name or nickname. Same rule as the service, so no email, phone number or link leaves the phone. */
@@ -46,10 +52,12 @@ final class CommunityClient {
             && n.replaceAll("[^\\p{N}]","").length()<5 && !n.matches(".*\\.\\p{L}.*") ? n : "";
     }
     /** What a participant chose. Empty name = no name. */
-    static synchronized void choose(Context ctx,boolean detail,String name){
+    static synchronized void choose(Context ctx,boolean detail,boolean files,String name){
         Context c=ctx.getApplicationContext();
-        prefs(c).edit().putBoolean("detailV2",detail).putBoolean("detailAsked",true)
+        prefs(c).edit().putBoolean("detailV2",detail).putBoolean("filesV1",files).putBoolean("filesAsked",true)
             .putString("name",cleanName(name)).putBoolean("nameSent",false).commit();
+        if (!files) logOffered="";
+        nextPoll=0;
         IO.execute(()->syncName(c));
     }
     private static void syncName(Context c){
@@ -96,17 +104,20 @@ final class CommunityClient {
         return cached;
     }
     private static int request(String path,String method,String token,String data) throws Exception {
+        return request(path,method,token,data==null?null:data.getBytes("UTF-8"),null,0);
+    }
+    private static int request(String path,String method,String token,byte[] bytes,String file,int mirror) throws Exception {
         HttpsURLConnection conn=(HttpsURLConnection)new URL(API+path).openConnection();
         try {
             conn.setInstanceFollowRedirects(false);
             conn.setUseCaches(false);
-            conn.setConnectTimeout(8000); conn.setReadTimeout(8000);
+            conn.setConnectTimeout(8000); conn.setReadTimeout(file==null?8000:20000);
             conn.setRequestMethod(method);
             conn.setRequestProperty("Authorization","Bearer "+token);
-            if (data!=null) {
-                byte[] bytes=data.getBytes("UTF-8");
+            if (bytes!=null) {
                 conn.setDoOutput(true);
-                conn.setRequestProperty("Content-Type","application/json");
+                conn.setRequestProperty("Content-Type",file==null?"application/json":"application/gzip");
+                if (file!=null) { conn.setRequestProperty("X-Hackura-File",file); conn.setRequestProperty("X-Hackura-Mirror",String.valueOf(mirror)); }
                 conn.setFixedLengthStreamingMode(bytes.length);
                 try (OutputStream out=conn.getOutputStream()){out.write(bytes);}
             }
@@ -114,7 +125,7 @@ final class CommunityClient {
         } finally {conn.disconnect();}
     }
     /** One tap: this phone makes its own random ID, which is all the service ever knows about it. */
-    static void enroll(Context ctx,String name,Runnable done){
+    static void enroll(Context ctx,boolean files,String name,Runnable done){
         Context c=ctx.getApplicationContext();
         int id=++generation;
         message="Turning on…";
@@ -138,7 +149,7 @@ final class CommunityClient {
                     if (id!=generation || deleting(c)) return;
                     if (!prefs(c).edit().putString("box",Base64.encodeToString(box,Base64.NO_WRAP))
                             .putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
-                            .putBoolean("fresh",true).putBoolean("stop",false).putBoolean("detailV2",true).putBoolean("detailAsked",true)
+                            .putBoolean("fresh",true).putBoolean("stop",false).putBoolean("detailV2",true).putBoolean("filesV1",files).putBoolean("filesAsked",true)
                             .putString("name",cleanName(name)).putBoolean("nameSent",false).putBoolean("consentV1",true).commit()) throw new IllegalStateException();
                     cached=token;
                     pending="";
@@ -155,7 +166,7 @@ final class CommunityClient {
         Context c=ctx.getApplicationContext();
         if (erasing) return;
         generation++;
-        pending="";
+        pending=logOffered=logDone="";
         lastAck=nextPoll=0;
         prefs(c).edit().putBoolean("consentV1",false).putBoolean("delete",erase)
             .putBoolean("stop",true).putLong("stopUntil",System.currentTimeMillis()+180000L).commit();
@@ -183,11 +194,37 @@ final class CommunityClient {
             prefs(c).edit().remove("stop").apply();
             cached=null;
         }
+        if (enabled(c) && files(c)) {
+            if (!logDone.isEmpty()) { String n=logDone; logDone=""; return logCommand(n,true); }
+            if (!logOffered.isEmpty() && now>=logWait) { String n=logOffered; logOffered=""; logWait=now+300000L; return logCommand(n,false); }
+        }
         if (now<nextPoll || (!enabled(c) && !prefs(c).getBoolean("stop",false))) return null;
         nextPoll=now+60000L;
         return !enabled(c) ? "{\"op\":\"community_stop\"}"
             : "{\"op\":\"community_record\",\"fresh\":"+prefs(c).getBoolean("fresh",false)
-                +(detailed(c)?",\"schema\":2":"")+",\"revision\":"+JSONObject.quote(prefs(c).getString("revision",""))+"}";
+                +(detailed(c)?",\"schema\":2":"")+(files(c) && !code(c).isEmpty()?",\"logs\":\""+code(c)+"\"":"")+",\"revision\":"+JSONObject.quote(prefs(c).getString("revision",""))+"}";
+    }
+    private static String logCommand(String name,boolean done) {
+        return "{\"op\":\"community_log\",\"name\":\""+name+"\""+(done?",\"done\":true":"")+"}";
+    }
+    private static boolean myLog(Context c,String name) {
+        java.util.regex.Matcher m=LOG_NAME.matcher(name);
+        return m.matches() && m.group(2).equals(code(c));
+    }
+    /** The car keeps the recording until the service has it, so nothing is stored on the phone. */
+    private static void sendLog(Context c,String name,int mirror,byte[] gz,int id) {
+        int status=0;
+        try {
+            java.util.regex.Matcher m=LOG_NAME.matcher(name);
+            if (m.matches() && enabled(c) && files(c) && id==generation) status=request("log","POST",credentials(c),gz,m.group(1),mirror);
+        } catch(Exception ignored){}
+        synchronized(CommunityClient.class) {
+            if (id!=generation) return;
+            long now=SystemClock.elapsedRealtime();
+            // Saved, already there, or a file the service will never take: the car can move on to the next one.
+            if (status==204 || status==409 || status==400 || status==413) { logDone=name; logWait=0; }
+            else logWait=now+(status==507?3600000L:600000L);
+        }
     }
     static synchronized void receive(Context ctx,JSONObject msg) {
         Context c=ctx.getApplicationContext();
@@ -207,7 +244,16 @@ final class CommunityClient {
                 message="Off · Turned off from the car. Enable again to resume.";
                 return;
             }
+            if ("community_log".equals(op)) {
+                String name=msg.optString("name","");
+                byte[] gz=Base64.decode(msg.optString("data",""),Base64.DEFAULT);
+                int mirror=msg.optInt("mirror",0), id=generation;
+                if (files(c) && myLog(c,name) && gz.length>20 && (gz[0]&0xff)==0x1f && (gz[1]&0xff)==0x8b) IO.execute(()->sendLog(c,name,mirror,gz,id));
+                return;
+            }
             if (!"community_result".equals(op)) return;
+            String offered=msg.optString("log","");
+            logOffered=files(c) && myLog(c,offered) ? offered : "";
             String text=msg.getString("text");
             prefs(c).edit().remove("fresh").apply();
             if ("unavailable".equals(text)) {message="Vehicle could not start recording";return;}

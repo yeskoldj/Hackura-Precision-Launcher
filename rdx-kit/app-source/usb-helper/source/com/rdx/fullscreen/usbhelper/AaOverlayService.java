@@ -2950,6 +2950,12 @@ public final class AaOverlayService extends Service {
                             if (op.startsWith("community_")) {
                                 try {
                                     String response;
+                                    if ("community_log".equals(op)) {
+                                        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_LOWEST);
+                                        response = CommunityVehicle.log(AaOverlayService.this,req,session);
+                                        mr.sendDiagMeta(response, session);
+                                        return;
+                                    }
                                     synchronized (CommunityVehicle.class) {
                                         if (mr != mirrorReceiver || !mr.currentSession(session)) return;
                                         response = CommunityVehicle.handle(AaOverlayService.this,req,session);

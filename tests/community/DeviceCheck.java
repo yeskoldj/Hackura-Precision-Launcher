@@ -54,6 +54,14 @@ public final class DeviceCheck {
         stats.sample(50,528,3200,90,0,0); stats.detail(50,10,true,false,false,false,false,60);
         JSONObject first=new JSONObject(new JSONObject(CommunityVehicle.handle(car,record,phoneA)).getString("text"));
         expect(first.length()==18 && first.getInt("v")==1);
+        // Files only under an accepted code, and never for another phone.
+        JSONObject logs=new JSONObject(record.toString()).put("logs","0A9F3C");
+        expect(DiagRecorder.counts && CommunityVehicle.shareCode().isEmpty());
+        CommunityVehicle.handle(car,logs,phoneA);
+        expect(!DiagRecorder.counts && CommunityVehicle.shareCode().equals("0A9F3C"));
+        expect(new JSONObject(CommunityVehicle.log(car,new JSONObject().put("name","sess-20270101-151500-s001-share-0A9F3C.log"),phoneB)).getString("op").equals("community_unknown"));
+        CommunityVehicle.handle(car,new JSONObject(record.toString()).put("logs","x/../y"),phoneA);
+        expect(DiagRecorder.counts && CommunityVehicle.shareCode().isEmpty());
         stats.event("RECONNECT_LOOP");
         stats.sample(42,528,3200,90,4,0);
         JSONObject initial=new JSONObject(record.toString()).put("fresh",true);
@@ -98,9 +106,11 @@ class AppSettings {
     static boolean feature(Context c,String k){return false;}
 }
 class DiagRecorder {
-    static boolean running;
+    static boolean running, counts;
+    static boolean countsOnly(){return running && counts;}
+    static java.io.File storageDir(Context c){return null;}
     static int vehicleVersion(Context c) { return 55; }
     static boolean isRunning(){return running;}
-    static void start(Context c,String reason){running=true;}
+    static void start(Context c,String reason){running=true;counts=CommunityVehicle.shareCode().isEmpty();}
     static void stop(String reason){running=false;}
 }

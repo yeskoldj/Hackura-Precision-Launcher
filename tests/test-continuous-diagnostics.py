@@ -262,7 +262,53 @@ public final class DiagRecorderHostHarness {
         System.out.println("PASS: testPerformanceBenchmark (2000 lines sanitized in " + elapsedMs + "ms)");
     }
 
+    /** Only listed lines leave the car, and nothing that tells what the person was doing. */
+    static void testShare() throws Exception {
+        String t = "01-01 15:15:00.123 I/";
+        String[] stay = {
+            t + "RDX.LAUNCHER( 2868): LAUNCHER_PARSE_ERR Value Alex of type java.lang.String", t + "RDX.NAV( 2868): NAV_TURN 3 Main St",
+            t + "RDX.AAOVERLAY( 2868): LAUNCHER_TOUCH_DOWN raw=(10,20)", t + "RDX.AAOVERLAY( 2868): VIDEO_KEY code=66", t + "RDX.AAOVERLAY( 2868): INPUT_RAW_KEY code=30",
+            t + "RDX.AAOVERLAY( 2868): QUICK_SWITCHER_SELECT kind=app key=com.google.android.youtube", t + "RDX.SESSION( 2868): GAL: hello Alex",
+            t + "RDX.USB( 2868): T340_DEVICE i=0 serial=ABC", t + "RDX.SESSION( 2868): SOMETHING_NEW secret", t + "RDX.OEMNAV( 2868): OEM_ROAD street=Main St",
+            "15:15:00.123 [NEW_KIND] anything", "a line nobody listed", "NotificationManager: android.text=Hey"};
+        for (String s : stay) check(DiagShare.clean(s) == null, "must stay in the car: " + s);
+        String[][] go = {
+            {"15:15:00.123 [SYS_HB] cpu=98% hackura=31% memAvail=2600/4018MB", "cpu=98% hackura=31%", "zzz"},
+            {"15:15:00.123 [CPU_TOP] com.google.android.youtube=40.1% com.honda.auto.radio=3.0% com.android.chrome=2.0% /system/bin/mediaserver=9.0%", "com.honda.auto.radio=3.0% <app>=2.0% mediaserver=9.0%", "youtube|chrome"},
+            {"[PRE] 15:15:00.123 [INCIDENT_START] id=inc-1 type=CRASH java.lang.IllegalStateException: Hotel California", "java.lang.IllegalStateException", "Hotel"},
+            {t + "RDX.MIRROR( 2868): MIRROR_CONNECTED /192.168.43.12:40112", "MIRROR_CONNECTED", "192"},
+            {t + "RDX.MIRROR( 2868): MIRROR_CONNECTED /fe80::1c2b:3aff:fe11:2233%wlan0", "MIRROR_CONNECTED", "fe80|2233"},
+            {t + "RDX.SESSION( 2868): T280_FREEZE_START quietMs=900 cfgChan=36 band=5", "quietMs=900", "zzz"},
+            {t + "RDX.OTA( 2868): OTA_PROMPT_LAUNCHED path=/data/data/com.x/files/a.apk title=My Song", "OTA_PROMPT_LAUNCHED", "data|Song"},
+            {"01-01 15:15:00.123 E/AndroidRuntime( 2868): Caused by: java.io.IOException: http://site.com/u?q=me", "java.io.IOException", "site|q="},
+            {"01-01 15:15:00.123 E/AndroidRuntime( 2868): \tat com.rdx.fullscreen.usbhelper.Foo.bar(Foo.java:12)", "com.rdx.fullscreen.usbhelper.Foo.bar(Foo.java:12)", "zzz"},
+            {"01-01 15:15:00.123 E/AndroidRuntime( 2868): Process: com.spotify.music, PID: 99", "PID: 99", "spotify"},
+            {"01-01 15:15:00.123 W/AudioTrack( 2868): obtainBuffer timed out 'Alex phone'", "obtainBuffer", "Alex"}};
+        for (String[] g : go) {
+            String c = DiagShare.clean(g[0]);
+            check(c != null && c.contains(g[1]), "useful part kept: " + c);
+            check(!java.util.regex.Pattern.compile(g[2]).matcher(c).find(), "private part gone: " + c);
+        }
+        File dir = Files.createTempDirectory("hackura-share-").toFile();
+        String one = "sess-20270101-151500-s001-share-0A9F3C.log", two = "sess-20270101-151500-s002-share-0A9F3C.log";
+        writeStr(new File(dir, one), stay[0] + "\n" + go[0][0] + "\n");
+        writeStr(new File(dir, two), go[0][0] + "\n");
+        writeStr(new File(dir, "sess-20260101-000000-s001.log"), go[0][0] + "\n"); // recorded before accepting
+        writeStr(new File(dir, two.replace("s002", "s003") + ".active"), go[0][0] + "\n");
+        check(DiagShare.next(dir, "FFFFFF").isEmpty() && DiagShare.pack(dir, one, "FFFFFF", "#", 0) == null, "another phone gets nothing");
+        check(DiagShare.pack(dir, "sess-20260101-000000-s001.log", "0A9F3C", "#", 0) == null, "old recordings are never sent");
+        check(DiagShare.next(dir, "0A9F3C").equals(one), "oldest first");
+        String text = new String(readAll(new java.util.zip.GZIPInputStream(new java.io.ByteArrayInputStream(DiagShare.pack(dir, one, "0A9F3C", "# mirror64", 0)))), "UTF-8");
+        check(text.equals("# mirror64\n" + go[0][0] + "\n"), "filtered file: " + text);
+        DiagShare.delivered(dir, one, "0A9F3C");
+        check(DiagShare.next(dir, "0A9F3C").equals(two), "sent once");
+        DiagShare.delivered(dir, two, "0A9F3C");
+        check(DiagShare.next(dir, "0A9F3C").isEmpty(), "the one still recording waits");
+        System.out.println("PASS: testShare");
+    }
+
     public static void main(String[] args) throws Exception {
+        testShare();
         testLimitsAndDuration();
         testPrivacySanitizer();
         testCpuTop();
@@ -332,7 +378,7 @@ def run_java_harness():
         cls.mkdir()
         subprocess.run(
             [str(jdk / "bin" / "javac"), "-encoding", "UTF-8", "--release", "8", "-d", str(cls),
-             str(VEH_SRC / "DiagRecorderLogic.java"), str(VEH_SRC / "CpuTop.java"), str(h)],
+             str(VEH_SRC / "DiagRecorderLogic.java"), str(VEH_SRC / "DiagShare.java"), str(VEH_SRC / "CpuTop.java"), str(h)],
             check=True,
         )
         res = subprocess.run(

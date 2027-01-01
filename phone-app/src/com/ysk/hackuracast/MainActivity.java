@@ -2725,29 +2725,32 @@ public final class MainActivity extends Activity {
 
     private static final String COMMUNITY_BASIC = "Vehicle app version, processor and memory use, and counts of audio cuts, freezes, crashes, USB and network events.";
     private static final String COMMUNITY_MORE = "Acura model (RDX or TLX), how you connect (cable, adapter or wireless, hotspot or Wi-Fi, Bluetooth), and how long Android Auto, phone video, split screen and the Mini Map were in use.";
-    private static final String COMMUNITY_NEVER = "Never shared: which app, song or video you use, VIN, location, messages, contacts or log files. Reports go to Hackura through Cloudflare and are kept up to 30 days. Stop or delete them anytime.";
+    private static final String COMMUNITY_FILES = "Technical logs recorded in your car while your phone is connected: times, processor use, connections, audio cuts and errors. Your phone sends them on its own, usually under 1 MB per hour of driving. App names, addresses and text are removed before anything leaves the car.";
+    private static final String COMMUNITY_NEVER = "Never shared: which app, song or video you use, VIN, location, messages or contacts. Reports go to Hackura through Cloudflare and are kept up to 30 days. Stop or delete them anytime.";
 
     /** People who already share choose once: more detail, or exactly what they share today. Closing it changes nothing. */
     private void showCommunityChoice(Runnable refresh) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.addView(communityBox("You share now", COMMUNITY_BASIC, PrecisionUi.BORDER_SUBTLE), marginBottom(10));
-        box.addView(communityBox("New, only if you accept", COMMUNITY_MORE, PrecisionUi.BORDER_FOCUS), marginBottom(10));
-        PrecisionUi.ToggleRow name = communityNameRow(false);
+        boolean more = CommunityClient.detailed(this);
+        box.addView(communityBox("You share now", more ? "Numbers about performance, your Acura model and how you connect." : COMMUNITY_BASIC, PrecisionUi.BORDER_SUBTLE), marginBottom(10));
+        box.addView(communityBox("New, only if you accept: automatic logs", COMMUNITY_FILES, PrecisionUi.BORDER_FOCUS), marginBottom(10));
+        if (!more) box.addView(communityBox("Also new: your setup", COMMUNITY_MORE, PrecisionUi.BORDER_FOCUS), marginBottom(10));
+        PrecisionUi.ToggleRow name = communityNameRow(!CommunityClient.sharedName(this).isEmpty());
         box.addView(name, marginBottom(10));
         box.addView(makeText(COMMUNITY_NEVER, 12f, PrecisionUi.TEXT_SECONDARY, false));
-        PrecisionUi.createModal(this, "Help us find problems faster", "You choose. Nothing changes unless you accept.", box)
-            .secondary("Keep as is", v -> { CommunityClient.choose(this, false, ""); refreshCommunity(); })
-            .primary("Share more", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> { CommunityClient.choose(this, true, communityName(name)); refreshCommunity(); })
+        PrecisionUi.createModal(this, "Help us find problems faster", "Accept once and it works on its own. Nothing changes unless you accept.", box)
+            .secondary("Keep as is", v -> { CommunityClient.choose(this, more, false, CommunityClient.sharedName(this)); refreshCommunity(); })
+            .primary("Share more", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> { CommunityClient.choose(this, true, true, communityName(name)); refreshCommunity(); })
             .show();
     }
 
     /** Once after updating, and never on top of another message. */
     private void offerCommunityChoice() {
         SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
-        if (whatsNewShownThisLaunch || carVersion() < 55 || !sp.getBoolean("safety_disclaimer_v1_accepted", false) || sp.getBoolean("community_choice_shown", false)
+        if (whatsNewShownThisLaunch || carVersion() < 55 || !sp.getBoolean("safety_disclaimer_v1_accepted", false) || sp.getBoolean("community_files_shown", false)
             || !CommunityClient.enabled(this) || CommunityClient.asked(this)) return;
-        sp.edit().putBoolean("community_choice_shown", true).apply();
+        sp.edit().putBoolean("community_files_shown", true).apply();
         manageCommunity();
     }
 
@@ -2759,6 +2762,8 @@ public final class MainActivity extends Activity {
             "Give us this code if you want us to look at your reports.", PrecisionUi.BORDER_FOCUS), marginBottom(10));
         PrecisionUi.ToggleRow more = new PrecisionUi.ToggleRow(this, "Share more detail", COMMUNITY_MORE, CommunityClient.detailed(this), null);
         box.addView(more, marginBottom(10));
+        PrecisionUi.ToggleRow files = new PrecisionUi.ToggleRow(this, "Send logs automatically", COMMUNITY_FILES, CommunityClient.files(this), null);
+        box.addView(files, marginBottom(10));
         PrecisionUi.ToggleRow name = communityNameRow(!CommunityClient.sharedName(this).isEmpty());
         box.addView(name, marginBottom(10));
         box.addView(makeText(COMMUNITY_NEVER, 12f, PrecisionUi.TEXT_SECONDARY, false), marginBottom(10));
@@ -2770,7 +2775,7 @@ public final class MainActivity extends Activity {
         }));
         dlg[0] = PrecisionUi.createModal(this, "Community Diagnostics", null, box)
             .secondary("Stop sharing", v -> CommunityClient.stop(this, false, refresh))
-            .primary("Save", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> { CommunityClient.choose(this, more.isChecked(), communityName(name)); refreshCommunity(); })
+            .primary("Save", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> { CommunityClient.choose(this, more.isChecked(), files.isChecked(), communityName(name)); refreshCommunity(); })
             .show();
     }
 
@@ -2778,14 +2783,16 @@ public final class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.addView(communityBox("What you share", COMMUNITY_BASIC + "\n\n" + COMMUNITY_MORE, PrecisionUi.BORDER_FOCUS), marginBottom(10));
+        PrecisionUi.ToggleRow files = new PrecisionUi.ToggleRow(this, "Send logs automatically", COMMUNITY_FILES, true, null);
+        box.addView(files, marginBottom(10));
         PrecisionUi.ToggleRow name = communityNameRow(false);
         box.addView(name, marginBottom(10));
         box.addView(makeText(COMMUNITY_NEVER, 12f, PrecisionUi.TEXT_SECONDARY, false));
-        PrecisionUi.createModal(this, "Share diagnostics?", "Small numeric reports while connected to your Acura.", box)
+        PrecisionUi.createModal(this, "Share diagnostics?", "Accept once and it works on its own while connected to your Acura.", box)
             .secondary("Cancel", null)
             .primary("Accept", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> {
                 communityButton.setEnabled(false);
-                CommunityClient.enroll(this, communityName(name), refresh);
+                CommunityClient.enroll(this, files.isChecked(), communityName(name), refresh);
                 refreshCommunity();
             }).show();
     }

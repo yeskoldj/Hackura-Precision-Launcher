@@ -93,6 +93,9 @@ final class DiagRecorder {
         return running;
     }
 
+    /** Counting for the numeric report without writing any file. */
+    static boolean countsOnly() { return running && metricsOnly; }
+
     static void start(Context c, String reason) {
         synchronized (LOCK) {
             if (running) {
@@ -100,7 +103,7 @@ final class DiagRecorder {
                 return;
             }
             appCtx = c.getApplicationContext();
-            metricsOnly = "community".equals(reason) && !AppSettings.feature(appCtx,AppSettings.CONTINUOUS_DIAG_REC);
+            metricsOnly = "community".equals(reason) && !AppSettings.feature(appCtx,AppSettings.CONTINUOUS_DIAG_REC) && CommunityVehicle.shareCode().isEmpty();
             if (metricsOnly) {
                 running=true;
                 startReaders();
@@ -305,6 +308,7 @@ final class DiagRecorder {
         private File activeFile;
         private BufferedOutputStream bos;
         private long segBytes = 0L;
+        private String segShare = "";
         private long lastFlushMs = 0L;
 
         @Override public void run() {
@@ -322,6 +326,7 @@ final class DiagRecorder {
                             writeLine(line);
                         }
                     }
+                    if (bos != null && !segShare.equals(CommunityVehicle.shareCode())) openNextSegment();
                     if (flushNow || (now - lastFlushMs >= FLUSH_INTERVAL_MS)) {
                         flushNow = false;
                         flushCurrent();
@@ -339,7 +344,8 @@ final class DiagRecorder {
         private void openNextSegment() throws IOException {
             finalizeCurrentSegment();
             sessionSegIndex++;
-            String base = String.format(Locale.US, "sess-%s-s%03d.log", sessionStamp, sessionSegIndex);
+            segShare = CommunityVehicle.shareCode();
+            String base = String.format(Locale.US, "sess-%s-s%03d%s.log", sessionStamp, sessionSegIndex, segShare.isEmpty() ? "" : "-share-" + segShare);
             activeFileName = base + DiagRecorderLogic.ACTIVE_SUFFIX;
             activeFile = new File(storageDir, activeFileName);
             bos = new BufferedOutputStream(new FileOutputStream(activeFile, true), 16384);
@@ -349,7 +355,8 @@ final class DiagRecorder {
         }
 
         private void writeLine(String line) throws IOException {
-            if (bos == null) openNextSegment();
+            // Permission to share starts and ends with the file, never in the middle of one.
+            if (bos == null || !segShare.equals(CommunityVehicle.shareCode())) openNextSegment();
             byte[] b = (line + "\n").getBytes(StandardCharsets.UTF_8);
             bos.write(b);
             segBytes += b.length;

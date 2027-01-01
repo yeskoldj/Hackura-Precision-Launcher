@@ -37,7 +37,7 @@ with tempfile.TemporaryDirectory() as work:
     out = work / 'out'
     out.mkdir()
     subprocess.run([jdk / 'javac', '-nowarn', '-cp', android, '-d', out, *files,
-                    car / 'CommunityVehicle.java', car / 'CommunityStats.java'], check=True)
+                    car / 'CommunityVehicle.java', car / 'CommunityStats.java', car / 'DiagShare.java', car / 'DiagRecorderLogic.java'], check=True)
     subprocess.run([jdk / 'java', '-cp', os.pathsep.join(map(str, [out, android])), 'com.rdx.fullscreen.usbhelper.DeviceCheck'], check=True)
 
 # The phone side: only known numbers leave it, detail only after accepting, and two windows join correctly.
