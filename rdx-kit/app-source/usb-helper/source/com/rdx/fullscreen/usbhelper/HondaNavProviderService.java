@@ -35,6 +35,8 @@ public final class HondaNavProviderService extends Service {
 
     /** 0 = off, 1..4 = standard Cluster MID gauges, 5..7 = Sport Cockpit v1, 8 = Now Playing MID. */
     static volatile int liveGaugeMode = 0;
+    /** Gauge position chosen by the driver: 0 standard, 1 right, 2 more right. Some clusters place our picture left of their title. */
+    static volatile int liveGaugeShift = 0;
     static volatile int liveNowPlayingStyle = NowPlayingMidLogic.STYLE_MEDIA_ONLY;
     static volatile int liveSpeed = 0;
     static volatile boolean liveKmh = false;
@@ -75,6 +77,18 @@ public final class HondaNavProviderService extends Service {
             }
         } catch (Throwable ignored) { }
         return new int[] { 120, 120 };
+    }
+
+    /** Moves a finished gauge to the right. One with empty sides keeps its size; the others shrink just enough to fit. */
+    private static Bitmap shiftGauge(Bitmap gauge, int shift, boolean emptySides) {
+        if (shift <= 0) return gauge;
+        int w = gauge.getWidth(), h = gauge.getHeight();
+        float px = w * 0.06f * Math.min(2, shift), scale = emptySides ? 1f : (w - 2f * px) / w;
+        Bitmap moved = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+        float left = (w - w * scale) / 2f + px, top = (h - h * scale) / 2f;
+        new Canvas(moved).drawBitmap(gauge, null, new RectF(left, top, left + w * scale, top + h * scale), new Paint(Paint.FILTER_BITMAP_FLAG));
+        gauge.recycle();
+        return moved;
     }
 
     /** Mode 1: Clean Digital Speedometer bitmap for 120x120 OEM speedometer MID. */
@@ -544,6 +558,7 @@ public final class HondaNavProviderService extends Service {
                             bmp = renderSportArcBitmap(dims[0], dims[1], val, kmh,
                                 CockpitLogic.clusterSpeedPercent(val, kmh, false), accent);
                         }
+                        bmp = shiftGauge(bmp, liveGaugeShift, mode == 1);
                         reply.writeInt(1);
                         bmp.writeToParcel(reply, Parcelable.PARCELABLE_WRITE_RETURN_VALUE);
                         bmp.recycle();

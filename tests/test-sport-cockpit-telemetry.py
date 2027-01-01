@@ -15,24 +15,54 @@ public class TestSportTelemetry {
         if (!cond) throw new AssertionError("FAIL: " + msg);
     }
 
+    static boolean near(double a, double b) { return Math.abs(a - b) < 1e-6; }
+
+    static void testZero() {
+        TelemetryBus bus = new TelemetryBus();
+        check(bus.stillG(0L) == null, "no samples, no zero");
+        bus.publishHondaG(0.43, -0.05, 1000L, 5000L, true);
+        bus.publishHondaG(0.44, -0.05, 2400L, 5000L, true);
+        check(bus.stillG(2400L) == null, "two samples are not enough");
+        bus.publishHondaG(0.42, -0.05, 3800L, 5000L, true);
+        double[] z = bus.stillG(3800L);
+        check(z != null && near(z[0], 0.43) && near(z[1], -0.05), "average while still");
+        bus.setHondaZero(z[0], z[1]);
+        bus.publishHondaG(0.43, -0.05, 5200L, 5000L, true);
+        TelemetrySample s = bus.resolveReal(TelemetrySample.CH_G_FORCE, 5200L);
+        check(near(s.value, 0) && near(s.value2, 0), "parked reads zero");
+        z = bus.stillG(5200L);
+        check(z != null && near(z[0], 0.43), "setting zero twice does not add up");
+        bus.publishHondaG(0.43, 0.30, 6600L, 5000L, true);
+        check(bus.stillG(6600L) == null, "moving refuses zero");
+        check(bus.stillG(60000L) == null, "old samples refuse zero");
+        TelemetryBus wild = new TelemetryBus();
+        for (int i = 1; i < 5; i++) wild.publishHondaG(1.5, 0, i * 1000L, 5000L, true);
+        check(wild.stillG(4000L) == null, "an impossible offset is not accepted");
+    }
+
     public static void main(String[] args) {
+        testZero();
         TelemetryBus bus = new TelemetryBus();
 
-        for (boolean rotated : new boolean[]{false,true}) {
-            bus.setHondaAxesRotated(rotated);
+        // The same move must land on the same spot of the screen for each way the sensor can sit, with or without an offset.
+        for (int turns = 0; turns < 4; turns++) for (double off : new double[]{0d, 0.43d}) {
+            bus.setHondaAxes(turns);
+            bus.setHondaZero(off, -0.05 * (off > 0 ? 1 : 0));
             // Expected screen coordinates for acceleration, braking, left and right.
             for (int[] xy : new int[][]{{0,1},{0,-1},{-1,0},{1,0}}) {
                 bus.clear();
                 double x=xy[0]*0.5, y=xy[1]*0.5;
-                bus.publishHondaG(rotated ? -y : x, rotated ? x : y, 1000L, 5000L, true);
+                double[][] raw = {{x,y},{-y,x},{-x,-y},{y,-x}};
+                bus.publishHondaG(raw[turns][0] + off, raw[turns][1] - (off > 0 ? 0.05 : 0), 1000L, 5000L, true);
                 double[] dot=bus.sampleVisualG(1000L);
-                check(TelemetryBus.radarOffset(dot[0])==x && TelemetryBus.radarOffset(dot[1])==y, "radar direction");
-                check(bus.performance().getPeakAccelG()==Math.max(0,y), "acceleration axis");
-                check(bus.performance().getPeakBrakeG()==Math.max(0,-y), "braking axis");
-                check(bus.performance().getPeakLatG()==Math.abs(x), "lateral axis");
+                check(near(TelemetryBus.radarOffset(dot[0]),x) && near(TelemetryBus.radarOffset(dot[1]),y), "radar direction");
+                check(near(bus.performance().getPeakAccelG(),Math.max(0,y)), "acceleration axis");
+                check(near(bus.performance().getPeakBrakeG(),Math.max(0,-y)), "braking axis");
+                check(near(bus.performance().getPeakLatG(),Math.abs(x)), "lateral axis");
             }
         }
-        bus.setHondaAxesRotated(false);
+        bus.setHondaAxes(0);
+        bus.setHondaZero(0d, 0d);
         check(!bus.resolveReal(TelemetrySample.CH_G_FORCE,1000L).isUsable(1000L), "old axis sample cleared");
         bus.clear();
 

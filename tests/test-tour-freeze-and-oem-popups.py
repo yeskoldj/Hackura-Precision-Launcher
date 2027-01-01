@@ -65,6 +65,16 @@ public final class TourAndOemPopupRuntimeHarness {
         if (!cond) throw new AssertionError("FAIL: " + msg);
     }
 
+    /** Names read from the car's own SystemUI; the popup itself only shows up as android.app.Dialog. */
+    static void testSeatNotice() {
+        String p = "com.android.systemui.statusbar.auto.";
+        check(CockpitLogic.seatPopup(p + "HondaSeatDriverDialog") == CockpitLogic.SEAT_DRIVER, "driver seat notice");
+        check(CockpitLogic.seatPopup(p + "HondaBZoneSeatCard") == CockpitLogic.SEAT_PASSENGER, "passenger seat notice");
+        check(CockpitLogic.seatPopup("com.honda.ids.VehicleIDSDialog") == 0 && CockpitLogic.seatPopup(null) == 0
+            && CockpitLogic.seatPopup("") == 0, "other notices ignored");
+        check(CockpitLogic.classifyOemWindow("com.android.systemui", "android.app.Dialog") == CockpitLogic.OEM_WIN_NONE, "plain dialog stays unknown");
+    }
+
     static void testAllMenuCommandsParseWithoutCrash(String[] commands) {
         int count = 0;
         for (String raw : commands) {
@@ -183,6 +193,7 @@ public final class TourAndOemPopupRuntimeHarness {
     }
 
     public static void main(String[] args) {
+        testSeatNotice();
         testAllMenuCommandsParseWithoutCrash(args);
         testOemComfortAndSafetyPopups();
         System.out.println("ALL_TOUR_AND_OEM_POPUP_RUNTIME_TESTS_PASS");

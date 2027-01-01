@@ -59,10 +59,45 @@ public final class TelemetryBus {
 
     public TelemetryBus() { }
 
-    private boolean rotateHondaAxes;
-    synchronized void setHondaAxesRotated(boolean enabled) {
-        if (rotateHondaAxes == enabled) return;
-        rotateHondaAxes = enabled;
+    /** Quarter turns from the car's axes to the screen's, 0..3. */
+    private int hondaTurns;
+    /** What the car reports while standing still, in its own axes. */
+    private double zeroLat, zeroLong;
+    private static final int STILL_SAMPLES = 3;
+    private static final long STILL_WINDOW_MS = 8000L;
+    private static final double STILL_SPREAD_G = 0.06d, MAX_ZERO_G = 1d;
+    private final java.util.ArrayList<double[]> recentG = new java.util.ArrayList<double[]>(); // {time, lateral, longitudinal}
+
+    synchronized void setHondaAxes(int quarterTurns) {
+        int turns = quarterTurns & 3;
+        if (hondaTurns == turns) return;
+        hondaTurns = turns;
+        resetG();
+    }
+
+    synchronized void setHondaZero(double lateral, double longitudinal) {
+        if (zeroLat == lateral && zeroLong == longitudinal) return;
+        zeroLat = lateral;
+        zeroLong = longitudinal;
+        resetG();
+    }
+
+    /** Average of the latest car samples, or null when there are too few or they moved: the car must be still. */
+    synchronized double[] stillG(long nowMs) {
+        double lat = 0d, lon = 0d, minLat = 9d, maxLat = -9d, minLong = 9d, maxLong = -9d;
+        int n = 0;
+        for (double[] g : recentG) {
+            if (nowMs - g[0] > STILL_WINDOW_MS) continue;
+            lat += g[1]; lon += g[2]; n++;
+            minLat = Math.min(minLat, g[1]); maxLat = Math.max(maxLat, g[1]);
+            minLong = Math.min(minLong, g[2]); maxLong = Math.max(maxLong, g[2]);
+        }
+        if (n < STILL_SAMPLES || maxLat - minLat > STILL_SPREAD_G || maxLong - minLong > STILL_SPREAD_G) return null;
+        lat /= n; lon /= n;
+        return Math.abs(lat) > MAX_ZERO_G || Math.abs(lon) > MAX_ZERO_G ? null : new double[] { lat, lon };
+    }
+
+    private void resetG() {
         slots.remove(slotKey(TelemetrySample.CH_G_FORCE, TelemetrySample.SRC_NATIVE_OEM));
         visLatG = visLongG = peakLatG = peakLongG = peakTotalG = 0d;
         lastVisTickMs = 0L;
@@ -71,9 +106,14 @@ public final class TelemetryBus {
 
     // Apply calibration once, before smoothing, directional peaks and both displays.
     synchronized void publishHondaG(double lateral, double longitudinal, long now, long ttl, boolean valid) {
+        if (valid) {
+            recentG.add(new double[] { now, lateral, longitudinal });
+            if (recentG.size() > STILL_SAMPLES + 2) recentG.remove(0);
+        }
+        double x = lateral - zeroLat, y = longitudinal - zeroLong;
+        for (int i = 0; i < hondaTurns; i++) { double t = x; x = y; y = -t; }
         publish(TelemetrySample.CH_G_FORCE, TelemetrySample.SRC_NATIVE_OEM,
-            rotateHondaAxes ? longitudinal : lateral, rotateHondaAxes ? -lateral : longitudinal,
-            now, ttl, valid, false);
+            x, y, now, ttl, valid, false);
     }
 
     // Canvas Y increases downwards. Positive acceleration moves the bubble down.

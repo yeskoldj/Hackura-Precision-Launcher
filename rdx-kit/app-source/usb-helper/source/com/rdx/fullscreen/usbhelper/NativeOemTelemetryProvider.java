@@ -106,6 +106,32 @@ public final class NativeOemTelemetryProvider implements TelemetryProvider {
         }
     };
 
+    static final int ZERO_SET = 0, ZERO_MOVING = 1, ZERO_WAIT = 2;
+    private static final String ZERO_PREFS = "g_meter";
+
+    /** Takes what the car reports standing still as zero and keeps it. It belongs to the car, not to a driver. */
+    static int setGZero(Context ctx, TelemetryBus bus, long nowMs) {
+        TelemetrySample speed = bus.resolveReal(TelemetrySample.CH_SPEED_MPS, nowMs);
+        if (speed.isUsable(nowMs) && speed.value > 0.9d) return ZERO_MOVING;
+        double[] g = bus.stillG(nowMs);
+        if (g == null) return ZERO_WAIT;
+        ctx.getSharedPreferences(ZERO_PREFS, Context.MODE_PRIVATE).edit()
+            .putFloat("lat", (float) g[0]).putFloat("long", (float) g[1]).apply();
+        loadGZero(ctx, bus);
+        Log.i(TAG, "G_ZERO_SET lat=" + g[0] + " long=" + g[1]);
+        return ZERO_SET;
+    }
+
+    static void clearGZero(Context ctx, TelemetryBus bus) {
+        ctx.getSharedPreferences(ZERO_PREFS, Context.MODE_PRIVATE).edit().clear().apply();
+        loadGZero(ctx, bus);
+    }
+
+    static void loadGZero(Context ctx, TelemetryBus bus) {
+        android.content.SharedPreferences p = ctx.getSharedPreferences(ZERO_PREFS, Context.MODE_PRIVATE);
+        bus.setHondaZero(p.getFloat("lat", 0f), p.getFloat("long", 0f));
+    }
+
     private void handleGForces(Intent intent, long nowMs) {
         try {
             // Ensure system boot ClassLoader (which hosts honda-manager.jar / VehicleGForces) is used.
@@ -131,6 +157,7 @@ public final class NativeOemTelemetryProvider implements TelemetryProvider {
     public synchronized void start() {
         if (registered) return;
         try {
+            loadGZero(context, bus);
             IntentFilter f = new IntentFilter();
             f.addAction(ACT_G_FORCES);
             f.addAction(ACT_SOLAR_ELEV);

@@ -2747,12 +2747,9 @@ public final class CarLauncherView extends FrameLayout {
             } else if (cMode != 0) {
                 optionsH(panel, 62, "Top Line", "cluster_top", clusterTopMode(), "Auto", "Time", "Max Spd", "Altitude", "Compass");
             }
-            if (exp && (cMode == 5 || cMode == 6)) {
-                LinearLayout axes = row(panel, 62);
-                cell(axes, "G-Force Axes", 21, Color.WHITE, 1.2f, null, false);
-                choice(axes, "Standard", "g_axes:0", setting("g_axes", 0) == 0);
-                choice(axes, "Rotate 90°", "g_axes:1", setting("g_axes", 0) == 1);
-            }
+            if (cMode != 0) optionsH(panel, 62, "Gauge Position", "cluster_gauge_shift", setting("cluster_gauge_shift", 0), "Standard", "Right", "More Right");
+            // Sport Cockpit has a G-meter too, whatever the cluster shows.
+            if (exp) optionsH(panel, 62, "G-Force Axes", "g_axes", setting("g_axes", 0), "Standard", "90°", "180°", "270°");
 
             subHeader(panel, "DURING A ROUTE");
             if (!AppSettings.feature(getContext(), AppSettings.TURN_BY_TURN)) note(panel, "Not in use: Turn-by-Turn is off in Hackura Settings > General.");
@@ -3325,6 +3322,8 @@ public final class CarLauncherView extends FrameLayout {
             photoNote = "";
         } else if (category == 1) {
             startInLauncher = true;
+        } else if (category == 2) {
+            NativeOemTelemetryProvider.clearGZero(getContext(), TelemetryBus.get());
         }
         applyThemeAndApps();
         listener.onCastGain(castGain());
@@ -3694,7 +3693,8 @@ public final class CarLauncherView extends FrameLayout {
     }
 
     private void syncClusterGauge() {
-        TelemetryBus.get().setHondaAxesRotated(setting("g_axes", 0) == 1);
+        TelemetryBus.get().setHondaAxes(setting("g_axes", 0));
+        HondaNavProviderService.liveGaugeShift = setting("cluster_gauge_shift", 0);
         SportCockpitTheme.idsThemeSyncEnabled = setting("ids_theme_sync", 1) >= 1;
         SportCockpitTheme.autoDayNightEnabled = setting("auto_day_night", 1) == 1;
         int cm = clusterMode();

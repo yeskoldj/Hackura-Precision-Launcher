@@ -28,7 +28,7 @@ public final class PermissionClickService extends AccessibilityService {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private int retryCount;
     private int checkboxAttempts;
-    private boolean usbYieldWatching;
+    private static volatile boolean usbYieldWatching;
     // Honda's detector re-shows its warning after every boot (persistent history bit). Its Dismiss
     // button only closes the dialog (no callback), so tapping it equals the user tapping it.
     // Active only while persistent mode (T30 switch) is on.
@@ -38,7 +38,9 @@ public final class PermissionClickService extends AccessibilityService {
     private int detectorRetries;
     private final Runnable detectorRetry = new Runnable() { @Override public void run() { dismissDetectorWarning(); } };
     private boolean clicked;
-    private boolean idsYieldWatching;
+    private static volatile boolean idsYieldWatching;
+    /** An Acura window that Hackura gave way to (camera, drive mode, USB question) is still open. */
+    static boolean watchingOemWindow() { return idsYieldWatching || usbYieldWatching; }
     private String yieldedOemPkg = "";
     private long yieldedOemStartMs = 0L;
     private String lastLoggedOemWin = "";

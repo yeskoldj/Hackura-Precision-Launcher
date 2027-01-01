@@ -52,6 +52,9 @@ public final class SportCockpitView extends View {
 
     // Interactive touch zones computed on draw
     private final RectF btnResetPeak = new RectF();
+    private final RectF btnZero = new RectF();
+    private String zeroNote = "";
+    private long zeroNoteUntil;
     private final RectF btnMode5 = new RectF();
     private final RectF btnMode6 = new RectF();
     private final RectF btnMode7 = new RectF();
@@ -260,12 +263,16 @@ public final class SportCockpitView extends View {
         c.drawText(String.format(Locale.US, "ACC %.2fg   |   BRK %.2fg",
             perf.getPeakAccelG(), perf.getPeakBrakeG()), cx, statsY + 70f, text);
 
-        btnResetPeak.set(x + 22f, y + ch - 66f, x + cw - 22f, y + ch - 16f);
+        float split = x + cw * 0.56f;
+        btnResetPeak.set(x + 22f, y + ch - 66f, split - 6f, y + ch - 16f);
+        btnZero.set(split + 6f, y + ch - 66f, x + cw - 22f, y + ch - 16f);
         paint.setColor(theme.trackBg);
         c.drawRoundRect(btnResetPeak, 12f, 12f, paint);
+        c.drawRoundRect(btnZero, 12f, 12f, paint);
         text.setColor(theme.textPrimary);
         text.setTextSize(22f);
         c.drawText("RESET PEAKS & TIMERS", btnResetPeak.centerX(), btnResetPeak.centerY() + 8f, text);
+        c.drawText(now < zeroNoteUntil ? zeroNote : "SET ZERO", btnZero.centerX(), btnZero.centerY() + 8f, text);
     }
 
     private void drawDriveCard(Canvas c, float x, float y, float cw, float ch, SportCockpitTheme theme, long now) {
@@ -460,6 +467,13 @@ public final class SportCockpitView extends View {
         float tx = ev.getX(), ty = ev.getY();
         if (btnResetPeak.contains(tx, ty)) {
             bus.resetPeaks();
+            invalidate();
+        } else if (btnZero.contains(tx, ty)) {
+            long now = SystemClock.elapsedRealtime();
+            int result = NativeOemTelemetryProvider.setGZero(getContext(), bus, now);
+            zeroNote = result == NativeOemTelemetryProvider.ZERO_SET ? "ZERO SET"
+                : result == NativeOemTelemetryProvider.ZERO_MOVING ? "PARK FIRST" : "STAY STILL, RETRY";
+            zeroNoteUntil = now + 3000L;
             invalidate();
         } else if (btnMode5.contains(tx, ty)) {
             selectMode(SportCockpitMidRenderer.MID_SPORT_G_SPEED);

@@ -521,7 +521,7 @@ public final class AaOverlayService extends Service {
         if (s == null || s.handler == null) return;
         s.handler.post(new Runnable() {
             @Override public void run() {
-                if (s.oemYield.shouldRestoreOnWindow(nextPkg, nextCls, false)) {
+                if (s.seatPopups == 0 && s.oemYield.shouldRestoreOnWindow(nextPkg, nextCls, false)) {
                     s.restoreFromOemSettings("window:" + nextPkg);
                 }
             }
@@ -534,7 +534,7 @@ public final class AaOverlayService extends Service {
         if (s == null || s.handler == null) return;
         s.handler.post(new Runnable() {
             @Override public void run() {
-                if (s.oemYield.shouldRestoreWhenAbsent(idsPresent, oemPriorityPresent)) {
+                if (s.seatPopups == 0 && s.oemYield.shouldRestoreWhenAbsent(idsPresent, oemPriorityPresent)) {
                     s.restoreFromOemSettings("ids-closed");
                 }
             }
@@ -553,6 +553,28 @@ public final class AaOverlayService extends Service {
                 s.handler.postDelayed(s.clearTransientQuiet, Math.max(1000L, Math.min(6000L, durationMs)));
             }
         });
+    }
+
+    /** Acura closes its seat popup by itself 5 s after the last move; this only covers a lost notice. */
+    private static final long SEAT_POPUP_MAX_MS = 60000L;
+    private int seatPopups;
+    private final Runnable seatPopupLost = new Runnable() { @Override public void run() { onSeatPopup(seatPopups, false); } };
+    private final BroadcastReceiver seatReceiver = new BroadcastReceiver() {
+        @Override public void onReceive(Context ctx, Intent intent) {
+            int seat = CockpitLogic.seatPopup(intent.getStringExtra("PACKAGE_APP"));
+            if (seat != 0) onSeatPopup(seat, "NOTIFICATION_ACTIVE".equals(intent.getStringExtra("LCD_STATUS")));
+        }
+    };
+
+    /** Steps aside while the car shows its seat adjustment, and comes back once every seat popup has closed. */
+    private void onSeatPopup(int seat, boolean open) {
+        int before = seatPopups;
+        seatPopups = open ? before | seat : before & ~seat;
+        handler.removeCallbacks(seatPopupLost);
+        if (seatPopups != 0) handler.postDelayed(seatPopupLost, SEAT_POPUP_MAX_MS);
+        if (open) yieldForOemSettings("seat-popup");
+        else if (before != 0 && seatPopups == 0 && !PermissionClickService.watchingOemWindow()
+                && oemYield.shouldRestoreWhenAbsent(false, false)) restoreFromOemSettings("seat-closed");
     }
 
     private void yieldForOemSettings(String pkg) {
@@ -1187,6 +1209,7 @@ public final class AaOverlayService extends Service {
             try {
                 registerReceiver(homeReceiver, new IntentFilter(Intent.ACTION_CLOSE_SYSTEM_DIALOGS));
                 homeReceiverRegistered = true;
+                registerReceiver(seatReceiver, new IntentFilter(NativeOemTelemetryProvider.ACT_LCD_STATUS));
             } catch (RuntimeException e) { Log.w(TAG, "HOME_RECEIVER_UNAVAILABLE " + e.getClass().getSimpleName()); }
             startMirrorReceiver();
             try {
@@ -3585,6 +3608,9 @@ public final class AaOverlayService extends Service {
         touchCursor = null;
         if (homeReceiverRegistered) {
             try { unregisterReceiver(homeReceiver); } catch (IllegalArgumentException ignored) { }
+            try { unregisterReceiver(seatReceiver); } catch (IllegalArgumentException ignored) { }
+            handler.removeCallbacks(seatPopupLost);
+            seatPopups = 0;
             homeReceiverRegistered = false;
         }
         if(volumeReceiverRegistered){

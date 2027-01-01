@@ -435,6 +435,18 @@ final class CockpitLogic {
             || combined.contains("aircon");
     }
 
+    static final int SEAT_DRIVER = 1, SEAT_PASSENGER = 2;
+
+    /**
+     * Seat adjustment popup named in Acura's LCD_STATUS_CHANGED notice, 0 for anything else. The notice is needed
+     * because SystemUI draws the popup as a plain android.app.Dialog: its window event never says "seat".
+     */
+    static int seatPopup(String source) {
+        if (source == null) return 0;
+        if (source.endsWith(".HondaSeatDriverDialog")) return SEAT_DRIVER;
+        return source.endsWith(".HondaBZoneSeatCard") ? SEAT_PASSENGER : 0;
+    }
+
     /** Parsed Cockpit Menu option command ("action" or "action:arg") that never throws NumberFormatException. */
     static final class OptionCommand {
         final String action;
@@ -955,7 +967,7 @@ final class CockpitLogic {
         switch (category) {
             case 0: return new String[] { "local_theme_override", "ids_theme_sync", "auto_day_night", "dim", "text_size", "vol_hud_style", "wall", "entrance" };
             case 1: return new String[] { "clock_style", "analog", "hours", "date", "widget", "side", "layout_mode", "layout_preset", "local_boot_launcher" };
-            case 2: return new String[] { "cluster_mid", "cluster_np_style", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed", "cluster_nav_view", "cluster_map_shift", "cluster_map_zoom", "g_axes" };
+            case 2: return new String[] { "cluster_mid", "cluster_np_style", "cluster_top", "speed_kmh", "cluster_trip", "cluster_nav_speed", "cluster_nav_view", "cluster_map_shift", "cluster_map_zoom", "cluster_gauge_shift", "g_axes" };
             case 3: return new String[] { "order", "favorites", "hidden", "icons", "split_small", "gain" };
             case 4: return new String[] { "pointer_mode", "response", "cursor", "side_btn_mode", "switcher_timeout", "switcher_thumbs", "switcher_order", "smart_resume", "qa_hidden" };
             default: return new String[0];
