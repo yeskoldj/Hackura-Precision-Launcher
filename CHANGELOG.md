@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.39** | Update from the app | **Yes: mirror64 (1-Tap Wi-Fi OTA)** — Automatic logs for Community Diagnostics, only if you accept |
 | **5.6.38** | Update from the app | **Yes: mirror63 (1-Tap Wi-Fi OTA)** — Community Diagnostics with optional detail and a reporter code |
 | **5.6.37** | Update from the app | **Yes: mirror62 (1-Tap Wi-Fi OTA)** — video catches up with the sound after a connection pause |
 | **5.6.36** | Update from the app | **Yes: mirror61 (1-Tap Wi-Fi OTA)** — Match Drive Mode, Mini Map position and zoom, quiet start |
@@ -52,6 +53,11 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.39 / Vehicle mirror64] - 2027-01-01
+
+- **Automatic logs:** accept once in Community Diagnostics and the phone sends technical logs from the car on its own. **Keep as is** changes nothing, and **Manage sharing** turns it off anytime.
+- **Privacy:** the car removes app names, addresses and text before anything leaves it. Recordings made before accepting are never sent. Kept up to 30 days; **Stop & delete** removes them.
 
 ## [Phone 5.6.38 / Vehicle mirror63] - 2027-01-01
 
