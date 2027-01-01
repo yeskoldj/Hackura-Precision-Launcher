@@ -471,7 +471,11 @@ final class DiagRecorder {
                     Runtime rt = Runtime.getRuntime();
                     long heapMb = (rt.totalMemory() - rt.freeMemory()) / (1024L * 1024L);
                     CommunityStats stats=CommunityVehicle.current();
-                    if (stats!=null) stats.sample(cpuPct,mem[0],mem[1],heapMb,net[0],net[1]);
+                    if (stats!=null) {
+                        stats.sample(cpuPct,mem[0],mem[1],heapMb,net[0],net[1]);
+                        stats.detail(cpuPct,ownPct,AaSessionService.sessionActiveNow(),AaSessionService.tcpSessionNow(),
+                            AaOverlayService.phoneVideoNow(),AaOverlayService.splitNow(),HondaNavProviderService.miniMapNow(),AppSettings.videoFps(appCtx));
+                    }
                     String line = "cpu=" + cpuPct + "% hackura=" + ownPct + "% memAvail=" + mem[0] + "/" + mem[1] + "MB heap=" + heapMb
                         + "MB wifiDrops+=" + net[0] + " tcpRetrans+=" + net[1];
                     enqueueDirect("SYS_HB", line);

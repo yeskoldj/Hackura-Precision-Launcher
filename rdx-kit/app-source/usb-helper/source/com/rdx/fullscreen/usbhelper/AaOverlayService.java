@@ -674,6 +674,8 @@ public final class AaOverlayService extends Service {
     }
 
     /** AA is minimized behind Honda's screens. */
+    static boolean phoneVideoNow() { AaOverlayService s = instance; MirrorReceiver m = s == null ? null : s.mirrorReceiver; return m != null && m.isStreaming(); }
+    static boolean splitNow() { AaOverlayService s = instance; return s != null && s.splitMode && phoneVideoNow(); }
     static boolean minimizedNow() { AaOverlayService s = instance; return s != null && s.homeToggle.minimized(); }
 
     /** An AA overlay exists (session running, visible or minimized). */

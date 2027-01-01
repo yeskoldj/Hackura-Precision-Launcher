@@ -1919,6 +1919,7 @@ public final class MainActivity extends Activity {
         rebuildAppsList();
         updateUi(CastService.isRunning, CastService.activeMode, CastService.lastStatus);
         if (welcomePreview != null) welcomePreview.setViewportActive(activeTab == TAB_COCKPIT);
+        offerCommunityChoice();
     }
 
     @Override
@@ -2668,7 +2669,7 @@ public final class MainActivity extends Activity {
         if (communityButton==null) return;
         communityStatus.setText(CommunityClient.summary(this));
         communityButton.setText(CommunityClient.deleting(this)?"Retry deletion":
-            CommunityClient.enabled(this)?"Manage sharing":CommunityClient.retained(this)?"Turn on or delete reports":"Share diagnostics");
+            CommunityClient.enabled(this)?(CommunityClient.asked(this)?"Manage sharing":"See what's new in reports"):CommunityClient.retained(this)?"Turn on or delete reports":"Share diagnostics");
     }
 
     private void manageCommunity() {
@@ -2684,11 +2685,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if (CommunityClient.enabled(this)) {
-            new android.app.AlertDialog.Builder(this).setTitle("Community diagnostics")
-                .setMessage("Stop automatic sharing now. Vehicle recording ends within 3 minutes. Manually enabled local logs are separate.")
-                .setNegativeButton("Cancel",null)
-                .setNeutralButton("Stop sharing",(d,w)->CommunityClient.stop(this,false,refresh))
-                .setPositiveButton("Stop & delete",(d,w)->{CommunityClient.stop(this,true,refresh);refreshCommunity();}).show();
+            if (CommunityClient.asked(this)) showCommunityManage(refresh); else showCommunityChoice(refresh);
             return;
         }
         if (CommunityClient.retained(this)) {
@@ -2702,13 +2699,93 @@ public final class MainActivity extends Activity {
         showCommunityConsent(refresh);
     }
 
+    private LinearLayout communityBox(String heading, String text, int accent) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(12), dp(14), dp(12));
+        box.setBackground(PrecisionUi.rounded(PrecisionUi.BG_SURFACE, dp(14), accent, dp(1)));
+        box.addView(makeText(heading, 14f, PrecisionUi.TEXT_PRIMARY, true), marginBottom(4));
+        TextView body = makeText(text, 12.5f, PrecisionUi.TEXT_SECONDARY, false);
+        body.setLineSpacing(dp(2), 1f);
+        box.addView(body);
+        return box;
+    }
+
+    /** Off until the person turns it on. Uses the Driver Name already in the app, if there is one. */
+    private PrecisionUi.ToggleRow communityNameRow(boolean on) {
+        String name = CommunityClient.cleanName(catalogState.driverNames[0]);
+        PrecisionUi.ToggleRow row = new PrecisionUi.ToggleRow(this, "Include my name",
+            name.isEmpty() ? "Optional. Add a Driver Name in Cockpit first." : "Optional. Sends “" + name + "” with your reports until you turn it off.",
+            on && !name.isEmpty(), null);
+        row.toggle.setEnabled(!name.isEmpty());
+        return row;
+    }
+
+    private String communityName(PrecisionUi.ToggleRow row) { return row.isChecked() ? catalogState.driverNames[0] : ""; }
+
+    private static final String COMMUNITY_BASIC = "Vehicle app version, processor and memory use, and counts of audio cuts, freezes, crashes, USB and network events.";
+    private static final String COMMUNITY_MORE = "Acura model (RDX or TLX), how you connect (cable, adapter or wireless, hotspot or Wi-Fi, Bluetooth), and how long Android Auto, phone video, split screen and the Mini Map were in use.";
+    private static final String COMMUNITY_NEVER = "Never shared: which app, song or video you use, VIN, location, messages, contacts or log files. Reports go to Hackura through Cloudflare and are kept up to 30 days. Stop or delete them anytime.";
+
+    /** People who already share choose once: more detail, or exactly what they share today. Closing it changes nothing. */
+    private void showCommunityChoice(Runnable refresh) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(communityBox("You share now", COMMUNITY_BASIC, PrecisionUi.BORDER_SUBTLE), marginBottom(10));
+        box.addView(communityBox("New, only if you accept", COMMUNITY_MORE, PrecisionUi.BORDER_FOCUS), marginBottom(10));
+        PrecisionUi.ToggleRow name = communityNameRow(false);
+        box.addView(name, marginBottom(10));
+        box.addView(makeText(COMMUNITY_NEVER, 12f, PrecisionUi.TEXT_SECONDARY, false));
+        PrecisionUi.createModal(this, "Help us find problems faster", "You choose. Nothing changes unless you accept.", box)
+            .secondary("Keep as is", v -> { CommunityClient.choose(this, false, ""); refreshCommunity(); })
+            .primary("Share more", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> { CommunityClient.choose(this, true, communityName(name)); refreshCommunity(); })
+            .show();
+    }
+
+    /** Once after updating, and never on top of another message. */
+    private void offerCommunityChoice() {
+        SharedPreferences sp = getSharedPreferences(PREFS, MODE_PRIVATE);
+        if (whatsNewShownThisLaunch || carVersion() < 55 || !sp.getBoolean("safety_disclaimer_v1_accepted", false) || sp.getBoolean("community_choice_shown", false)
+            || !CommunityClient.enabled(this) || CommunityClient.asked(this)) return;
+        sp.edit().putBoolean("community_choice_shown", true).apply();
+        manageCommunity();
+    }
+
+    private void showCommunityManage(Runnable refresh) {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        String code = CommunityClient.code(this);
+        box.addView(communityBox("Your reporter code: " + (code.isEmpty() ? "ready after the next report" : code),
+            "Give us this code if you want us to look at your reports.", PrecisionUi.BORDER_FOCUS), marginBottom(10));
+        PrecisionUi.ToggleRow more = new PrecisionUi.ToggleRow(this, "Share more detail", COMMUNITY_MORE, CommunityClient.detailed(this), null);
+        box.addView(more, marginBottom(10));
+        PrecisionUi.ToggleRow name = communityNameRow(!CommunityClient.sharedName(this).isEmpty());
+        box.addView(name, marginBottom(10));
+        box.addView(makeText(COMMUNITY_NEVER, 12f, PrecisionUi.TEXT_SECONDARY, false), marginBottom(10));
+        final Dialog[] dlg = new Dialog[1];
+        box.addView(makeRowBtn("Stop & delete my reports", BG_INPUT, 0x66EF4444, v -> {
+            CommunityClient.stop(this, true, refresh);
+            refreshCommunity();
+            if (dlg[0] != null) dlg[0].dismiss();
+        }));
+        dlg[0] = PrecisionUi.createModal(this, "Community Diagnostics", null, box)
+            .secondary("Stop sharing", v -> CommunityClient.stop(this, false, refresh))
+            .primary("Save", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> { CommunityClient.choose(this, more.isChecked(), communityName(name)); refreshCommunity(); })
+            .show();
+    }
+
     private void showCommunityConsent(Runnable refresh) {
-        new android.app.AlertDialog.Builder(this).setTitle("Share diagnostics?")
-            .setMessage("Helps find freezes and disconnects. While connected to your Acura, the phone sends a small numeric summary to Hackura via Cloudflare: vehicle app version, CPU, RAM, and counts of USB, Android Auto, audio, crash and network events.\n\nReports use a random ID and are kept up to 30 days. No VIN, location, messages, contacts or log files. Stop or delete them anytime from this card.")
-            .setNegativeButton("Cancel",null)
-            .setPositiveButton("Accept",(d,w)->{
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.addView(communityBox("What you share", COMMUNITY_BASIC + "\n\n" + COMMUNITY_MORE, PrecisionUi.BORDER_FOCUS), marginBottom(10));
+        PrecisionUi.ToggleRow name = communityNameRow(false);
+        box.addView(name, marginBottom(10));
+        box.addView(makeText(COMMUNITY_NEVER, 12f, PrecisionUi.TEXT_SECONDARY, false));
+        PrecisionUi.createModal(this, "Share diagnostics?", "Small numeric reports while connected to your Acura.", box)
+            .secondary("Cancel", null)
+            .primary("Accept", PrecisionUi.ACCENT_BLUE, 0x6693C5FD, true, v -> {
                 communityButton.setEnabled(false);
-                CommunityClient.enroll(this,refresh);
+                CommunityClient.enroll(this, communityName(name), refresh);
                 refreshCommunity();
             }).show();
     }

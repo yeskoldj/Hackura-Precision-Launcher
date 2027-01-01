@@ -43,6 +43,17 @@ public final class DeviceCheck {
         JSONObject report=new JSONObject(new JSONObject(CommunityVehicle.handle(car,record,phoneA)).getString("text"));
         expect(report.length()==18 && report.getInt("cpu")==42 && report.getInt("loops")==1);
         expect(stats.take(55).equals(""));
+        // Detail only for a phone that asks for it; the averages and times start again with every report.
+        stats.sample(90,528,3200,90,0,0); stats.detail(90,30,true,false,true,true,true,30);
+        stats.sample(70,528,3200,90,0,0); stats.detail(70,-1,true,false,false,false,true,30);
+        JSONObject detail=new JSONObject(record.toString()).put("schema",2);
+        JSONObject second=new JSONObject(new JSONObject(CommunityVehicle.handle(car,detail,phoneA)).getString("text"));
+        expect(second.length()==27 && second.getInt("v")==2 && second.getInt("samples")==2 && second.getInt("cpuavg")==80);
+        expect(second.getInt("own")==30 && second.getInt("aa")==2 && second.getInt("wifi")==0 && second.getInt("video")==1);
+        expect(second.getInt("split")==1 && second.getInt("map")==2 && second.getInt("fps")==30);
+        stats.sample(50,528,3200,90,0,0); stats.detail(50,10,true,false,false,false,false,60);
+        JSONObject first=new JSONObject(new JSONObject(CommunityVehicle.handle(car,record,phoneA)).getString("text"));
+        expect(first.length()==18 && first.getInt("v")==1);
         stats.event("RECONNECT_LOOP");
         stats.sample(42,528,3200,90,4,0);
         JSONObject initial=new JSONObject(record.toString()).put("fresh",true);

@@ -24,6 +24,8 @@ final class FrameDelay {
 
     private final ArrayDeque<Packet> queue = new ArrayDeque<Packet>();
     private boolean needsKey;
+    /** Times late pictures were skipped; the owner reads it and sets it back to 0. */
+    int jumps;
 
     void add(long now, int delayMs, int type, boolean video, boolean key, byte[] data) {
         if (needsKey && video) {
@@ -39,12 +41,14 @@ final class FrameDelay {
         if (needsKey || head == null || now - head.due < LATE_MS) return false;
         Packet newest = null;
         for (Packet p : queue) if (p.video && p.key) newest = p;
+        boolean skipped = false;
         for (java.util.Iterator<Packet> it = queue.iterator(); it.hasNext(); ) {
             Packet p = it.next();
             if (p == newest) break;
-            if (p.video) it.remove();
+            if (p.video) { it.remove(); skipped = true; }
         }
         needsKey = newest == null;
+        if (skipped) jumps++;
         return needsKey;
     }
 

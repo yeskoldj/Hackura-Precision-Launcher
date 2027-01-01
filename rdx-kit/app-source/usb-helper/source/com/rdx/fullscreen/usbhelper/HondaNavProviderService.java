@@ -270,6 +270,9 @@ public final class HondaNavProviderService extends Service {
     }
 
     /** Picks the view chosen in Cockpit Menu. Mini Map falls back to the arrow while there is no recent map picture. */
+    /** The cluster is showing a fresh Mini Map. */
+    static boolean miniMapNow() { return liveNavView == NAV_VIEW_MAP && liveNavMapAt > 0L && SystemClock.elapsedRealtime() - liveNavMapAt < NAV_MAP_MAX_AGE_MS; }
+
     static Bitmap renderNavView(int reqW, int reqH, long now) {
         Bitmap map = liveNavMap;
         if (liveNavView == NAV_VIEW_MAP && map != null && now - liveNavMapAt < NAV_MAP_MAX_AGE_MS) {

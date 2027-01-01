@@ -65,7 +65,7 @@ final class CommunityVehicle {
         if (!DiagRecorder.isRunning()) {
             end(); result="unavailable";
         } else {
-            result=stats.take(DiagRecorder.vehicleVersion(c));
+            result=stats.take(DiagRecorder.vehicleVersion(c),request.optInt("schema",1));
             if (result.isEmpty()) result="recording";
         }
         return reply("community_result").put("text",result).toString();

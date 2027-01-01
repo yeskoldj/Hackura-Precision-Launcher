@@ -31,6 +31,40 @@ final class CommunityClient {
     private static volatile boolean erasing;
     private static long nextUpload;
     private static String cached;
+    /** Late pictures skipped since the last report. A count, nothing about what was playing. */
+    private static final java.util.concurrent.atomic.AtomicInteger late=new java.util.concurrent.atomic.AtomicInteger();
+    static void videoLate(int n){late.addAndGet(n);}
+    /** Accepted the text that lists the usage times. Earlier participants keep the first report until they do. */
+    static boolean detailed(Context c){return prefs(c).getBoolean("detailV2",false);}
+    static boolean asked(Context c){return prefs(c).getBoolean("detailAsked",false);}
+    static String code(Context c){return prefs(c).getString("code","");}
+    static String sharedName(Context c){return prefs(c).getString("name","");}
+    /** A first name or nickname. Same rule as the service, so no email, phone number or link leaves the phone. */
+    static String cleanName(String raw){
+        String n=raw==null?"":java.text.Normalizer.normalize(raw,java.text.Normalizer.Form.NFC).trim();
+        return n.length()<=18 && n.matches("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} .'’-]*")
+            && n.replaceAll("[^\\p{N}]","").length()<5 && !n.matches(".*\\.\\p{L}.*") ? n : "";
+    }
+    /** What a participant chose. Empty name = no name. */
+    static synchronized void choose(Context ctx,boolean detail,String name){
+        Context c=ctx.getApplicationContext();
+        prefs(c).edit().putBoolean("detailV2",detail).putBoolean("detailAsked",true)
+            .putString("name",cleanName(name)).putBoolean("nameSent",false).commit();
+        IO.execute(()->syncName(c));
+    }
+    private static void syncName(Context c){
+        try {
+            if (!enabled(c) || prefs(c).getBoolean("nameSent",true)) return;
+            String name=sharedName(c);
+            int status=name.isEmpty() ? request("name","DELETE",credentials(c),null)
+                : request("name","POST",credentials(c),new JSONObject().put("name",name).toString());
+            if ((status==204 || status==400) && name.equals(sharedName(c))) prefs(c).edit().putBoolean("nameSent",true).commit();
+        } catch(Exception retryWithNextReport){}
+    }
+    private static void saveCode(Context c,String token) throws Exception {
+        byte[] d=java.security.MessageDigest.getInstance("SHA-256").digest(token.getBytes("UTF-8"));
+        prefs(c).edit().putString("code",String.format(java.util.Locale.US,"%02X%02X%02X",d[0],d[1],d[2])).commit();
+    }
     private static SharedPreferences prefs(Context c){return c.getSharedPreferences(ALIAS,0);}
     static boolean enabled(Context c){return prefs(c).getBoolean("consentV1",false);}
     static boolean retained(Context c){return !enabled(c) && prefs(c).contains("box");}
@@ -80,7 +114,7 @@ final class CommunityClient {
         } finally {conn.disconnect();}
     }
     /** One tap: this phone makes its own random ID, which is all the service ever knows about it. */
-    static void enroll(Context ctx,Runnable done){
+    static void enroll(Context ctx,String name,Runnable done){
         Context c=ctx.getApplicationContext();
         int id=++generation;
         message="Turning on…";
@@ -104,12 +138,15 @@ final class CommunityClient {
                     if (id!=generation || deleting(c)) return;
                     if (!prefs(c).edit().putString("box",Base64.encodeToString(box,Base64.NO_WRAP))
                             .putString("iv",Base64.encodeToString(cipher.getIV(),Base64.NO_WRAP))
-                            .putBoolean("fresh",true).putBoolean("stop",false).putBoolean("consentV1",true).commit()) throw new IllegalStateException();
+                            .putBoolean("fresh",true).putBoolean("stop",false).putBoolean("detailV2",true).putBoolean("detailAsked",true)
+                            .putString("name",cleanName(name)).putBoolean("nameSent",false).putBoolean("consentV1",true).commit()) throw new IllegalStateException();
                     cached=token;
                     pending="";
                     nextUpload=nextPoll=lastAck=0;
                     message="";
                 }
+                saveCode(c,token);
+                syncName(c);
             } catch(Exception e){message="Could not turn on sharing. Check internet and try again.";}
             finally { done.run(); }
         });
@@ -150,7 +187,7 @@ final class CommunityClient {
         nextPoll=now+60000L;
         return !enabled(c) ? "{\"op\":\"community_stop\"}"
             : "{\"op\":\"community_record\",\"fresh\":"+prefs(c).getBoolean("fresh",false)
-                +",\"revision\":"+JSONObject.quote(prefs(c).getString("revision",""))+"}";
+                +(detailed(c)?",\"schema\":2":"")+",\"revision\":"+JSONObject.quote(prefs(c).getString("revision",""))+"}";
     }
     static synchronized void receive(Context ctx,JSONObject msg) {
         Context c=ctx.getApplicationContext();
@@ -176,7 +213,8 @@ final class CommunityClient {
             if ("unavailable".equals(text)) {message="Vehicle could not start recording";return;}
             lastAck=SystemClock.elapsedRealtime();
             if ("recording".equals(text)) {message="Recording · Waiting for the first sample";return;}
-            String clean=numericOnly(new JSONObject(text));
+            String clean=numericOnly(new JSONObject(text),detailed(c));
+            if (detailed(c)) clean=withSetup(clean,setup(c));
             pending=merge(pending,clean);
             if (uploading || lastAck<nextUpload) return;
             final String payload=pending;
@@ -187,23 +225,59 @@ final class CommunityClient {
         } catch(Exception e){message="Could not read the vehicle summary";}
     }
     private static final String[] KEYS={"v","mirror","cpu","available","total","heap","crash","freeze","stall","audio","pressure","loops","starts","ends","usb","timeout","drops","retrans"};
-    private static String numericOnly(JSONObject raw) throws Exception {
+    private static final String[] DETAIL={"samples","cpuavg","own","aa","wifi","video","split","map","fps"};
+    private static String numericOnly(JSONObject raw,boolean detail) throws Exception {
         JSONObject out=new JSONObject();
-        if (raw.length()!=KEYS.length) throw new IllegalArgumentException();
-        for (String k:KEYS) {
+        boolean second=raw.getInt("v")==2;
+        if (second && !detail || raw.length()!=KEYS.length+(second?DETAIL.length:0)) throw new IllegalArgumentException();
+        java.util.List<String> keys=new java.util.ArrayList<>(java.util.Arrays.asList(KEYS));
+        if (second) keys.addAll(java.util.Arrays.asList(DETAIL));
+        for (String k:keys) {
             Object x=raw.get(k);
             if (!(x instanceof Integer) || (Integer)x<0 || (Integer)x>65535) throw new IllegalArgumentException();
             out.put(k,x);
         }
+        if (second) out.put("late",Math.min(65535,late.getAndSet(0)));
         return out.toString();
+    }
+    /** Phone side of the detail: welcome car model, how Android Auto and the car reach the phone, Bluetooth sound. Numbers only. */
+    private static String withSetup(String clean,int[] s) throws Exception {
+        JSONObject o=new JSONObject(clean);
+        if (o.getInt("v")!=2) return clean;
+        // 1 cable, 2 adapter, 3 built-in wireless. The car sees cable and adapter alike; the phone knows if it is the one plugged in.
+        int link=o.getInt("wifi")>0 ? 3 : o.getInt("aa")==0 ? 0 : s[1]==1 ? 1 : 2;
+        o.put("model",s[0]); o.put("link",link); o.put("net",s[2]); o.put("bt",s[3]);
+        return o.toString();
+    }
+    private static int[] setup(Context c) {
+        int model=0,usb=0,net=0,bt=0;
+        try { String car=AppCatalog.load(c).welcomeCar; model=car.startsWith("rdx")?1:car.startsWith("tlx")?2:0; } catch(Exception ignored){}
+        try {
+            android.content.Intent u=c.registerReceiver(null,new android.content.IntentFilter("android.hardware.usb.action.USB_STATE"));
+            if (u!=null && u.getBooleanExtra("connected",false) && u.getBooleanExtra("accessory",false)) usb=1;
+        } catch(Exception ignored){}
+        try { net=CastService.carNetwork(c); } catch(Exception ignored){}
+        try {
+            android.media.AudioManager am=(android.media.AudioManager)c.getSystemService(Context.AUDIO_SERVICE);
+            for (android.media.AudioDeviceInfo d:am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS))
+                if (d.getType()==android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP) bt=1;
+        } catch(Exception ignored){}
+        return new int[]{model,usb,net,bt};
     }
     private static String merge(String old,String fresh) throws Exception {
         if (old.isEmpty()) return fresh;
         JSONObject a=new JSONObject(old), b=new JSONObject(fresh);
-        if (a.getInt("mirror")!=b.getInt("mirror")) return fresh;
+        if (a.getInt("mirror")!=b.getInt("mirror") || a.getInt("v")!=b.getInt("v")) return fresh;
         for(int i=2;i<KEYS.length;i++){
             String k=KEYS[i]; int x=a.getInt(k),y=b.getInt(k);
             b.put(k,i==3?Math.min(x,y):i<6?Math.max(x,y):Math.min(65535,x+y));
+        }
+        if (b.getInt("v")==2) {
+            int m=a.getInt("samples"),n=b.getInt("samples");
+            for (String k:new String[]{"cpuavg","own"})
+                b.put(k,Math.round(((float)a.getInt(k)*m+(float)b.getInt(k)*n)/Math.max(1,m+n)));
+            for (String k:new String[]{"samples","aa","wifi","video","split","map","late"})
+                b.put(k,Math.min(65535,a.getInt(k)+b.getInt(k)));
         }
         return b.toString();
     }
@@ -211,6 +285,8 @@ final class CommunityClient {
         int status=0;
         try {
             String token=credentials(c);
+            if (code(c).isEmpty()) saveCode(c,token);
+            syncName(c);
             if (enabled(c) && id==generation) status=request("report","POST",token,payload);
         } catch(Exception ignored){}
         synchronized(CommunityClient.class) {

@@ -171,6 +171,8 @@ public final class CastService extends Service {
     private volatile Socket socket;
     private final Object writeLock = new Object();
     private volatile DataOutputStream outStream;
+    /** Current connection to the car, only to tell which kind of network it uses. */
+    private static volatile Socket carLink;
     static volatile PhotoLink photoLink;
     static volatile String photoStatus="Choose a photo and adjust its crop for the launcher.";
     private void photoMessage(String text) {
@@ -495,6 +497,7 @@ public final class CastService extends Service {
      * 15 s without an answer instead of several minutes, and Standby connects again when the car comes back.
      */
     private static void detectDeadLink(Socket s) {
+        carLink = s;
         try { s.setKeepAlive(true); } catch (IOException ignored) { }
         // A deep queue plays seconds of old picture after a network pause, with the sound already ahead.
         try { s.setSendBufferSize(128 << 10); } catch (IOException ignored) { }
@@ -1484,6 +1487,21 @@ public final class CastService extends Service {
         }
     }
 
+    /** How this phone reaches the car: 1 shared Wi-Fi, 2 this phone's hotspot, 3 Wi-Fi Direct, 0 unknown. No address leaves this method. */
+    static int carNetwork(Context c) throws IOException {
+        Socket link = carLink;
+        InetAddress local = link == null || !link.isConnected() ? null : link.getLocalAddress();
+        java.net.NetworkInterface nic = local == null ? null : java.net.NetworkInterface.getByInetAddress(local);
+        if (nic == null) return 0;
+        if (nic.getName().startsWith("p2p")) return 3;
+        ConnectivityManager cm = (ConnectivityManager) c.getSystemService(Context.CONNECTIVITY_SERVICE);
+        for (Network n : cm.getAllNetworks()) {
+            android.net.LinkProperties lp = cm.getLinkProperties(n);
+            if (lp != null && nic.getName().equals(lp.getInterfaceName())) return 1;
+        }
+        return 2;
+    }
+
     private void sendDue(FrameDelay held, MediaCodec enc) throws IOException {
         while (true) {
             if (held.catchUp(SystemClock.elapsedRealtime())) {
@@ -1492,6 +1510,7 @@ public final class CastService extends Service {
                 ask.putInt(MediaCodec.PARAMETER_KEY_REQUEST_SYNC_FRAME, 0);
                 try { enc.setParameters(ask); } catch (IllegalStateException ignored) { }
             }
+            if (held.jumps > 0) { CommunityClient.videoLate(held.jumps); held.jumps = 0; }
             FrameDelay.Packet p = held.poll(SystemClock.elapsedRealtime());
             if (p == null) return;
             sendPacket(p.type, p.data);

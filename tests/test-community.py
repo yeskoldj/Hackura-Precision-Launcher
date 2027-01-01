@@ -18,6 +18,7 @@ public class JSONObject { private final Map<String,Object> m=new LinkedHashMap<S
   while(x.find()) m.put(x.group(1), x.group(2)!=null ? (Object)x.group(2).replace("\\\\\\"","\\"") : x.group(3)!=null ? (Object)Integer.valueOf(x.group(3)) : (Object)Boolean.valueOf(x.group(4))); }
  public JSONObject put(String k,Object v){m.put(k,v);return this;} public JSONObject put(String k,int v){m.put(k,v);return this;} public JSONObject put(String k,boolean v){m.put(k,v);return this;}
  public String getString(String k){return (String)m.get(k);} public int getInt(String k){return (Integer)m.get(k);} public int length(){return m.size();}
+ public String optString(String k,String d){return m.containsKey(k)?String.valueOf(m.get(k)):d;} public static String quote(String s){return "\\""+s+"\\"";} public int optInt(String k,int d){return m.containsKey(k)?(Integer)m.get(k):d;} public Object get(String k){return m.get(k);}
  public String optString(String k){return m.containsKey(k)?String.valueOf(m.get(k)):"";} public boolean optBoolean(String k,boolean d){return m.containsKey(k)?(Boolean)m.get(k):d;}
  public String toString(){StringBuilder b=new StringBuilder("{");for(Map.Entry<String,Object> e:m.entrySet()){if(b.length()>1)b.append(',');b.append('"').append(e.getKey()).append("\\":");
   if(e.getValue() instanceof String)b.append('"').append(((String)e.getValue()).replace("\\"","\\\\\\"")).append('"');else b.append(e.getValue());}return b.append('}').toString();} }''',
@@ -39,8 +40,56 @@ with tempfile.TemporaryDirectory() as work:
                     car / 'CommunityVehicle.java', car / 'CommunityStats.java'], check=True)
     subprocess.run([jdk / 'java', '-cp', os.pathsep.join(map(str, [out, android])), 'com.rdx.fullscreen.usbhelper.DeviceCheck'], check=True)
 
+# The phone side: only known numbers leave it, detail only after accepting, and two windows join correctly.
+client = '''package com.ysk.hackuracast; import java.lang.reflect.*; import org.json.JSONObject;
+class CastService { static boolean isRunning; static int activeMode; static final int MODE_NONE=0; static int carNetwork(android.content.Context c){return 0;} }
+class AppCatalog { String welcomeCar=""; static AppCatalog load(android.content.Context c){return new AppCatalog();} }
+public class ClientCheck {
+ static Method m(String n,Class<?>... t) throws Exception { Method x=CommunityClient.class.getDeclaredMethod(n,t); x.setAccessible(true); return x; }
+ static String clean(String s,boolean d) throws Exception { return (String)m("numericOnly",JSONObject.class,boolean.class).invoke(null,new JSONObject(s),d); }
+ static boolean refused(String s,boolean d) throws Exception { try { clean(s,d); return false; } catch(InvocationTargetException e) { return true; } }
+ static void expect(boolean ok) { if(!ok) throw new AssertionError(); }
+ public static void main(String[] a) throws Exception {
+  String base=",\\"mirror\\":63,\\"cpu\\":98,\\"available\\":2600,\\"total\\":4018,\\"heap\\":37,\\"drops\\":0,\\"retrans\\":1,\\"crash\\":0,\\"freeze\\":0,\\"stall\\":0,\\"audio\\":2,\\"pressure\\":3,\\"loops\\":0,\\"starts\\":0,\\"ends\\":0,\\"usb\\":0,\\"timeout\\":0";
+  String v1="{\\"v\\":1"+base+"}";
+  String x="{\\"v\\":2"+base+",\\"samples\\":6,\\"cpuavg\\":80,\\"own\\":30,\\"aa\\":6,\\"wifi\\":0,\\"video\\":3,\\"split\\":2,\\"map\\":6,\\"fps\\":30}";
+  String y=x.replace("\\"samples\\":6","\\"samples\\":18").replace("\\"cpuavg\\":80","\\"cpuavg\\":40");
+  expect(new JSONObject(clean(v1,false)).length()==18 && new JSONObject(clean(v1,true)).length()==18);
+  expect(refused(x,false) && refused(v1.replace("}",",\\"song\\":5}"),true) && refused(x.replace("}",",\\"song\\":5}"),true));
+  CommunityClient.videoLate(4);
+  String one=clean(x,true), two=clean(y,true);
+  String all=(String)m("merge",String.class,String.class).invoke(null,one,two);
+  JSONObject r=new JSONObject(all);
+  expect(r.length()==28 && r.getInt("samples")==24 && r.getInt("cpuavg")==50 && r.getInt("video")==6 && r.getInt("late")==4 && r.getInt("audio")==4 && r.getInt("fps")==30);
+  expect(m("merge",String.class,String.class).invoke(null,clean(v1,true),one).equals(one));
+  String full=(String)m("withSetup",String.class,int[].class).invoke(null,all,new int[]{1,0,2,1});
+  JSONObject f=new JSONObject(full);
+  expect(f.length()==32 && f.getInt("model")==1 && f.getInt("link")==2 && f.getInt("net")==2 && f.getInt("bt")==1);
+  expect(((String)m("withSetup",String.class,int[].class).invoke(null,all,new int[]{2,1,2,0})).contains("\\"link\\":1"));
+  expect(m("withSetup",String.class,int[].class).invoke(null,clean(v1,true),new int[]{1,1,1,1}).equals(clean(v1,true)));
+  for (String ok:new String[]{"Alex","José M.","Dj 21"}) expect(CommunityClient.cleanName(" "+ok+" ").equals(ok));
+  for (String no:new String[]{null,"","a@b.co","site.com","8095551234","<b>","nineteen characters"}) expect(CommunityClient.cleanName(no).isEmpty());
+  System.out.println(full);
+ }
+}'''
+with tempfile.TemporaryDirectory() as work:
+    work = Path(work)
+    files = []
+    for name, text in {'org/json/JSONObject.java': shims['org/json/JSONObject.java'], 'com/ysk/hackuracast/ClientCheck.java': client}.items():
+        f = work / 'src' / name
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(text, encoding='utf-8')
+        files.append(f)
+    (work / 'out').mkdir()
+    subprocess.run([jdk / 'javac', '-nowarn', '-cp', android, '-d', work / 'out', *files, root / 'phone-app/src/com/ysk/hackuracast/CommunityClient.java'], check=True)
+    sent = subprocess.run([jdk / 'java', '-cp', os.pathsep.join(map(str, [work / 'out', android])), 'com.ysk.hackuracast.ClientCheck'], check=True, capture_output=True, text=True).stdout.strip()
+
 if shutil.which('node'):
     subprocess.run(['node', '--no-warnings', root / 'community/test.mjs'], check=True)
+    # What the phone really builds is what the service really accepts.
+    subprocess.run(['node', '--input-type=module', '-e', "const {normalize}=await import(process.argv[1]); if(!normalize(JSON.parse(process.argv[2]))) process.exit(1)",
+                    (root / 'community/worker.mjs').as_uri(), sent], check=True)
+print('PASS: phone sends only agreed numbers and the service accepts them')
 
 nav = (car / 'HondaNavBridge.java').read_text(encoding='utf-8')
 gauge = nav[nav.index('private void pushGaugeFrame('):nav.index('CLUSTER_GAUGE_PUSH_ERR')]

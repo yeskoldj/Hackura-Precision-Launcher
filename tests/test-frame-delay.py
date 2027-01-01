@@ -35,6 +35,9 @@ public class CheckDelay {
         v.add(2000, 0, 2, true, false, null); expect(v.poll(2000) == null);
         v.add(2033, 0, 2, true, true, null); v.add(2066, 0, 2, true, false, null);
         expect(v.poll(2066).key && v.poll(2066) != null);
+        // Each real skip counts once, however often it is asked; waiting on time counts nothing
+        expect(v.jumps == 2 && d.jumps == 0);
+        v.add(3000, 0, 2, true, true, null); v.catchUp(5000); v.catchUp(5001); expect(v.jumps == 2);
     }
 }
 """

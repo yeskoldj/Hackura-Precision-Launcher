@@ -17,13 +17,21 @@ The first report can arrive after about a minute and subsequent uploads are spac
 
 Reports are pseudonymous. The service associates them with a SHA-256 digest of the phone's random ID and a five-minute UTC slot. Anyone can join, so numbers can be faked: treat them as signals. No VIN, precise location, device serial, contacts, raw logs or messages in the automatic payload. Cloudflare processes network metadata such as the source IP for transport and rate limiting. D1 stores no IP field. Hourly cleanup removes reports at 30 days (plus up to one cleanup interval) and IDs that have not joined again for 90 days. Deletion applies to the live database, not provider-managed recovery backups. Each phone can submit and delete only its own reports.
 
+### Detailed report (schema 2)
+
+From the version after phone 5.6.37 / mirror62, people who accept the updated text also share: number of 10-second samples, average CPU, Hackura's own share of it, and in how many samples Android Auto, built-in wireless, phone video, split screen and the cluster Mini Map were active, plus the Android Auto video rate (30 or 60), how many times late phone video was skipped, the model of the chosen welcome car (RDX or TLX), and how the phone connects: cable, adapter or built-in wireless; shared Wi-Fi, hotspot or Wi-Fi Direct; Bluetooth sound on or off. Cable against adapter is inferred from the phone being plugged in as a USB accessory. Never which app, song or video. Earlier participants see one screen to choose **Share more** or **Keep as is**; until they accept they keep sending schema 1.
+
+**Reporter code:** the first six letters of the SHA-256 digest. The phone shows it, and it tells one person from another without knowing who they are. **Name:** optional, off by default, the Driver Name already in the app (18 characters, no email, phone number or link). It stays until the person turns it off, deletes their reports or the ID expires. A car or phone without this version keeps working with schema 1.
+
+Apply schema.sql (it only adds the `names` and `blocked` tables) and deploy worker.mjs **before** releasing a phone app that sends schema 2; the older service answers 400 to it.
+
 ## Operator
 
 Run from this directory with the authorized Wrangler account. 
 
 - Provisioning for a new installation only: copy wrangler.example.jsonc to wrangler.jsonc, create a dedicated D1 database, set its database ID, apply schema.sql, then deploy worker.mjs. Do not point another operator's app at the production endpoint. Update both API URLs in CommunityClient and smoke.mjs when self-hosting.
 - Run `node test.mjs` with Node 22.13+ for SQLite-backed local checks. `node smoke.mjs` performs a remote synthetic test and deletes its temporary record and ID. Use only on the configured deployment.
-- Use `node admin.mjs summary` for aggregate daily metrics and `node admin.mjs revoke DIGEST` for revocation and cascade deletion. There is no public reporting dashboard or list endpoint. Do not expose D1 or Wrangler credentials to the apps.
+- Use `node admin.mjs summary` for aggregate daily metrics, `people` for codes, names and report counts, `block CODE` / `unblock CODE` to stop or resume receiving one person's reports without deleting any, and `revoke CODE` to delete a person and their reports. There is no public reporting dashboard or list endpoint. Do not expose D1 or Wrangler credentials to the apps.
 - Joining is capped at 200 new phones a day and 1,000 in total, and reports at 100 per five-minute slot, so a flood stays inside the free plan. Requests are also limited per IP. Raise the caps in `worker.mjs` if the community outgrows them. Do not enable paid overages.
 
 ## Acceptance
