@@ -6,6 +6,7 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 
 | Version | Phone app | Vehicle |
 |---|---|---|
+| **5.6.37** | Update from the app | **Yes: mirror62 (1-Tap Wi-Fi OTA)** — video catches up with the sound after a connection pause |
 | **5.6.36** | Update from the app | **Yes: mirror61 (1-Tap Wi-Fi OTA)** — Match Drive Mode, Mini Map position and zoom, quiet start |
 | **5.6.35** | Update from the app | **Yes: mirror60 (1-Tap Wi-Fi OTA)** — navigation stays on the cluster, audio priority & lighter Android Auto video |
 | **5.6.34** | Update from the app | **Yes: mirror59 (1-Tap Wi-Fi OTA)** — Mini Map adjusts to split screen or full screen maps |
@@ -50,6 +51,10 @@ All notable changes to **Hackura Precision Launcher** (vehicle) and **Hackura La
 | **4.0** | First version | **Yes: mirror16**, with a computer |
 
 The phone app keeps working with an older vehicle version. It tells you which one your car has and what is missing.
+
+## [Phone 5.6.37 / Vehicle mirror62] - 2027-01-01
+
+- **Video sync:** after a connection pause, for example when skipping to the next YouTube video, the picture could stay many seconds behind the sound. The phone and the car now queue less video, and late pictures are skipped up to the newest complete one.
 
 ## [Phone 5.6.36 / Vehicle mirror61] - 2026-12-31
 
